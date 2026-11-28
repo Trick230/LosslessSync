@@ -1,0 +1,493 @@
+"""Helpers that run in a separate Python with the heavy optional packages.
+
+    python -m losslesssync.stretch.ext stretch IN OUT K     Signalsmith Stretch (python-stretch)
+    python -m losslesssync.stretch.ext separate IN VOCALS REST_K MODEL MODEL_DIR [STRETCH_OPTS...]
+                                                    vocals stem (audio-separator's RoFormer,
+                                                    GPU); reads K from stdin and stretches
+                                                    the residual IN - VOCALS with
+                                                    Signalsmith into REST_K, streamed
+                                                    through lls-dsp when it is built (with
+                                                    its stretch options, e.g. --perc)
+    ... separate --vocals FILE IN ...               the same with a vocals stem computed
+                                                    elsewhere (no torch needed)
+
+One separation uses the local GPU at a time (lls-gpu.lock in the system temp folder,
+across worktrees). With
+LLS_ENV=cloud, or with LLS_GPU_FALLBACK=cloud while the lock is held, the vocals come from a
+cloud GPU through devcloud's `dc gpu` and gpu/separate.py (same model and settings).
+
+Only numpy and soundfile from the main package's dependencies are needed here, so the
+helper Python can be a venv with torch (see README). Outputs are float WAV.
+"""
+from __future__ import annotations
+
+import os
+import sys
+
+
+def _signalsmith(x, sr: int, k: float):
+    """(frames, channels) float32 -> stretched (channels, frames)."""
+    import numpy as np
+    import python_stretch as ps
+    st = ps.Signalsmith.Stretch()
+    st.preset(x.shape[1], sr)
+    st.setTimeFactor(1.0 / k)
+    return st.process(np.ascontiguousarray(x.T))
+
+
+def stretch(src: str, dst: str, k: float):
+    import soundfile as sf
+    x, sr = sf.read(src, dtype="float32", always_2d=True)
+    y = _signalsmith(x, sr, k)
+    del x
+    sf.write(dst, y.T, sr, subtype="FLOAT", format="RF64")
+
+
+def _stretcher(dst: str, channels: int, sr: int):
+    """Returns (start, framed) for the residual's Signalsmith stretch, streamed through lls-dsp
+    when it has the subcommand, else python-stretch at the end. start(k, opts) -> (feed(block),
+    set_k(k), close(), abort()); when framed, k may be None and given later with set_k, so the
+    input flows (and lls-dsp splits it) before the ratio is known."""
+    import struct
+    import subprocess
+
+    import numpy as np
+    try:
+        from .native import dsp
+        exe = dsp()
+    except ImportError:
+        exe = None
+    if exe:
+        r = subprocess.run([exe, "stretch"], stdin=subprocess.DEVNULL, capture_output=True, check=False)
+        if b"usage: lls-dsp stretch" not in r.stderr:
+            exe = None                   # an older build, WSOLA only
+    # a build that takes K on stdin, and the options
+    framed = bool(exe) and b"K|-" in r.stderr
+
+    def start(k: float | None, opts=()):
+        """opts: lls-dsp stretch options (block, interval, --perc); dropped when the build
+        or the fallback cannot take them (the caller sees no attacks file then)."""
+        if exe:
+            p = subprocess.Popen([exe, "stretch", dst, str(channels), str(sr),
+                                  "-" if framed else repr(k), *(opts if framed else ())],
+                                 stdin=subprocess.PIPE, stdout=subprocess.DEVNULL)
+
+            def feed(b):
+                b = np.ascontiguousarray(b, np.float32)
+                if framed:
+                    p.stdin.write(struct.pack("<I", len(b)))
+                p.stdin.write(b.tobytes())
+
+            def set_k(kk: float):
+                p.stdin.write(struct.pack("<Id", 0xFFFFFFFF, kk))  # type: ignore[union-attr]
+
+            def close():
+                if framed:                   # end of input (a bare EOF is an error)
+                    p.stdin.write(struct.pack("<I", 0xFFFFFFFE))
+                p.stdin.close()
+                if p.wait():
+                    raise RuntimeError(f"lls-dsp stretch failed ({p.returncode})")
+
+            def abort():
+                if p.poll() is None:
+                    p.kill()
+                p.wait()
+            if framed and k is not None:
+                set_k(k)
+            return feed, set_k, close, abort
+        blocks: list = []
+
+        def close_ps():
+            import soundfile as sf
+            x = np.concatenate(blocks) if blocks else np.zeros((0, channels), np.float32)
+            blocks.clear()
+            y = _signalsmith(x, sr, k)
+            del x
+            sf.write(dst, y.T, sr, subtype="FLOAT", format="RF64")
+        return blocks.append, None, close_ps, blocks.clear
+    return start, framed
+
+
+def _gpu_lock(block: bool):
+    """Takes lls-gpu.lock in the temp folder, one per machine (released when the file closes
+    or the process ends). Returns the open file, or None when another process holds it and
+    block is False."""
+    import tempfile
+    import time
+    path = os.path.join(tempfile.gettempdir(), "lls-gpu.lock")
+    f = open(path, "a+b")   # noqa: SIM115 - held (and the lock with it) until the process exits
+    told = False
+    while True:
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return f
+        except OSError:
+            if not block:
+                f.close()
+                return None
+            if not told:
+                print(f"waiting for the GPU ({path} is held)", file=sys.stderr, flush=True)
+                told = True
+            time.sleep(1)
+
+
+def _gpu_unlock(f):
+    if f is None:
+        return
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_UN)     # a forked child may still hold the descriptor
+    f.close()
+
+
+def write24(path: str, x, sr: int) -> None:
+    """24-bit FLAC for the cloud transfers; overs (a float source past 0 dBFS) are scaled
+    down rather than clipped, the gain kept in the file's comment (read back by gain24)."""
+    import numpy as np
+    import soundfile as sf
+    peak = float(np.abs(x).max()) if x.size else 0.0
+    g = peak if peak > 1.0 else 1.0
+    with sf.SoundFile(path, "w", sr, x.shape[1], subtype="PCM_24", format="FLAC") as f:
+        f.comment = f"lls_gain={g!r}"
+        f.write(x / g if g != 1.0 else x)
+
+
+def gain24(path: str) -> float:
+    import soundfile as sf
+    with sf.SoundFile(path) as f:
+        c = f.comment or ""
+    return float(c.split("=", 1)[1]) if c.startswith("lls_gain=") else 1.0
+
+
+def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
+    """The vocals stem from a cloud GPU (devcloud's `dc gpu` with gpu/separate.json): the
+    source goes up as 24-bit FLAC, the stem comes back the same way. Returns its path."""
+    import shutil
+    import subprocess
+    import tempfile
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    sys.path.insert(0, root)
+    from losslesssync import dc_launcher
+    dc = dc_launcher()
+    if not dc:
+        raise RuntimeError("cloud separation needs devcloud (https://github.com/Trick230/devcloud)")
+    d = tempfile.mkdtemp(dir=os.path.dirname(work))
+    src, out = os.path.join(d, "src.flac"), work + ".cloud_vocals.flac"
+    write24(src, x, sr)
+    print("separating on a cloud GPU (dc gpu)", file=sys.stderr, flush=True)
+    # stdin stays the caller's K line: the dispatcher and its CLIs must not read it
+    long = ["--long"] if os.environ.get("LLS_GPU_LONG") == "1" else []   # Kaggle first
+    rc = subprocess.call([dc, "gpu", *long, os.path.join(root, "gpu", "separate.json"),
+                          "--in", src, "--out", d, "--", "--model", model],
+                         stdin=subprocess.DEVNULL, stdout=sys.stderr)
+    got = os.path.join(d, "vocals.flac")
+    if rc == 0 and os.path.isfile(got):
+        shutil.move(got, out)
+    shutil.rmtree(d, ignore_errors=True)
+    if rc != 0 or not os.path.isfile(out):
+        raise RuntimeError(f"cloud separation failed ({rc})")
+    return out
+
+
+def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str, *opts,
+             vocals: str | None = None):
+    """Vocals stem at the source rate and channel count; prints "vocals" on stdout once it is
+    written. K comes on stdin, sent once the sync knows it, usually during the separation:
+    the residual src - vocals is then stretched by K into REST_K as the stem comes out of
+    the GPU, so little of the stretch is left when the vocals are done. lls-dsp gets the
+    residual as it comes even before K (it splits off the attacks meanwhile); opts are its
+    stretch options. REST_K "-": the vocals only. vocals: the stem already computed (same rate, channels
+    and length as src), used instead of the model."""
+    import contextlib
+    import gc
+    import logging
+    import queue
+    import shutil
+    import tempfile
+    import threading
+    from importlib.util import find_spec
+
+    # torch.compile's kernels, kept with the models instead of the system temp folder:
+    # a cold compile takes ~15 s, a cached one ~5 s
+    os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR",
+                          os.path.join(os.path.dirname(os.path.abspath(model_dir)), "inductor"))
+    import numpy as np
+    import soundfile as sf
+    x, sr = sf.read(src, dtype="float32", always_2d=True)
+    n, ch = x.shape
+
+    if rest_k_out == "-":
+        # vocals only (verify's copy of the reference): no residual, no ratio on stdin
+        class _Drop:
+            @staticmethod
+            def put(_):
+                pass
+        rest, writer, abort_mark = _Drop(), None, object()
+        err: list = []
+    else:
+        # the residual's blocks, then None (or abort_mark); the ratio line comes in among them
+        rest = queue.Queue()  # type: ignore[assignment]
+        threading.Thread(target=lambda: rest.put(sys.stdin.readline().strip()),
+                         daemon=True).start()
+        err = []
+        start, framed = _stretcher(rest_k_out, ch, sr)
+
+        def rest_writer():
+            ended = False
+            abort = None
+            try:
+                feed = set_k = None
+                if framed:
+                    feed, set_k, close, abort = start(None, opts)
+                backlog = []
+                k = None
+                while not (ended and k is not None):
+                    blk = rest.get()
+                    if blk is abort_mark:
+                        ended = True
+                        raise RuntimeError("separation failed")
+                    if blk is None:
+                        ended = True
+                    elif isinstance(blk, str):
+                        if not blk:
+                            raise RuntimeError("no ratio: the caller went away")
+                        k = float(blk)
+                        if feed is None:
+                            feed, set_k, close, abort = start(k, opts)
+                            for b in backlog:
+                                feed(b)
+                            backlog.clear()
+                        else:
+                            set_k(k)
+                    elif feed is None:
+                        backlog.append(blk)
+                    else:
+                        feed(blk)
+                close()
+            except BaseException as e:       # reported by the main thread
+                err.append(e)
+                if abort:
+                    with contextlib.suppress(Exception):
+                        abort()
+                while not ended:
+                    blk = rest.get()
+                    ended = blk is None or blk is abort_mark
+        abort_mark = object()
+        writer = threading.Thread(target=rest_writer, daemon=True)
+        writer.start()
+
+    gpu = tmp_vocals = None
+    if vocals is None:
+        if os.environ.get("LLS_ENV") == "cloud":
+            vocals = tmp_vocals = _cloud_vocals(x, sr, model, os.path.abspath(voc_out))
+        else:
+            gpu = _gpu_lock(block=os.environ.get("LLS_GPU_FALLBACK") != "cloud")
+            if gpu is None:
+                print("local GPU busy", file=sys.stderr, flush=True)
+                vocals = tmp_vocals = _cloud_vocals(x, sr, model, os.path.abspath(voc_out))
+    if vocals is not None:
+        voc = sf.SoundFile(voc_out, "w", sr, ch, subtype="FLOAT", format="RF64")
+        done = 0
+        try:
+            info = sf.info(vocals)
+            if info.samplerate != sr or info.frames != n:
+                raise RuntimeError(f"vocals stem {vocals}: {info.frames} frames at {info.samplerate} Hz,"
+                                   f" the source has {n} at {sr} Hz")
+            g = gain24(vocals)
+            for v in sf.blocks(vocals, blocksize=1 << 18, dtype="float32", always_2d=True):
+                if g != 1.0:
+                    v = v * np.float32(g)
+                if v.shape[1] != ch:
+                    v = v.mean(axis=1, keepdims=True) if ch == 1 else np.repeat(v[:, :1], ch, 1)
+                v = v[:n - done]
+                voc.write(v)
+                rest.put(x[done:done + len(v)] - v)
+                done += len(v)
+            if done < n:
+                voc.write(np.zeros((n - done, ch), np.float32))
+                rest.put(x[done:])
+            voc.close()
+        except BaseException:
+            voc.close()
+            rest.put(abort_mark)
+            if writer:
+                writer.join()
+            raise
+        finally:
+            if tmp_vocals:
+                os.remove(tmp_vocals)
+        rest.put(None)
+        _PROTO.write("vocals\n")
+        _PROTO.flush()
+        if writer:
+            writer.join()
+        if err:
+            raise err[0]
+        return
+
+    import soxr
+    import torch
+    from audio_separator.separator import Separator
+    from audio_separator.separator import separator as sep_mod
+    from scipy import signal
+    # the GPU does the work: more CPU threads only spin (T05E01: 1.9 cores -> 0.75, same
+    # wall time), and in a batch they slow the previous episode's stretch down
+    torch.set_num_threads(1)
+
+    # fp16 autocast: 1.9x faster on an RTX 4060, 66 dB from the fp32 stem (inaudible)
+    tmp = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(voc_out)))  # fallback's stem
+    # onnxruntime-gpu finds the CUDA libraries of torch's nvidia-* wheels (else ONNX models run
+    # on the CPU and audio-separator's provider check warns "Failed to load libcurand")
+    try:
+        import onnxruntime
+        if hasattr(onnxruntime, "preload_dlls"):
+            onnxruntime.preload_dlls()
+    except (ImportError, OSError):
+        pass
+    sep = Separator(output_dir=tmp, output_format="WAV",
+                    model_file_dir=model_dir, log_level=logging.WARNING,
+                    output_single_stem="Vocals", use_autocast=True,
+                    # regional torch.compile of the repeated RoFormer blocks: 2.15x faster
+                    # chunks on an RTX 4060, 76 dB from eager; needs Triton (triton-windows)
+                    use_torch_compile=find_spec("triton") is not None,
+                    mdxc_params={"segment_size": 256, "override_model_segment_size": False,
+                                 "batch_size": 4, "overlap": None, "pitch_shift": 0},
+                    # the device: CUDA (NVIDIA, and AMD with a ROCm torch build), else
+                    # DirectML (any DX12 GPU) when torch-directml is installed, else CPU
+                    use_directml=True)
+    # Intel GPUs with a torch XPU build: native, faster than DirectML; audio-separator
+    # does not look for them
+    if (sep.torch_device.type in ("cpu", "privateuseone") and hasattr(torch, "xpu")
+            and torch.xpu.is_available()):
+        sep.torch_device = torch.device("xpu")
+    print(f"separation device: {sep.torch_device}", file=sys.stderr, flush=True)
+    sep.load_model(model_filename=model)
+    inst = sep.model_instance
+    cfg = inst.model_data_cfgdict
+    sr_m = inst.sample_rate
+    # the same input as audio-separator's prepare_mix (librosa.load: soxr HQ, mono doubled)
+    mix = soxr.resample(x, sr, sr_m, quality="HQ").T
+    if mix.shape[0] == 1:
+        mix = np.concatenate([mix, mix])
+    # and its normalisation to a 0.9 peak, undone on the stem (audio-separator normalises
+    # the stem on its own instead, so it no longer matched x when the mix was scaled)
+    peak = float(np.abs(mix).max()) if mix.size else 0.0
+    thr = inst.normalization_threshold
+    scale = thr / peak if peak > thr else 1.0
+    mix = torch.from_numpy(np.ascontiguousarray(mix * scale, np.float32))
+    length = mix.shape[1]
+    own = bool(getattr(inst, "is_roformer", False) and cfg.training.target_instrument
+               and inst.pitch_shift == 0
+               and not inst._use_model_segment_override(length / sr_m))
+
+    def blocks():
+        """The stem at sr_m, (frames, channels), in order."""
+        if not own:
+            # other models, or inputs under 10 s: audio-separator's own path, the stem
+            # comes whole at the end (normalised by audio-separator, as before streaming)
+            files = sep.separate(src)
+            v, sr_v = sf.read(os.path.join(tmp, os.path.basename(files[0])),
+                              dtype="float32", always_2d=True)
+            yield v if sr_v == sr_m else soxr.resample(v, sr_v, sr_m, quality="VHQ")
+            return
+        # MDXCSeparator.demix's chunking (override_model_segment_size is off)
+        hop = getattr(cfg.model, "stft_hop_length", None) or cfg.audio.hop_length
+        chunk = int(hop) * (int(cfg.inference.dim_t) - 1)
+        starts = inst._roformer_chunk_starts(length, chunk, chunk // inst.overlap)
+        device = next(inst.model_run.parameters()).device
+        window = torch.tensor(signal.windows.hamming(chunk), dtype=torch.float32, device=device)
+        acc = torch.zeros((mix.shape[0], chunk), dtype=torch.float32, device=device)
+        cnt = torch.zeros(chunk, dtype=torch.float32, device=device)
+        dev_type = getattr(inst, "torch_device", device).type
+        amp = (torch.autocast(dev_type)
+               if sep.effective_precision == sep_mod.AUTOCAST and dev_type != "privateuseone"
+               else contextlib.nullcontext())
+        with torch.no_grad(), amp:
+            # MDXCSeparator.demix's overlap-add, handing on each stretch of the stem as
+            # soon as no later chunk reaches it
+            for i, s in enumerate(starts):
+                part = mix[:, s:s + chunk]
+                y = inst._run_roformer_model(part.to(device))
+                y = y.reshape(-1, y.shape[-2], y.shape[-1])[0].float()
+                m = min(part.shape[-1], y.shape[-1], chunk)
+                acc[:, :m] += y[:, :m] * window[:m]
+                cnt[:m] += window[:m]
+                e = (starts[i + 1] if i + 1 < len(starts) else length) - s
+                v = (acc[:, :e] / cnt[:e].clamp(min=1e-10)).T.cpu().numpy() / scale
+                acc[:, :chunk - e] = acc[:, e:].clone()
+                acc[:, chunk - e:] = 0
+                cnt[:chunk - e] = cnt[e:].clone()
+                cnt[chunk - e:] = 0
+                yield v
+
+    rs = soxr.ResampleStream(sr_m, sr, ch, dtype="float32", quality="VHQ")
+    voc = sf.SoundFile(voc_out, "w", sr, ch, subtype="FLOAT", format="RF64")
+    done = 0                             # output frames written
+
+    def emit(v, last=False):
+        nonlocal done
+        if v.shape[1] != ch:
+            v = v.mean(axis=1, keepdims=True) if ch == 1 else np.repeat(v[:, :1], ch, 1)
+        v = rs.resample_chunk(np.ascontiguousarray(v, np.float32), last=last)[:n - done]
+        if last and done + len(v) < n:
+            v = np.concatenate([v, np.zeros((n - done - len(v), ch), np.float32)])
+        voc.write(v)
+        rest.put(x[done:done + len(v)] - v)
+        done += len(v)
+
+    try:
+        for v in blocks():
+            emit(v)
+        emit(np.zeros((0, ch), np.float32), last=True)
+        voc.close()
+    except BaseException:
+        voc.close()
+        rest.put(abort_mark)             # stops lls-dsp instead of letting it finish
+        if writer:
+            writer.join()
+        raise
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    rest.put(None)
+    del x, mix, inst, sep
+    # free the VRAM now: the next episode's separation starts on "vocals" below,
+    # while this process may still be finishing the residual's stretch
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    _gpu_unlock(gpu)
+    _PROTO.write("vocals\n")
+    _PROTO.flush()
+    if writer:
+        writer.join()
+    if err:
+        raise err[0]
+
+
+_PROTO = sys.stdout
+
+if __name__ == "__main__":
+    # stdout carries the protocol; anything the libraries print goes to stderr
+    _PROTO = os.fdopen(os.dup(1), "w")
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    cmd, *a = sys.argv[1:]
+    if cmd == "stretch":
+        stretch(a[0], a[1], float(a[2]))
+    elif cmd == "separate":
+        if a[0] == "--vocals":
+            separate(*a[2:], vocals=a[1])
+        else:
+            separate(*a)
+    else:
+        sys.exit(f"unknown command {cmd}")
