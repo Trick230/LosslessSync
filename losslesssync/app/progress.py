@@ -1,0 +1,22 @@
+"""Overall progress from the pipeline's stage callbacks, for the front ends (Tk GUI, the
+`--progress` lines the native UI reads)."""
+from __future__ import annotations
+
+import sys
+
+# weight of each pipeline stage in the overall progress bar (start fraction, span)
+STAGES = {"decode": (0.00, 0.10), "speed": (0.10, 0.05), "anchors": (0.15, 0.30),
+          "correct": (0.45, 0.10), "fine": (0.55, 0.08), "dropouts": (0.63, 0.07), "render": (0.70, 0.10),
+          "verify": (0.80, 0.10), "encode": (0.90, 0.10), "done": (1.0, 0.0)}
+
+
+def overall(stage: str, frac: float) -> float:
+    """0..1 for the whole sync from one stage's own fraction."""
+    start, span = STAGES.get(stage, (0.0, 0.0))
+    return min(1.0, start + span * max(0.0, min(1.0, frac)))
+
+
+def emit(frac: float, label: str) -> None:
+    """One machine-readable progress line on stdout: `@progress FRACTION LABEL`."""
+    sys.stdout.write(f"@progress {frac:.4f} {label}\n")
+    sys.stdout.flush()

@@ -13,7 +13,8 @@ separation models. A moved or copied folder works again after `lls setup`.
     lls lint                                       ruff + mypy (pinned, fetched by uv into .lls)
     lls py SCRIPT [ARGS]                           a script with the project's Python
     lls cargo ARGS                                 cargo in dsp/ (after setup --dev)
-    lls gui                                        the graphical interface
+    lls gui [--tk]                                 the graphical interface (native when built)
+    lls ui-build                                   build the native window (Rust + Slint; setup --dev)
     lls sync|batch|probe ...                       the losslesssync CLI
     lls remote -- "COMMAND" ["COMMAND"...]         each command on GitHub Actions (4 CPUs,
                                                    16 GB; devcloud's `dc run`), in parallel
@@ -772,6 +773,35 @@ def lint() -> int:
     return 1 if rc or rc2 else 0
 
 
+def ui_exe() -> str | None:
+    """The native window (ui/, Rust + Slint): `lls ui-build` puts it in .lls/<platform>/bin."""
+    exe = os.path.join(BIN, "lls-ui" + EXE)
+    return exe if os.path.isfile(exe) else None
+
+
+def ui_build() -> int:
+    """Builds the native window with this folder's Rust (lls setup --dev) into bin/."""
+    exe = cargo()
+    if not exe:
+        raise Fail("no cargo (lls setup --dev)")
+    rc = subprocess.call([exe, "build", "--release", "--manifest-path", os.path.join(ROOT, "ui", "Cargo.toml")],
+                         cwd=os.path.join(ROOT, "ui"), env=rust_env())
+    if rc == 0:
+        built = os.path.join(LOCAL, "cargo-target", "release", "lls-ui" + EXE)
+        os.makedirs(BIN, exist_ok=True)
+        shutil.copy2(built, os.path.join(BIN, "lls-ui" + EXE))
+        say(f"native window: {os.path.join(BIN, 'lls-ui' + EXE)}")
+    return rc
+
+
+def gui(args: list[str]) -> int:
+    """The native window when it is built (`lls ui-build`), else the Tk one; `--tk` forces Tk."""
+    exe = None if "--tk" in args else ui_exe()
+    if exe:
+        return subprocess.call([exe], env={**run_env(), "LLS_ROOT": ROOT})
+    return python(["-c", "from losslesssync.app.gui import main; main()"])
+
+
 def python(args: list[str]) -> int:
     ensure()
     return subprocess.call([venv_python("venv"), *args], env=run_env())
@@ -814,7 +844,9 @@ def main(argv: list[str]) -> int:
         if cmd == "lint":
             return lint()
         if cmd == "gui":
-            return python(["-c", "from losslesssync.app.gui import main; main()"])
+            return gui(rest)
+        if cmd == "ui-build":
+            return ui_build()
         return python(["-m", "losslesssync", cmd, *rest])
     except Fail as e:
         say(f"ERROR: {e}")

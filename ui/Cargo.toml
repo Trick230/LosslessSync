@@ -1,0 +1,23 @@
+[package]
+name = "lls-ui"
+version = "0.1.0"
+edition = "2021"
+description = "Native front end for LosslessSync: picks files and options, runs the lls CLI, shows its progress"
+license = "MIT"
+publish = false
+
+[dependencies]
+# winit window, OpenGL renderer with the software one as fallback (VMs, old drivers); no Qt
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software"] }
+# native file and folder dialogs (Windows: COM; Linux: the xdg desktop portal, no GTK)
+rfd = "0.18"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

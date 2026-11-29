@@ -48,6 +48,20 @@ with `librubberband` for Apple Silicon).
   libclang. `LOSSLESSSYNC_DSP=off` forces the Python code (the WSOLA stretch is
   bit-identical, about 6x slower).
 
+## Graphical interface
+
+`lls gui` opens the native window (`ui/`, Rust + Slint) once it is built with
+`lls ui-build` (needs `lls setup --dev`; the binary goes to `.lls/<platform>/bin/lls-ui`),
+else the Tk one (`lls gui --tk` forces it). The native window holds no sync logic: it turns
+its choices into an `lls sync` or `lls batch` command line with `--progress` and shows the
+`@progress FRACTION LABEL` lines it prints, the log, and the report at the end. It offers one
+episode or a folder, the pitch (automatic, keep the dub's, restore the original), the
+keep-pitch engine, speed, what fills the parts missing from the source, output format,
+loudness matching, an MKV with the reference's video, and the deep verify for stems.
+Cancel stops the whole process tree and removes the run's temporary folder; the last choices are kept in `.lls/ui-settings.txt`.
+Measured on Windows: an 11.5 MB binary, ~53 MB of memory, open in under 2 s through `lls gui`.
+Slint is used under its royalty-free license for desktop applications (the About button shows its AboutSlint notice).
+
 ## Batch mode
 
 ```
