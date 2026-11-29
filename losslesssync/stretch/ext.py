@@ -448,8 +448,13 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                         model_file_dir=model_dir, log_level=logging.WARNING,
                         output_single_stem="Vocals", use_autocast=True,
                         # regional torch.compile of the repeated RoFormer blocks: 2.15x faster
-                        # chunks on an RTX 4060, 76 dB from eager; needs Triton (triton-windows)
-                        use_torch_compile=find_spec("triton") is not None,
+                        # chunks on an RTX 4060, 76 dB from eager; needs Triton (triton-windows,
+                        # or the ROCm / XPU torch's own) on CUDA or ROCm, or XPU off Windows
+                        # (Inductor's XPU path there needs MSVC)
+                        use_torch_compile=find_spec("triton") is not None and (
+                            torch.cuda.is_available() or (sys.platform != "win32"
+                                                          and hasattr(torch, "xpu")
+                                                          and torch.xpu.is_available())),
                         mdxc_params={"segment_size": 256, "override_model_segment_size": False,
                                      "batch_size": 4, "overlap": None, "pitch_shift": 0},
                         # the device: CUDA (NVIDIA, and AMD with a ROCm torch build), else
@@ -552,8 +557,10 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
     # while this job may still be finishing the residual's stretch (ext serve keeps
     # only the model's weights)
     gc.collect()
-    if torch.cuda.is_available():
+    if torch.cuda.is_available():        # NVIDIA, and AMD through ROCm
         torch.cuda.empty_cache()
+    elif hasattr(torch, "xpu") and torch.xpu.is_available():
+        torch.xpu.empty_cache()
     release()
     say("vocals")
 
