@@ -11,7 +11,10 @@ latencies.
 """
 from __future__ import annotations
 
+import contextlib
+import json
 import os
+import queue
 import subprocess
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -72,7 +75,203 @@ class Helper:
         self.err.close()
 
 
-def start_split(src_path, src_st, tmp, opt, log) -> tuple[Helper, str, str, str]:
+def _tail(path: str) -> str:
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 3000))
+            return f.read().decode(errors="replace")
+    except OSError:
+        return ""
+
+
+class Server:
+    """One helper Python for many separations (ext.py serve): the model is loaded and
+    compiled once instead of per job (~12 s each on an RTX 4060). Its jobs (ServerJob)
+    behave like Helpers. The model's weights stay in VRAM for the whole batch, also while
+    lls-gpu.lock is free; the jobs share one stderr file (serve.err)."""
+
+    def __init__(self, opt, tmp):
+        self.ext_python = opt.ext_python
+        self.cmd = _cmd(opt, "serve")
+        self.err_path = os.path.join(tmp, "serve.err")
+        self.err = open(self.err_path, "wb")   # noqa: SIM115 - the server's stderr, closed with it
+        self.p = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=self.err, env=_env(), text=True)
+        self.lock = threading.Lock()
+        self.jobs: dict[str, ServerJob] = {}
+        self.n = 0
+        self.gone: str | None = None      # why the server is no longer there
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        try:
+            for line in self.p.stdout:
+                try:
+                    word, jid, *msg = line.rstrip("\n").split(" ", 2)
+                except ValueError:        # not a protocol line
+                    continue
+                with self.lock:
+                    job = self.jobs.get(jid)
+                if job:
+                    job.got(word, msg[0] if msg else "")
+        except (OSError, ValueError):
+            pass
+        finally:
+            rc = self.p.wait()
+            with self.lock:
+                self.gone = f"helper server exited ({rc}): {' '.join(self.cmd)}\n{_tail(self.err_path)}"
+                jobs = list(self.jobs.values())
+            for job in jobs:
+                job.got("gone", "")
+
+    def alive(self) -> bool:
+        return self.gone is None and self.p.poll() is None
+
+    def send(self, line: str):
+        with self.lock:
+            if self.gone:
+                raise media.MediaError(self.gone)
+            try:
+                self.p.stdin.write(line + "\n")
+                self.p.stdin.flush()
+            except OSError as e:
+                raise media.MediaError(f"helper server gone ({e}): {' '.join(self.cmd)}") from e
+
+    def job(self, *args) -> ServerJob:
+        """A job for ext.py's command line ARGS ("separate", then its arguments)."""
+        if not args or args[0] != "separate":
+            raise ValueError(f"the helper server runs separate jobs only: {args!r}")
+        with self.lock:
+            self.n += 1
+            jid = str(self.n)
+            job = ServerJob(self, jid, [str(a) for a in args[1:]])
+            self.jobs[jid] = job
+        try:
+            self.send(f"job {jid} {json.dumps(job.args)}")
+        except BaseException:
+            self.forget(jid)
+            raise
+        return job
+
+    def forget(self, jid: str):
+        with self.lock:
+            self.jobs.pop(jid, None)
+
+    def close(self):
+        """Ends the server: jobs still running are cancelled."""
+        with self.lock:
+            if self.p.stdin and not self.p.stdin.closed:
+                try:
+                    self.p.stdin.close()
+                except OSError:
+                    pass
+        try:
+            self.p.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            self.p.kill()
+            self.p.wait()
+        self.err.close()
+
+
+class ServerJob:
+    """A separation run by a Server, with Helper's interface (send, expect, wait, kill).
+    Its end ("done", "fail", "gone") is a state every reader sees, not a queued message."""
+
+    KILL_WAIT_S = 60.0     # kill() waits this long for the job to stop, then lets it go
+
+    def __init__(self, server: Server, jid: str, args: list[str]):
+        self.server, self.jid, self.args = server, jid, args
+        self.cmd = [*server.cmd, *args]
+        self.on_gpu_free = None
+        self.q: queue.Queue = queue.Queue()   # the job's words before its end
+        self.ended = threading.Event()
+        self.end: tuple[str, str] = ("", "")
+
+    def got(self, word: str, msg: str):
+        """From the server's reader thread."""
+        if word in ("done", "fail", "gone"):
+            if not self.ended.is_set():
+                self.end = (word, msg)
+                self.ended.set()
+                self.server.forget(self.jid)
+        else:
+            self.q.put(word)
+
+    def _raise_end(self, expected: str | None = None):
+        word, msg = self.end
+        if word == "fail":
+            raise media.MediaError(f"helper failed: {json.loads(msg)}: {' '.join(self.cmd)}\n"
+                                   f"{_tail(self.server.err_path)}")
+        if word == "gone":
+            raise media.MediaError(self.server.gone or "helper server gone")
+        if expected:
+            raise media.MediaError(f"helper said {word!r}, expected {expected!r}: {' '.join(self.cmd)}")
+
+    @property
+    def finished(self) -> bool:
+        return self.ended.is_set()
+
+    def send(self, line: str):
+        self.server.send(f"k {self.jid} {line}")
+
+    def expect(self, line: str):
+        while True:
+            try:
+                got = self.q.get(timeout=0.25)
+            except queue.Empty:
+                if self.ended.is_set() and self.q.empty():
+                    self._raise_end(line)
+                continue
+            if got != line:
+                raise media.MediaError(f"helper said {got!r}, expected {line!r}: {' '.join(self.cmd)}")
+            return
+
+    def wait(self):
+        while not self.ended.wait(0.25):
+            pass
+        self._raise_end()
+
+    def kill(self):
+        if self.ended.is_set():
+            return
+        with contextlib.suppress(media.MediaError):
+            self.server.send(f"cancel {self.jid}")
+        if not self.ended.wait(self.KILL_WAIT_S):
+            self.server.forget(self.jid)   # still running (a cloud job, a hung server): let it go
+
+
+_server: Server | None = None
+
+
+@contextlib.contextmanager
+def persistent(opt, tmp):
+    """Within it, separations run in one helper Python kept for all of them (a batch)."""
+    global _server
+    if _server is not None:
+        yield
+        return
+    _server = Server(opt, tmp)
+    try:
+        yield
+    finally:
+        s, _server = _server, None
+        s.close()
+
+
+def _job(opt, tmp, name, *args) -> Helper | ServerJob:
+    """A separation job: in the persistent server when one runs (and is alive), else a
+    helper process of its own."""
+    s = _server
+    if s is not None and s.ext_python == opt.ext_python and s.alive():
+        try:
+            return s.job(*args)
+        except media.MediaError:          # it just went away
+            pass
+    return Helper(opt, tmp, name, *args)
+
+
+def start_split(src_path, src_st, tmp, opt, log) -> tuple[Helper | ServerJob, str, str, str]:
     """Decode the source and start separating it in the background: it runs on the GPU
     while the alignment runs on the CPU; the same job then stretches the rest (stems.stretch
     sends it the ratio). Returns (job, raw, vocals, stretched rest) WAV paths."""
@@ -90,7 +289,7 @@ def start_split(src_path, src_st, tmp, opt, log) -> tuple[Helper, str, str, str]
         opts += ["--interval", str(opt.rest_interval_ms)]
     if opt.hpss:
         opts += ["--perc", os.path.join(tmp, "perc_k.wav")]
-    job = Helper(opt, tmp, "separate", "separate", raw, voc, rest_k, opt.sep_model,
+    job = _job(opt, tmp, "separate", "separate", raw, voc, rest_k, opt.sep_model,
                  opt.sep_model_dir, *opts)
     return job, raw, voc, rest_k
 
@@ -100,7 +299,7 @@ def separate_vocals(path, st, tmp, opt, name: str, started=None) -> tuple[str, s
     started(job) is called once the helper runs. Returns (mix, vocals) WAV paths."""
     raw, voc = os.path.join(tmp, name + "_raw.wav"), os.path.join(tmp, name + "_vocals.wav")
     media.decode_to_wav(path, st, raw, 1, 44100)
-    job = Helper(opt, tmp, name, "separate", raw, voc, "-", opt.sep_model, opt.sep_model_dir)
+    job = _job(opt, tmp, name, "separate", raw, voc, "-", opt.sep_model, opt.sep_model_dir)
     try:
         if started:
             started(job)
@@ -129,7 +328,7 @@ def remove_vocals(fill_wav: str, regions: list[tuple[int, int]], tmp: str, opt, 
     for a, b in regions:
         w.write(x[a:b])
     w.close()
-    job = Helper(opt, tmp, "fill_sep", "separate", raw, voc, "-", opt.sep_model,
+    job = _job(opt, tmp, "fill_sep", "separate", raw, voc, "-", opt.sep_model,
                  opt.sep_model_dir)
     try:
         job.expect("vocals")
@@ -156,7 +355,7 @@ class RefSeparation:
     the GPU at a time; whatever waited for the GPU (in a batch, the next episode's
     separation) starts after it."""
 
-    def __init__(self, path, st, tmp, opt, job: Helper):
+    def __init__(self, path, st, tmp, opt, job: Helper | ServerJob):
         self.args = (path, st, tmp, opt, "ref_sep")
         self.after, job.on_gpu_free = job.on_gpu_free, self._start
         self.thread = self.job = self.out = self.err = None

@@ -197,7 +197,27 @@ def _quiet(fn, arg, log_path):
 
 def _run_stems_pipelined(todo, done, log_fn):
     """One episode at a time, but the next episode's separation (GPU) starts as soon as the
-    current one's is done, so it runs while this one finishes on the CPU."""
+    current one's is done, so it runs while this one finishes on the CPU. All the
+    separations run in one helper Python (stems.persistent): the model loads once."""
+    if not todo:
+        return
+    opt = todo[0][6]
+    d = tempfile.mkdtemp(prefix="losslesssync_serve_",
+                         dir=opt.tmp_dir or os.path.dirname(os.path.abspath(todo[0][3])))
+    try:
+        with stems.persistent(opt, d):
+            _pipeline(todo, done, log_fn)
+    finally:
+        # on Windows the venv launcher returns before the real interpreter has let go
+        # of serve.err: retry for a few seconds
+        for _ in range(50 if not opt.keep_temp else 0):
+            shutil.rmtree(d, ignore_errors=True)
+            if not os.path.exists(d):
+                break
+            time.sleep(0.1)
+
+
+def _pipeline(todo, done, log_fn):
     pre: dict[int, _Prefetch] = {}
 
     def start(i):
