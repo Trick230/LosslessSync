@@ -10,6 +10,9 @@
                                                     its stretch options, e.g. --perc)
     ... separate --vocals FILE IN ...               the same with a vocals stem computed
                                                     elsewhere (no torch needed)
+    python -m losslesssync.stretch.ext serve         many separate jobs in one process (a
+                                                    batch): the model is loaded and compiled
+                                                    once; see serve()
 
 One separation uses the local GPU at a time (lls-gpu.lock in the system temp folder,
 across worktrees). With
@@ -23,6 +26,33 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
+
+
+class Cancel(threading.Event):
+    """A job's cancel flag (ext serve): set() also runs the hooks the job registered."""
+
+    def __init__(self):
+        super().__init__()
+        self.hooks: list = []
+
+    def set(self):
+        super().set()
+        for h in list(self.hooks):
+            h()
+
+
+def _check(cancel):
+    if cancel is not None and cancel.is_set():
+        raise RuntimeError("cancelled")
+
+
+# one separation on the GPU at a time inside this process (ext serve runs jobs in threads;
+# lls-gpu.lock is the same between processes)
+_GPU = threading.Lock()
+# (model, model dir) -> Separator, kept by ext serve: the next job skips the import, the
+# load (~5 s) and the torch.compile warm-up of the first chunk (~5 s)
+_MODELS: dict = {}
 
 
 def _signalsmith(x, sr: int, k: float):
@@ -108,10 +138,10 @@ def _stretcher(dst: str, channels: int, sr: int):
     return start, framed
 
 
-def _gpu_lock(block: bool):
+def _gpu_lock(block: bool, cancel=None):
     """Takes lls-gpu.lock in the temp folder, one per machine (released when the file closes
     or the process ends). Returns the open file, or None when another process holds it and
-    block is False."""
+    block is False. Raises when cancel is set while waiting."""
     import tempfile
     import time
     path = os.path.join(tempfile.gettempdir(), "lls-gpu.lock")
@@ -134,7 +164,11 @@ def _gpu_lock(block: bool):
             if not told:
                 print(f"waiting for the GPU ({path} is held)", file=sys.stderr, flush=True)
                 told = True
-            time.sleep(1)
+            if cancel is not None and cancel.wait(1):
+                f.close()
+                raise RuntimeError("cancelled") from None
+            if cancel is None:
+                time.sleep(1)
 
 
 def _gpu_unlock(f):
@@ -199,29 +233,34 @@ def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
     return out
 
 
+def _stdin_line() -> str:
+    return sys.stdin.readline().strip()
+
+
+def _say(word: str) -> None:
+    _PROTO.write(word + "\n")
+    _PROTO.flush()
+
+
 def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str, *opts,
-             vocals: str | None = None):
-    """Vocals stem at the source rate and channel count; prints "vocals" on stdout once it is
-    written. K comes on stdin, sent once the sync knows it, usually during the separation:
+             vocals: str | None = None, read_k=_stdin_line, say=_say, cancel: Cancel | None = None,
+             keep_model: bool = False):
+    """Vocals stem at the source rate and channel count; says "vocals" (on stdout) once it is
+    written and the GPU is free again. K comes from read_k (a stdin line), sent once the
+    sync knows it, usually during the separation:
     the residual src - vocals is then stretched by K into REST_K as the stem comes out of
     the GPU, so little of the stretch is left when the vocals are done. lls-dsp gets the
     residual as it comes even before K (it splits off the attacks meanwhile); opts are its
     stretch options. REST_K "-": the vocals only. vocals: the stem already computed (same rate, channels
-    and length as src), used instead of the model."""
+    and length as src), used instead of the model. cancel: stops the job (ext serve);
+    keep_model: the loaded model stays for the next job of this process."""
     import contextlib
-    import gc
-    import logging
     import queue
-    import shutil
-    import tempfile
-    import threading
-    from importlib.util import find_spec
 
     # torch.compile's kernels, kept with the models instead of the system temp folder:
     # a cold compile takes ~15 s, a cached one ~5 s
     os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR",
                           os.path.join(os.path.dirname(os.path.abspath(model_dir)), "inductor"))
-    import numpy as np
     import soundfile as sf
     x, sr = sf.read(src, dtype="float32", always_2d=True)
     n, ch = x.shape
@@ -237,8 +276,7 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
     else:
         # the residual's blocks, then None (or abort_mark); the ratio line comes in among them
         rest = queue.Queue()  # type: ignore[assignment]
-        threading.Thread(target=lambda: rest.put(sys.stdin.readline().strip()),
-                         daemon=True).start()
+        threading.Thread(target=lambda: rest.put(read_k()), daemon=True).start()
         err = []
         start, framed = _stretcher(rest_k_out, ch, sr)
 
@@ -285,16 +323,74 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
         abort_mark = object()
         writer = threading.Thread(target=rest_writer, daemon=True)
         writer.start()
+        if cancel is not None:   # stops lls-dsp while it still takes the residual
+            cancel.hooks.append(lambda: rest.put(abort_mark))
 
-    gpu = tmp_vocals = None
+    held: list = []                      # the GPU locks this job holds
+
+    def release():
+        while held:
+            lk = held.pop()
+            if lk is _GPU:
+                lk.release()
+            else:
+                _gpu_unlock(lk)
+
+    box = [x]                            # _separate drops the source once it is done with it
+    del x
+    try:
+        _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writer,
+                  abort_mark, err, say, cancel, keep_model, held, release)
+    except BaseException:
+        rest.put(abort_mark)             # stops lls-dsp instead of letting it finish
+        if writer:
+            writer.join()
+        raise
+    finally:
+        release()
+    if writer:
+        writer.join()
+    if err:
+        raise err[0]
+
+
+def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writer, abort_mark,
+              err, say, cancel, keep_model, held, release):
+    """separate()'s body once the residual's writer runs: the stem block by block into
+    voc_out and src - stem (box holds src's samples) into rest, then "vocals" (after
+    release(): the GPU is free)."""
+    import contextlib
+    import gc
+    import logging
+    import shutil
+    import tempfile
+    from importlib.util import find_spec
+
+    import numpy as np
+    import soundfile as sf
+    x = box.pop()
+    tmp_vocals = None
     if vocals is None:
         if os.environ.get("LLS_ENV") == "cloud":
             vocals = tmp_vocals = _cloud_vocals(x, sr, model, os.path.abspath(voc_out))
         else:
-            gpu = _gpu_lock(block=os.environ.get("LLS_GPU_FALLBACK") != "cloud")
+            block = os.environ.get("LLS_GPU_FALLBACK") != "cloud"
+            gpu = None
+            # another job of this process on the GPU counts as busy too (fallback: cloud)
+            while not _GPU.acquire(timeout=0.5 if block else 0):
+                _check(cancel)
+                if not block:
+                    break
+            else:
+                held.append(_GPU)
+                _check(cancel)
+                gpu = _gpu_lock(block=block, cancel=cancel)
             if gpu is None:
+                release()
                 print("local GPU busy", file=sys.stderr, flush=True)
                 vocals = tmp_vocals = _cloud_vocals(x, sr, model, os.path.abspath(voc_out))
+            else:
+                held.append(gpu)
     if vocals is not None:
         voc = sf.SoundFile(voc_out, "w", sr, ch, subtype="FLOAT", format="RF64")
         done = 0
@@ -305,6 +401,7 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
                                    f" the source has {n} at {sr} Hz")
             g = gain24(vocals)
             for v in sf.blocks(vocals, blocksize=1 << 18, dtype="float32", always_2d=True):
+                _check(cancel)
                 if g != 1.0:
                     v = v * np.float32(g)
                 if v.shape[1] != ch:
@@ -316,23 +413,13 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
             if done < n:
                 voc.write(np.zeros((n - done, ch), np.float32))
                 rest.put(x[done:])
-            voc.close()
-        except BaseException:
-            voc.close()
-            rest.put(abort_mark)
-            if writer:
-                writer.join()
-            raise
         finally:
+            voc.close()
             if tmp_vocals:
                 os.remove(tmp_vocals)
         rest.put(None)
-        _PROTO.write("vocals\n")
-        _PROTO.flush()
-        if writer:
-            writer.join()
-        if err:
-            raise err[0]
+        release()
+        say("vocals")
         return
 
     import soxr
@@ -354,25 +441,31 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
             onnxruntime.preload_dlls()
     except (ImportError, OSError):
         pass
-    sep = Separator(output_dir=tmp, output_format="WAV",
-                    model_file_dir=model_dir, log_level=logging.WARNING,
-                    output_single_stem="Vocals", use_autocast=True,
-                    # regional torch.compile of the repeated RoFormer blocks: 2.15x faster
-                    # chunks on an RTX 4060, 76 dB from eager; needs Triton (triton-windows)
-                    use_torch_compile=find_spec("triton") is not None,
-                    mdxc_params={"segment_size": 256, "override_model_segment_size": False,
-                                 "batch_size": 4, "overlap": None, "pitch_shift": 0},
-                    # the device: CUDA (NVIDIA, and AMD with a ROCm torch build), else
-                    # DirectML (any DX12 GPU) when torch-directml is installed, else CPU
-                    use_directml=True)
-    # Intel GPUs with a torch XPU build: native, faster than DirectML; audio-separator
-    # does not look for them
-    if (sep.torch_device.type in ("cpu", "privateuseone") and hasattr(torch, "xpu")
-            and torch.xpu.is_available()):
-        sep.torch_device = torch.device("xpu")
-    print(f"separation device: {sep.torch_device}", file=sys.stderr, flush=True)
-    sep.load_model(model_filename=model)
+    key = (model, os.path.abspath(model_dir))
+    sep = _MODELS.get(key)
+    if sep is None:
+        sep = Separator(output_dir=tmp, output_format="WAV",
+                        model_file_dir=model_dir, log_level=logging.WARNING,
+                        output_single_stem="Vocals", use_autocast=True,
+                        # regional torch.compile of the repeated RoFormer blocks: 2.15x faster
+                        # chunks on an RTX 4060, 76 dB from eager; needs Triton (triton-windows)
+                        use_torch_compile=find_spec("triton") is not None,
+                        mdxc_params={"segment_size": 256, "override_model_segment_size": False,
+                                     "batch_size": 4, "overlap": None, "pitch_shift": 0},
+                        # the device: CUDA (NVIDIA, and AMD with a ROCm torch build), else
+                        # DirectML (any DX12 GPU) when torch-directml is installed, else CPU
+                        use_directml=True)
+        # Intel GPUs with a torch XPU build: native, faster than DirectML; audio-separator
+        # does not look for them
+        if (sep.torch_device.type in ("cpu", "privateuseone") and hasattr(torch, "xpu")
+                and torch.xpu.is_available()):
+            sep.torch_device = torch.device("xpu")
+        print(f"separation device: {sep.torch_device}", file=sys.stderr, flush=True)
+        sep.load_model(model_filename=model)
+        if keep_model:
+            _MODELS[key] = sep
     inst = sep.model_instance
+    sep.output_dir = inst.output_dir = tmp   # this job's (the fallback path writes there)
     cfg = inst.model_data_cfgdict
     sr_m = inst.sample_rate
     # the same input as audio-separator's prepare_mix (librosa.load: soxr HQ, mono doubled)
@@ -416,6 +509,7 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
             # MDXCSeparator.demix's overlap-add, handing on each stretch of the stem as
             # soon as no later chunk reaches it
             for i, s in enumerate(starts):
+                _check(cancel)
                 part = mix[:, s:s + chunk]
                 y = inst._run_roformer_model(part.to(device))
                 y = y.reshape(-1, y.shape[-2], y.shape[-1])[0].float()
@@ -449,29 +543,105 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
         for v in blocks():
             emit(v)
         emit(np.zeros((0, ch), np.float32), last=True)
-        voc.close()
-    except BaseException:
-        voc.close()
-        rest.put(abort_mark)             # stops lls-dsp instead of letting it finish
-        if writer:
-            writer.join()
-        raise
     finally:
+        voc.close()
         shutil.rmtree(tmp, ignore_errors=True)
     rest.put(None)
     del x, mix, inst, sep
     # free the VRAM now: the next episode's separation starts on "vocals" below,
-    # while this process may still be finishing the residual's stretch
+    # while this job may still be finishing the residual's stretch (ext serve keeps
+    # only the model's weights)
     gc.collect()
     if torch.cuda.is_available():
         torch.cuda.empty_cache()
-    _gpu_unlock(gpu)
-    _PROTO.write("vocals\n")
-    _PROTO.flush()
-    if writer:
-        writer.join()
-    if err:
-        raise err[0]
+    release()
+    say("vocals")
+
+
+def _stdin_lines():
+    """stdin's lines. On Windows without ever leaving a read pending: while one waits on
+    the pipe, loading a DLL in another thread (numpy's, a job's first import) blocks until
+    the read returns, so the pipe is polled and read only when it holds data."""
+    if sys.platform != "win32":
+        yield from sys.stdin
+        return
+    import _winapi
+    import msvcrt
+    import time
+    fd = sys.stdin.fileno()
+    h = msvcrt.get_osfhandle(fd)
+    buf = b""
+    while True:
+        try:
+            avail = _winapi.PeekNamedPipe(h, 0)[0]
+        except OSError:                  # the writer closed its end
+            break
+        if not avail:
+            time.sleep(0.02)
+            continue
+        buf += os.read(fd, avail)
+        *lines, buf = buf.split(b"\n")
+        for line in lines:
+            yield line.decode() + "\n"
+    if buf:
+        yield buf.decode()
+
+
+def serve():
+    """Separation jobs for a whole batch in one process, so the model is loaded and its
+    torch.compile warmed up once (each separate process paid ~12 s on an RTX 4060).
+    stdin lines: "job ID JSON" (JSON: separate's argument list, "--vocals FILE" first as on
+    the command line), "k ID K" (the job's ratio), "cancel ID"; EOF cancels what is left.
+    stdout lines: "vocals ID" (as separate says it), then "done ID" or "fail ID JSON" (the
+    error). Jobs run in threads; the GPU part of one at a time (_GPU)."""
+    import json
+    import queue
+    import traceback
+    out = threading.Lock()
+    jobs: dict[str, tuple[queue.Queue, Cancel]] = {}
+    threads: list[threading.Thread] = []
+
+    def say(line: str):
+        with out:
+            _PROTO.write(line + "\n")
+            _PROTO.flush()
+
+    def run(jid: str, args: list, kq: queue.Queue, cancel: Cancel):
+        try:
+            vocals = None
+            if args[:1] == ["--vocals"]:
+                vocals, args = args[1], args[2:]
+            separate(*args, vocals=vocals, read_k=kq.get, say=lambda w: say(f"{w} {jid}"),
+                     cancel=cancel, keep_model=True)
+            say(f"done {jid}")
+        except BaseException as e:
+            print(f"job {jid}:", file=sys.stderr, flush=True)
+            traceback.print_exc()
+            say(f"fail {jid} {json.dumps(f'{type(e).__name__}: {e}')}")
+        finally:
+            jobs.pop(jid, None)
+            kq.put("")                   # a ratio reader still waiting stops
+
+    for line in _stdin_lines():
+        cmd, jid, *rest = line.rstrip("\r\n").split(" ", 2)
+        if cmd == "job":
+            kq: queue.Queue = queue.Queue()
+            jobs[jid] = (kq, Cancel())
+            t = threading.Thread(target=run, args=(jid, json.loads(rest[0]), kq, jobs[jid][1]))
+            threads.append(t)
+            t.start()
+        elif jid in jobs:
+            kq, cancel = jobs[jid]
+            if cmd == "k":
+                kq.put(rest[0].strip())
+            elif cmd == "cancel":
+                cancel.set()
+                kq.put("")               # a job still waiting for its ratio stops too
+    for kq, cancel in list(jobs.values()):
+        cancel.set()
+        kq.put("")
+    for t in threads:
+        t.join()
 
 
 _PROTO = sys.stdout
@@ -489,5 +659,7 @@ if __name__ == "__main__":
             separate(*a[2:], vocals=a[1])
         else:
             separate(*a)
+    elif cmd == "serve":
+        serve()
     else:
         sys.exit(f"unknown command {cmd}")
