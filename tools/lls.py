@@ -784,8 +784,11 @@ def ui_build() -> int:
     exe = cargo()
     if not exe:
         raise Fail("no cargo (lls setup --dev)")
+    # Linux: fontconfig is opened at run time (every desktop has libfontconfig.so.1), so the
+    # build needs no system -dev package
+    env = {**rust_env(), "RUST_FONTCONFIG_DLOPEN": "on"}
     rc = subprocess.call([exe, "build", "--release", "--manifest-path", os.path.join(ROOT, "ui", "Cargo.toml")],
-                         cwd=os.path.join(ROOT, "ui"), env=rust_env())
+                         cwd=os.path.join(ROOT, "ui"), env=env)
     if rc == 0:
         built = os.path.join(LOCAL, "cargo-target", "release", "lls-ui" + EXE)
         os.makedirs(BIN, exist_ok=True)
