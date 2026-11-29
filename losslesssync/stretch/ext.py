@@ -53,6 +53,7 @@ _GPU = threading.Lock()
 # (model, model dir) -> Separator, kept by ext serve: the next job skips the import, the
 # load (~5 s) and the torch.compile warm-up of the first chunk (~5 s)
 _MODELS: dict = {}
+_CPU_THREADS: int | None = None   # torch's default thread count, before separate sets 1
 
 
 def _signalsmith(x, sr: int, k: float):
@@ -429,6 +430,9 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
     from scipy import signal
     # the GPU does the work: more CPU threads only spin (T05E01: 1.9 cores -> 0.75, same
     # wall time), and in a batch they slow the previous episode's stretch down
+    global _CPU_THREADS
+    if _CPU_THREADS is None:
+        _CPU_THREADS = torch.get_num_threads()   # torch's own default, for a CPU fallback
     torch.set_num_threads(1)
 
     # fp16 autocast: 1.9x faster on an RTX 4060, 66 dB from the fp32 stem (inaudible)
@@ -466,9 +470,29 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                 and torch.xpu.is_available()):
             sep.torch_device = torch.device("xpu")
         print(f"separation device: {sep.torch_device}", file=sys.stderr, flush=True)
-        sep.load_model(model_filename=model)
+        failed = False
+        try:
+            sep.load_model(model_filename=model)
+        except (Exception, SystemExit) as e:   # audio-separator exits on a failed load
+            if sep.torch_device.type == "cpu" or (
+                    isinstance(e, Exception) and "out of memory" not in str(e).lower()):
+                raise
+            failed = True                  # handled below: the traceback holds GPU memory
+        if failed:
+            # the GPU cannot hold the weights (~1.1 GB; audio-separator logs the reason): the
+            # whole separation on the CPU, where a bad model file fails again
+            print("loading the model on the GPU failed: separating on the CPU (slow)",
+                  file=sys.stderr, flush=True)
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            sep.torch_device = torch.device("cpu")
+            sep.load_model(model_filename=model)
+            _model_to_cpu(sep.model_instance, torch)
         if keep_model:
             _MODELS[key] = sep
+    if getattr(sep.model_instance, "lls_cpu_fallback", False):
+        torch.set_num_threads(_CPU_THREADS)   # a model already moved to the CPU (ext serve)
     inst = sep.model_instance
     sep.output_dir = inst.output_dir = tmp   # this job's (the fallback path writes there)
     cfg = inst.model_data_cfgdict
@@ -516,7 +540,21 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
             for i, s in enumerate(starts):
                 _check(cancel)
                 part = mix[:, s:s + chunk]
-                y = inst._run_roformer_model(part.to(device))
+                y = None
+                try:
+                    y = inst._run_roformer_model(part.to(device))
+                except (torch.OutOfMemoryError, RuntimeError) as oom:
+                    if device.type == "cpu" or "out of memory" not in str(oom).lower():
+                        raise
+                if y is None:              # out of the except: its traceback holds GPU memory
+                    # a GPU with too little memory (or taken by something else): the rest
+                    # of the stem on the CPU, slow but it finishes; the model stays there
+                    # for this process (ext serve's next jobs too)
+                    print("GPU out of memory: the rest of the separation runs on the CPU (slow)",
+                          file=sys.stderr, flush=True)
+                    device = _model_to_cpu(inst, torch)
+                    window, acc, cnt = window.cpu(), acc.cpu(), cnt.cpu()
+                    y = inst._run_roformer_model(part.to(device))
                 y = y.reshape(-1, y.shape[-2], y.shape[-1])[0].float()
                 m = min(part.shape[-1], y.shape[-1], chunk)
                 acc[:, :m] += y[:, :m] * window[:m]
@@ -563,6 +601,29 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         torch.xpu.empty_cache()
     release()
     say("vocals")
+
+
+def _model_to_cpu(inst, torch):
+    """Moves a loaded RoFormer to the CPU after a GPU out-of-memory: uncompiled (the compiled
+    regions were built for the GPU, and a CPU compile needs a C++ compiler), fp32 there
+    (autocast on the CPU is bf16, slow). Returns the CPU device."""
+    import gc
+
+    from audio_separator.separator.execution_policy import FP32
+    if getattr(inst, "is_torch_compiled", False):
+        inst._disable_model_compilation()
+    cpu = torch.device("cpu")
+    inst.model_run.to(cpu)
+    inst.torch_device = cpu
+    inst.lls_cpu_fallback = True
+    inst.effective_precision = FP32
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+    elif hasattr(torch, "xpu") and torch.xpu.is_available():
+        torch.xpu.empty_cache()
+    torch.set_num_threads(_CPU_THREADS or os.cpu_count() or 4)   # the CPU does the work now
+    return cpu
 
 
 def _stdin_lines():
