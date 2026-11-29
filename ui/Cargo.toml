@@ -12,6 +12,11 @@ slint = { version = "1.19", default-features = false, features = ["std", "compat
 # native file and folder dialogs (Windows: COM; Linux: the xdg desktop portal, no GTK)
 rfd = "0.18"
 
+# Linux: Slint's font library opens fontconfig at run time (every desktop has
+# libfontconfig.so.1), so building needs no system -dev package
+[target.'cfg(target_os = "linux")'.dependencies]
+fontique = { version = "0.12", default-features = false, features = ["fontconfig-dlopen"] }
+
 [build-dependencies]
 slint-build = "1.19"
 
