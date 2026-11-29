@@ -18,6 +18,7 @@ from ..audio import media
 from ..stretch import stems
 from ..sync.pipeline import Options, sync, uses_stems
 from . import report_html
+from .progress import overall
 
 MEDIA_EXT = {".mkv", ".m2ts", ".mts", ".ts", ".mp4", ".m4v", ".mka", ".wav", ".w64", ".flac",
              ".ac3", ".eac3", ".ec3", ".dts", ".thd", ".m4a", ".aac", ".opus", ".mp2", ".mpg"}
@@ -112,8 +113,9 @@ def summarize(report: dict) -> dict:
 
 
 def run_episode(ref: str, src: str, out: str, rep: str, log_path: str, opt: Options,
-                threads: int | None, split=None) -> dict:
-    """One episode; all its log lines go to log_path. Never raises."""
+                threads: int | None, split=None, progress=None) -> dict:
+    """One episode; all its log lines go to log_path. Never raises. progress(stage, frac):
+    the sync's own callback (in this process only)."""
     if threads:
         os.environ["LOSSLESSSYNC_THREADS"] = str(threads)
     t0 = time.time()
@@ -123,7 +125,7 @@ def run_episode(ref: str, src: str, out: str, rep: str, log_path: str, opt: Opti
             lf.flush()
         try:
             report = sync(ref, src, out, dataclasses.replace(opt, report=rep), log_fn=log,
-                          split=split)
+                          split=split, progress=progress)
             return {"status": "ok", "seconds": time.time() - t0, **summarize(report)}
         except Exception as e:  # keep going with the next episode
             lf.write(traceback.format_exc())
@@ -195,7 +197,7 @@ def _quiet(fn, arg, log_path):
             f.write(f"could not start the next episode's separation: {e}\n")
 
 
-def _run_stems_pipelined(todo, done, log_fn):
+def _run_stems_pipelined(todo, done, log_fn, prog=None):
     """One episode at a time, but the next episode's separation (GPU) starts as soon as the
     current one's is done, so it runs while this one finishes on the CPU. All the
     separations run in one helper Python (stems.persistent): the model loads once."""
@@ -206,7 +208,7 @@ def _run_stems_pipelined(todo, done, log_fn):
                          dir=opt.tmp_dir or os.path.dirname(os.path.abspath(todo[0][3])))
     try:
         with stems.persistent(opt, d):
-            _pipeline(todo, done, log_fn)
+            _pipeline(todo, done, log_fn, prog)
     finally:
         # on Windows the venv launcher returns before the real interpreter has let go
         # of serve.err: retry for a few seconds
@@ -217,7 +219,7 @@ def _run_stems_pipelined(todo, done, log_fn):
             time.sleep(0.1)
 
 
-def _pipeline(todo, done, log_fn):
+def _pipeline(todo, done, log_fn, prog=None):
     pre: dict[int, _Prefetch] = {}
 
     def start(i):
@@ -232,7 +234,7 @@ def _pipeline(todo, done, log_fn):
             split = pre[i].get()
             if split:
                 split[0].on_gpu_free = lambda i=i, t=t: _quiet(start, i + 1, t[5])
-            done(t, run_episode(*t[1:], None, split))
+            done(t, run_episode(*t[1:], None, split, prog(i, t) if prog else None))
             start(i + 1)              # if this episode never reached its stretch
             pre.pop(i).close()
     finally:
@@ -243,7 +245,9 @@ def _pipeline(todo, done, log_fn):
 def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
           ref_glob: str | None = None, src_glob: str | None = None, jobs: int = 1,
           overwrite: bool = False, mux: bool = False, check_p95_ms: float = 1.0,
-          dry_run: bool = False, log_fn=print) -> dict:
+          dry_run: bool = False, log_fn=print, progress=None) -> dict:
+    """progress(fraction, label): the whole batch's progress (stage by stage when the
+    episodes run in this process, -j 1; per finished episode otherwise)."""
     pairs, warn = pair_files(ref_dir, src_dir, ref_glob, src_glob)
     for w in warn:
         log_fn(f"warning: {w}")
@@ -277,7 +281,19 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
     threads = max(1, (os.cpu_count() or 4) // jobs) if jobs > 1 else None
     t0 = time.time()
 
+    n_done = 0
+
+    def ep_prog(i, t):
+        """The sync callback of todo[i]: the batch's fraction and the episode's stage."""
+        if progress is None:
+            return None
+        return lambda stage, f: progress((i + overall(stage, f)) / len(todo), f"{t[0]} {stage}")
+
     def done(t, r):
+        nonlocal n_done
+        n_done += 1
+        if progress is not None:
+            progress(n_done / len(todo), f"{t[0]} {r['status']}")
         results[t[0]] = r
         msg = (f"coverage {r['coverage_pct']:.1f}%, median {r['median_ms'] or 0:.3f} ms, "
                f"p95 {r['p95_ms'] or 0:.3f} ms" if r["status"] == "ok"
@@ -285,11 +301,11 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         log_fn(f"[{len(results)}/{len(tasks)}] {t[0]} {r['status']} ({r['seconds']:.0f} s) {msg}")
 
     if jobs == 1 and todo and uses_stems(todo[0][3], todo[0][6]):
-        _run_stems_pipelined(todo, done, log_fn)
+        _run_stems_pipelined(todo, done, log_fn, ep_prog)
     elif jobs == 1:
-        for t in todo:
+        for i, t in enumerate(todo):
             log_fn(f"syncing {t[0]} ...")
-            done(t, run_episode(*t[1:], None))
+            done(t, run_episode(*t[1:], None, None, ep_prog(i, t)))
     else:
         with ProcessPoolExecutor(max_workers=jobs) as ex:
             futs = {ex.submit(run_episode, *t[1:], threads): t for t in todo}

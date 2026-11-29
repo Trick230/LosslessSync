@@ -40,7 +40,12 @@ def cmd_sync(args):
                        analyze_only=args.analyze_only)
     if not args.output and not args.analyze_only:
         sys.exit("error: -o/--output is required (or use --analyze-only)")
-    sync(args.ref, args.src, args.output, opt)
+    prog = None
+    if args.progress:
+        from .progress import emit, overall
+        def prog(stage, f):
+            emit(overall(stage, f), stage)
+    sync(args.ref, args.src, args.output, opt, progress=prog)
 
 
 def cmd_batch(args):
@@ -48,9 +53,14 @@ def cmd_batch(args):
     summary = batch(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
                     fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
                     jobs=args.jobs, overwrite=args.overwrite, mux=args.mux,
-                    dry_run=args.dry_run)
+                    dry_run=args.dry_run, progress=_emit() if args.progress else None)
     if any(e["status"] == "error" for e in summary["episodes"]):
         sys.exit(1)
+
+
+def _emit():
+    from .progress import emit
+    return emit
 
 
 def add_common(s):
@@ -115,6 +125,8 @@ def add_common(s):
     s.add_argument("--bitrate", help="bitrate for lossy codecs, e.g. 448k")
     s.add_argument("--language", default="por", help="language tag of the output track")
     s.add_argument("--tmp", help="directory for temporary files (default: next to output)")
+    s.add_argument("--progress", action="store_true",
+                   help="also print machine-readable lines `@progress FRACTION LABEL` (front ends)")
 
 
 def main(argv=None):

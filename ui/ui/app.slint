@@ -1,0 +1,240 @@
+// LosslessSync's window: files (one episode or a folder), the options that matter, progress.
+// The Rust side (src/main.rs) turns these properties into an `lls sync|batch` command line.
+import { AboutSlint, Button, CheckBox, ComboBox, GroupBox, HorizontalBox, LineEdit, ProgressIndicator,
+         ScrollView, SpinBox, TabWidget, VerticalBox } from "std-widgets.slint";
+
+component PathRow inherits HorizontalBox {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in-out property <string> value;
+    callback browse();
+    padding: 0;
+    Text { text: root.label; width: 150px; vertical-alignment: center; }
+    LineEdit { text <=> root.value; placeholder-text: root.placeholder; enabled: root.enabled; }
+    Button { text: "Procurar…"; enabled: root.enabled; clicked => { root.browse(); } }
+}
+
+component OptionRow inherits HorizontalBox {
+    in property <string> label;
+    padding: 0;
+    Text { text: root.label; width: 150px; vertical-alignment: center; }
+    @children
+}
+
+export component AppWindow inherits Window {
+    title: "LosslessSync";
+    min-width: 760px;
+    min-height: 700px;
+    preferred-width: 820px;
+    preferred-height: 860px;
+
+    // 0: one episode, 1: a folder (batch)
+    in-out property <int> mode;
+    in-out property <string> ref-file;
+    in-out property <string> src-file;
+    in-out property <string> out-file;
+    in-out property <string> ref-dir;
+    in-out property <string> src-dir;
+    in-out property <string> out-dir;
+    in-out property <bool> overwrite;
+    in-out property <int> jobs: 1;
+
+    // indices into the combo boxes; main.rs maps them to CLI values
+    in-out property <int> pitch;      // auto, keep, resample
+    in-out property <int> engine;     // signalsmith, stems, wsola, rubberband
+    in-out property <int> speed;      // auto, pal, pal24, ntsc, none
+    in-out property <int> fill;       // silence, ref, me
+    in-out property <int> format;     // flac, wav, ac3, eac3, m4a
+    in-out property <bool> mux;
+    in-out property <bool> loudness: true;
+    in-out property <bool> verify-deep;
+    in property <bool> stems-ready;   // lls setup --stems was run
+
+    in property <bool> running;
+    in property <float> progress;
+    in property <string> status: "Pronto.";
+    in property <string> log;
+    in property <bool> report-ready;
+    in-out property <bool> show-log;
+
+    callback browse(string);          // which field: ref-file, src-file, out-file, ref-dir, ...
+    callback format-changed();
+    callback start();
+    callback cancel();
+    callback open-report();
+    callback open-folder();
+
+    // Slint's royalty-free license: AboutSlint reachable from the main window
+    about := PopupWindow {
+        x: (root.width - 420px) / 2;
+        y: 80px;
+        width: 420px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: #202020;
+            border-radius: 8px;
+            border-width: 1px;
+            border-color: #444;
+            VerticalBox {
+                Text { text: "LosslessSync"; font-size: 18px; font-weight: 700; }
+                Text { text: "Sincroniza uma dobragem com a faixa de uma edição original, sem perdas. Licença MIT."; wrap: word-wrap; }
+                AboutSlint { }
+            }
+        }
+    }
+
+    VerticalBox {
+        HorizontalBox {
+            padding: 0;
+            Text { text: "LosslessSync"; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+            Text {
+                text: "Sincroniza uma dobragem com a faixa original, sem perdas.";
+                color: #888; vertical-alignment: center;
+            }
+        }
+
+        TabWidget {
+            current-index <=> root.mode;
+            height: 190px;
+            Tab {
+                title: "Um episódio";
+                VerticalBox {
+                    PathRow {
+                        label: "Referência (original)"; placeholder: "Blu-ray, mkv, m2ts ou áudio";
+                        value <=> root.ref-file; enabled: !root.running; browse => { root.browse("ref-file"); }
+                    }
+                    PathRow {
+                        label: "Dobragem (fonte)"; placeholder: "Gravação da TV, mkv, ts, áudio";
+                        value <=> root.src-file; enabled: !root.running; browse => { root.browse("src-file"); }
+                    }
+                    PathRow {
+                        label: "Ficheiro de saída"; placeholder: "Escolhido ao lado da fonte";
+                        value <=> root.out-file; enabled: !root.running; browse => { root.browse("out-file"); }
+                    }
+                }
+            }
+            Tab {
+                title: "Pasta (vários episódios)";
+                VerticalBox {
+                    PathRow {
+                        label: "Pasta das referências"; placeholder: "Episódios originais";
+                        value <=> root.ref-dir; enabled: !root.running; browse => { root.browse("ref-dir"); }
+                    }
+                    PathRow {
+                        label: "Pasta das dobragens"; placeholder: "Vazio: a mesma pasta (EN/PT no nome)";
+                        value <=> root.src-dir; enabled: !root.running; browse => { root.browse("src-dir"); }
+                    }
+                    PathRow {
+                        label: "Pasta de saída"; placeholder: "Resultados, relatórios e logs";
+                        value <=> root.out-dir; enabled: !root.running; browse => { root.browse("out-dir"); }
+                    }
+                    HorizontalBox {
+                        padding: 0;
+                        CheckBox { text: "Refazer episódios já feitos"; checked <=> root.overwrite; enabled: !root.running; }
+                        Text { text: "Episódios em paralelo"; vertical-alignment: center; horizontal-alignment: right; }
+                        SpinBox { minimum: 1; maximum: 8; value <=> root.jobs; enabled: !root.running; width: 90px; }
+                    }
+                }
+            }
+        }
+
+        GroupBox {
+            title: "Opções";
+            enabled: !root.running;
+            vertical-stretch: 0;
+            VerticalBox {
+                OptionRow {
+                    label: "Tom (pitch)";
+                    ComboBox {
+                        model: ["Automático", "Manter o tom da dobragem", "Repor o tom original (mais rápido)"];
+                        current-index <=> root.pitch;
+                    }
+                }
+                OptionRow {
+                    label: "Motor (manter o tom)";
+                    ComboBox {
+                        enabled: root.pitch == 1;   // only "keep" stretches
+                        model: ["Signalsmith (recomendado)", "Stems: voz separada (GPU)", "WSOLA", "Rubber Band"];
+                        current-index <=> root.engine;
+                    }
+                }
+                OptionRow {
+                    label: "Velocidade";
+                    ComboBox {
+                        model: ["Detetar automaticamente", "PAL (25 ← 23,976 fps)", "PAL (25 ← 24 fps)", "NTSC (23,976 ← 25 fps)", "Igual (sem mudança)"];
+                        current-index <=> root.speed;
+                    }
+                }
+                OptionRow {
+                    label: "Partes em falta";
+                    ComboBox {
+                        model: ["Silêncio", "Áudio da referência (com diálogo)", "Música e efeitos da referência (GPU)"];
+                        current-index <=> root.fill;
+                    }
+                }
+                OptionRow {
+                    label: "Formato de saída";
+                    ComboBox {
+                        model: ["FLAC (sem perdas)", "WAV", "AC3 (Dolby Digital)", "E-AC3", "AAC (m4a)"];
+                        current-index <=> root.format;
+                        selected => { root.format-changed(); }
+                    }
+                }
+                HorizontalBox {
+                    padding: 0;
+                    CheckBox { text: "Igualar o volume à referência"; checked <=> root.loudness; }
+                    CheckBox { text: "Criar MKV com o vídeo da referência"; checked <=> root.mux; }
+                    CheckBox {
+                        text: "Verificação profunda";
+                        enabled: root.engine == 1 && root.pitch == 1;
+                        checked <=> root.verify-deep;
+                    }
+                }
+                if root.engine == 1 && root.pitch == 1 && !root.stems-ready: Text {
+                    text: "Os stems precisam de `lls setup --stems` (instala o torch para a tua GPU).";
+                    color: #d08000;
+                }
+            }
+        }
+
+        HorizontalBox {
+            padding: 0;
+            ProgressIndicator { progress: root.progress; height: 10px; }
+        }
+        Text { text: root.status; overflow: elide; }
+
+        HorizontalBox {
+            padding: 0;
+            if !root.running: Button { text: "Sincronizar"; primary: true; clicked => { root.start(); } }
+            if root.running: Button { text: "Cancelar"; clicked => { root.cancel(); } }
+            Button { text: "Abrir relatório"; enabled: root.report-ready && !root.running; clicked => { root.open-report(); } }
+            Button { text: "Abrir pasta de saída"; enabled: !root.running; clicked => { root.open-folder(); } }
+            Rectangle { horizontal-stretch: 1; }
+            CheckBox { text: "Mostrar detalhes"; checked <=> root.show-log; }
+            Button { text: "Acerca"; clicked => { about.show(); } }
+        }
+
+        // the latest lines, anchored at the bottom (the full log is in the output's .log/report)
+        if root.show-log: Rectangle {
+            vertical-stretch: 1;
+            min-height: 90px;
+            background: #00000030;
+            border-radius: 4px;
+            clip: true;
+            Text {
+                x: 6px;
+                y: 4px;
+                width: parent.width - 12px;
+                height: parent.height - 8px;
+                text: root.log;
+                font-size: 11px;
+                font-family: "Consolas";
+                wrap: no-wrap;
+                overflow: clip;
+                vertical-alignment: bottom;
+            }
+        }
+        if !root.show-log: Rectangle { vertical-stretch: 1; }
+    }
+}
