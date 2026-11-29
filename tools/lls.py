@@ -128,6 +128,11 @@ def run_env() -> dict:
         env["LOSSLESSSYNC_EXT_PYTHON"] = venv_python("venv-sep")
     if mode() == "cloud":
         env["LLS_ENV"] = "cloud"
+    try:   # an AMD GPU ROCm runs as a close relative (lls setup --stems found it)
+        with open(os.path.join(LOCAL, HSA_FILE)) as f:
+            env.setdefault("HSA_OVERRIDE_GFX_VERSION", f.read().strip())
+    except OSError:
+        pass
     env.pop("VIRTUAL_ENV", None)
     return env
 
@@ -192,14 +197,21 @@ def amd_windows_family(name: str) -> str | None:
 
 
 # gfx targets the ROCm 7.2 torch runs (gfx_target_version: major*10000 + minor*100 + step):
-# gfx1030 (RX 6800/6900), RDNA3 gfx1100-1103, Strix gfx1150-1152, RDNA4 gfx1200/1201
-ROCM_GFX = {100300, 110000, 110001, 110002, 110003, 110500, 110501, 110502, 120000, 120001}
+# gfx1030 (RX 6800/6900), RDNA3 gfx1100-1102, Strix gfx1150/1151, RDNA4 gfx1200/1201
+ROCM_GFX = {100300, 110000, 110001, 110002, 110500, 110501, 120000, 120001}
+# close relatives it runs as one of those (HSA_OVERRIDE_GFX_VERSION, the usual workaround):
+# RX 6500-6700 and the 680M iGPU as gfx1030, the 780M as gfx1100
+ROCM_OVERRIDE = {100301: "10.3.0", 100302: "10.3.0", 100303: "10.3.0", 100304: "10.3.0",
+                 100305: "10.3.0", 110003: "11.0.0"}
+HSA_FILE = "hsa-override"   # in LOCAL: the override lls sets for the stems helper
 
 
-def amd_linux_rocm() -> int | None:
-    """The gfx_target_version of the first AMD GPU the amdgpu driver exposes that ROCm torch
-    runs; None: none (no amdgpu/KFD driver, or an older or unsupported chip)."""
+def amd_linux_rocm() -> tuple[int, str | None] | None:
+    """(gfx_target_version, HSA override or None) of an AMD GPU the amdgpu driver exposes
+    that ROCm torch runs, one it runs natively first (the override applies to every GPU of
+    the process: an iGPU's must not reach a dGPU); None: none (no amdgpu/KFD, an older chip)."""
     nodes = "/sys/class/kfd/kfd/topology/nodes"
+    targets = []
     for n in sorted(os.listdir(nodes) if os.path.isdir(nodes) else []):
         try:
             with open(os.path.join(nodes, n, "properties")) as f:
@@ -210,8 +222,14 @@ def amd_linux_rocm() -> int | None:
             v = int(props.get("gfx_target_version", "0"))
         except ValueError:
             continue
+        targets.append(v)
+    for v in targets:
         if v in ROCM_GFX:
-            return v
+            return v, None
+    over = {ROCM_OVERRIDE[v] for v in targets if v in ROCM_OVERRIDE}
+    for v in targets:   # only when every GPU it would apply to takes the same one
+        if v in ROCM_OVERRIDE and len(over) == 1:
+            return v, ROCM_OVERRIDE[v]
     return None
 
 
@@ -235,9 +253,11 @@ def torch_variant(found: list | None = None) -> tuple[str, str]:
             return "cu126", "NVIDIA GPU without nvidia-smi (driver?): the oldest CUDA wheel"
         for vendor, _dev, name in found:
             if vendor == "amd" and PLAT == "linux-x64":
-                gfx = amd_linux_rocm()
-                if gfx:
-                    return "rocm7.2", f"AMD GPU gfx target {gfx} (ROCm)"
+                rocm = amd_linux_rocm()
+                if rocm:
+                    gfx, over = rocm
+                    return "rocm7.2", (f"AMD GPU gfx target {gfx} (ROCm"
+                                       + (f", run as {over})" if over else ")"))
             if vendor == "amd" and PLAT == "windows-x64":
                 fam = amd_windows_family(name)
                 if fam:
@@ -610,6 +630,13 @@ def setup_stems(cloud: bool) -> None:
     uv("pip", "install", "-q", "--python", spy, *(STEMS if family == "cuda" else STEMS_OTHER))
     with open(mark, "w") as f:
         f.write(family)
+    hsa = os.path.join(LOCAL, HSA_FILE)
+    rocm = amd_linux_rocm() if variant.startswith("rocm") else None
+    if rocm and rocm[1]:
+        with open(hsa, "w") as f:
+            f.write(rocm[1])
+    elif os.path.isfile(hsa):
+        os.remove(hsa)
     say("separation model")
     # gpu/separate.py --prepare fetches MODEL into DC_GPU_CACHE (else ~/.cache): here .lls/models
     if subprocess.call([spy, os.path.join(ROOT, "gpu", "separate.py"), "--prepare"],
