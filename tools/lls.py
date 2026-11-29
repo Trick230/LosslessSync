@@ -18,7 +18,7 @@ separation models. A moved or copied folder works again after `lls setup`.
     lls remote -- "COMMAND" ["COMMAND"...]         each command on GitHub Actions (4 CPUs,
                                                    16 GB; devcloud's `dc run`), in parallel
 
---stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA GPU). --cloud: no
+--stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU). --cloud: no
 torch, separation on a cloud GPU through devcloud (`dc gpu gpu/separate.json`). --dev: Rust
 in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources).
 
@@ -77,10 +77,17 @@ WINLIBS = ("https://github.com/brechtsanders/winlibs_mingw/releases/download/16.
            "1f04e482797dc5f71fe2875cf2b743bfb9f5fd1de0955fdd3118438c0432ba5f")
 RUST_HOST = {"windows-x64": "x86_64-pc-windows-gnu", "windows-arm64": "aarch64-pc-windows-msvc",
              "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu"}
-STEMS_TORCH = "torch==2.14.1"     # variant from torch_variant(): cu132, cu130, cu126 or cpu
-TORCH_INDEX = "https://download.pytorch.org/whl/"
-STEMS = ["audio-separator[gpu]==0.48.0", "python-stretch==0.3.1", "soundfile==0.14.0",
-         "soxr==1.1.0"] + (["triton-windows==3.9.0.post30"] if WIN else [])
+STEMS_TORCH = "torch==2.14.1"     # variant from torch_variant(): cu132, cu130, cu126, xpu,
+TORCH_INDEX = "https://download.pytorch.org/whl/"   # rocm7.2 (Linux) or cpu; amd-* below
+# AMD's own Windows wheels (one index per GPU family); their newest torch is older than ours
+AMD_INDEX = "https://repo.amd.com/rocm/whl/"
+AMD_WIN_TORCH = "torch==2.11.0"
+STEMS_COMMON = ["python-stretch==0.3.1", "soundfile==0.14.0", "soxr==1.1.0"]
+# CUDA (and the CPU wheel, as before): onnxruntime-gpu, and Triton for torch.compile on Windows
+STEMS = ["audio-separator[gpu]==0.48.0", *STEMS_COMMON] + (["triton-windows==3.9.0.post30"] if WIN else [])
+# AMD and Intel: the CPU onnxruntime (audio-separator imports it); their torch brings its own
+# Triton when it has one (triton-rocm, pytorch-triton-xpu)
+STEMS_OTHER = ["audio-separator[cpu]==0.48.0", *STEMS_COMMON]
 STEMS_CLOUD = ["numpy", "python-stretch==0.3.1", "soundfile==0.14.0", "soxr==1.1.0"]
 RUFF, MYPY = "ruff==0.17.6", "mypy==2.4.1"   # `lls lint`; settings in pyproject.toml
 LINT_PATHS = ["losslesssync", "tools", "tests", "gpu"]
@@ -125,28 +132,121 @@ def run_env() -> dict:
     return env
 
 
+GPU_VENDORS = {"10de": "nvidia", "1002": "amd", "8086": "intel"}
+
+
+def gpus() -> list[tuple[str, str, str]] | None:
+    """(vendor, device id, name) of each display adapter; vendor nvidia, amd, intel or other.
+    Linux: from /sys (no name); Windows: from WMI. None: the probe itself failed."""
+    found = []
+    if WIN:
+        ps = ("Get-CimInstance Win32_VideoController | ForEach-Object { $_.PNPDeviceID + '|' + $_.Name }")
+        try:
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True,
+                               text=True, timeout=60, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if r.returncode:
+            return None
+        for line in r.stdout.splitlines():
+            pnp, _, name = line.partition("|")
+            m = re.search(r"VEN_([0-9A-F]{4})&DEV_([0-9A-F]{4})", pnp, re.I)
+            if m:
+                found.append((GPU_VENDORS.get(m.group(1).lower(), "other"), m.group(2).lower(), name.strip()))
+        return found
+    pci = "/sys/bus/pci/devices"
+    for d in sorted(os.listdir(pci) if os.path.isdir(pci) else []):
+        p = os.path.join(pci, d)
+        try:
+            with open(os.path.join(p, "class")) as c:
+                if not c.read().startswith("0x03"):   # display controllers only
+                    continue
+            with open(os.path.join(p, "vendor")) as v, open(os.path.join(p, "device")) as dv:
+                ven, dev = v.read().strip().removeprefix("0x"), dv.read().strip().removeprefix("0x")
+        except OSError:
+            continue
+        found.append((GPU_VENDORS.get(ven, "other"), dev, ""))
+    return found
+
+
 def nvidia_gpu() -> bool:
-    """An NVIDIA GPU in this machine, whatever its driver (nouveau has no nvidia-smi)."""
+    """An NVIDIA GPU in this machine, whatever its driver (nouveau has no nvidia-smi); cheap:
+    no WMI."""
     if shutil.which("nvidia-smi"):
         return True
-    pci = "/sys/bus/pci/devices"
-    for d in (os.listdir(pci) if os.path.isdir(pci) else []):
+    return not WIN and any(g[0] == "nvidia" for g in gpus() or [])
+
+
+def amd_windows_family(name: str) -> str | None:
+    """The repo.amd.com index of a Radeon on Windows, from its name; None: no wheel for it."""
+    n = name.upper()
+    for pat, fam in ((r"RX\s*9\d{3}", "gfx120X-all"), (r"RX\s*7\d{3}", "gfx110X-all"),
+                     (r"RX\s*6\d{3}", "gfx103X-all"),
+                     (r"80[4-6]0S", "gfx1151"),                    # Ryzen AI Max (Strix Halo)
+                     (r"8[89]0M", "gfx1150"),                      # Strix Point
+                     (r"8[46]0M", "gfx1152"),                      # Krackan Point
+                     (r"7[4-8]0M", "gfx110X-all")):                # Phoenix / Hawk Point (RDNA3)
+        if re.search(pat, n):
+            return fam
+    return None
+
+
+# gfx targets the ROCm 7.2 torch runs (gfx_target_version: major*10000 + minor*100 + step):
+# gfx1030 (RX 6800/6900), RDNA3 gfx1100-1103, Strix gfx1150-1152, RDNA4 gfx1200/1201
+ROCM_GFX = {100300, 110000, 110001, 110002, 110003, 110500, 110501, 110502, 120000, 120001}
+
+
+def amd_linux_rocm() -> int | None:
+    """The gfx_target_version of the first AMD GPU the amdgpu driver exposes that ROCm torch
+    runs; None: none (no amdgpu/KFD driver, or an older or unsupported chip)."""
+    nodes = "/sys/class/kfd/kfd/topology/nodes"
+    for n in sorted(os.listdir(nodes) if os.path.isdir(nodes) else []):
         try:
-            with open(os.path.join(pci, d, "vendor")) as v, open(os.path.join(pci, d, "class")) as c:
-                if v.read().strip() == "0x10de" and c.read().startswith("0x03"):   # display
-                    return True
+            with open(os.path.join(nodes, n, "properties")) as f:
+                props = dict(line.split(None, 1) for line in f if " " in line.strip())
         except OSError:
-            pass
-    return False
+            continue
+        try:
+            v = int(props.get("gfx_target_version", "0"))
+        except ValueError:
+            continue
+        if v in ROCM_GFX:
+            return v
+    return None
 
 
-def torch_variant() -> tuple[str, str]:
-    """The torch wheel for this GPU, and why. CUDA 13 wheels need compute capability 7.5+
+def intel_xpu(dev: str, name: str) -> bool:
+    """An Intel GPU PyTorch XPU supports: Arc A/B dGPUs and the Core Ultra iGPUs (Meteor,
+    Lunar, Arrow Lake), not the older UHD / Iris Xe."""
+    if name:
+        return "ARC" in name.upper() or name.strip() == "Intel(R) Graphics"
+    return dev.startswith(("56", "e2", "7d", "64a"))
+
+
+def torch_variant(found: list | None = None) -> tuple[str, str]:
+    """The torch wheel for this machine's GPU, and why: NVIDIA (below), else AMD (ROCm on
+    Linux for the chips it runs, AMD's own Windows wheels for RDNA2-4 and Ryzen AI iGPUs),
+    else Intel Arc / Core Ultra (XPU), else the CPU. found: gpus() already probed.
+    CUDA 13 wheels need compute capability 7.5+
     (Turing) and a driver for CUDA 13.x; Blackwell (12.x) needs them; older cards stay on cu126."""
     if not shutil.which("nvidia-smi"):
-        if nvidia_gpu():
+        found = (gpus() or []) if found is None else found
+        if any(g[0] == "nvidia" for g in found):
             return "cu126", "NVIDIA GPU without nvidia-smi (driver?): the oldest CUDA wheel"
-        return "cpu", "no NVIDIA GPU: separation on the CPU (slow; lls setup --cloud uses a cloud GPU)"
+        for vendor, _dev, name in found:
+            if vendor == "amd" and PLAT == "linux-x64":
+                gfx = amd_linux_rocm()
+                if gfx:
+                    return "rocm7.2", f"AMD GPU gfx target {gfx} (ROCm)"
+            if vendor == "amd" and PLAT == "windows-x64":
+                fam = amd_windows_family(name)
+                if fam:
+                    return f"amd-{fam}", f"{name} (AMD ROCm for Windows, torch {AMD_WIN_TORCH[7:]})"
+        for vendor, dev, name in found:
+            if vendor == "intel" and PLAT in ("linux-x64", "windows-x64") and intel_xpu(dev, name):
+                return "xpu", f"Intel GPU {name or dev} (XPU)"
+        return "cpu", ("no supported GPU (NVIDIA; AMD RDNA2+; Intel Arc / Core Ultra): separation on "
+                       "the CPU (slow; lls setup --cloud uses a cloud GPU)")
     def smi(*args: str) -> str:
         try:
             return subprocess.run(["nvidia-smi", *args], check=False, capture_output=True, text=True, timeout=60).stdout
@@ -174,7 +274,7 @@ def mode() -> str:
         with open(os.path.join(LOCAL, "mode")) as f:
             return f.read().strip()
     except OSError:   # not set up yet: a machine without an NVIDIA GPU separates in the cloud
-        return "pc" if nvidia_gpu() else "cloud"
+        return "pc" if nvidia_gpu() else "cloud"   # (lls setup decides for AMD and Intel)
 
 
 # ---------------------------------------------------------------- downloads
@@ -477,16 +577,39 @@ def setup_stems(cloud: bool) -> None:
     if PLAT == "windows-arm64" and not cloud:
         raise Fail("no CUDA torch for Windows ARM: separation goes to the cloud (lls setup --cloud)")
     sep, spy = os.path.join(LOCAL, "venv-sep"), venv_python("venv-sep")
-    if not os.path.isfile(spy):
+    fresh = not os.path.isfile(spy)
+    if fresh:
         uv("venv", "-q", "--python", SEP_PY, sep)
     if cloud:
         uv("pip", "install", "-q", "--python", spy, *STEMS_CLOUD)
         return
     variant, why = torch_variant()
     say(f"torch {variant} ({why})")
-    # the exact local version: a venv-sep from another variant (new GPU or driver) switches wheel
-    uv("pip", "install", "-q", "--python", spy, f"{STEMS_TORCH}+{variant}", "--index-url", TORCH_INDEX + variant)
-    uv("pip", "install", "-q", "--python", spy, *STEMS)
+    # CUDA and the CPU wheel share one package set; AMD and Intel another (no onnxruntime-gpu,
+    # no triton-windows: it would shadow their own Triton): a switch builds the venv again
+    family = "cuda" if variant.startswith("cu") or variant == "cpu" else variant
+    mark = os.path.join(sep, "lls-torch-family")
+    try:
+        with open(mark) as f:
+            old = f.read().strip()
+    except OSError:                      # a new venv, or one from before AMD/Intel support
+        old = family if fresh else "cuda"
+    if old != family:
+        say(f"stems python: {old} -> {family}, rebuilding it")
+        try:
+            shutil.rmtree(sep)
+        except OSError as e:
+            raise Fail(f"cannot replace {sep} ({e}): close whatever runs lls (a sync, the GUI) "
+                       "and run lls setup --stems again") from e
+        uv("venv", "-q", "--python", SEP_PY, sep)
+    if variant.startswith("amd-"):
+        torch_req, index = AMD_WIN_TORCH, f"{AMD_INDEX}{variant[4:]}/"
+    else:   # the exact local version: another variant (new GPU or driver) switches wheel
+        torch_req, index = f"{STEMS_TORCH}+{variant}", TORCH_INDEX + variant
+    uv("pip", "install", "-q", "--python", spy, torch_req, "--index-url", index)
+    uv("pip", "install", "-q", "--python", spy, *(STEMS if family == "cuda" else STEMS_OTHER))
+    with open(mark, "w") as f:
+        f.write(family)
     say("separation model")
     # gpu/separate.py --prepare fetches MODEL into DC_GPU_CACHE (else ~/.cache): here .lls/models
     if subprocess.call([spy, os.path.join(ROOT, "gpu", "separate.py"), "--prepare"],
@@ -499,6 +622,18 @@ def setup(args: list[str]) -> int:
         os.makedirs(LOCAL, exist_ok=True)
         with open(os.path.join(LOCAL, "mode"), "w") as f:
             f.write("cloud" if "--cloud" in args else "pc")
+    elif not os.path.isfile(os.path.join(LOCAL, "mode")):
+        # first setup: a GPU the stems can use (AMD and Intel too) keeps the separation here;
+        # written only when the probe worked (a failed one is not "no GPU")
+        found = gpus()
+        if found is not None:
+            try:
+                m = "pc" if torch_variant(found)[0] != "cpu" else "cloud"
+            except Fail:   # an NVIDIA GPU whose driver is too old: still this PC's
+                m = "pc"
+            os.makedirs(LOCAL, exist_ok=True)
+            with open(os.path.join(LOCAL, "mode"), "w") as f:
+                f.write(m)
     cloud = mode() == "cloud"
     say(f"setting up {LOCAL} ({'cloud' if cloud else 'pc'})")
     t0 = t = time.monotonic()
@@ -540,12 +675,16 @@ def check() -> int:
     native = (out([vpy, "-c", "from losslesssync.stretch import native; print(native.dsp())"])
               if os.path.isfile(vpy) else "?")
     print(f"lls-dsp     : {native} (sources dsp-{dsp_hash()})")
-    gpu = (out(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"])
-           if shutil.which("nvidia-smi") else "NVIDIA, no nvidia-smi (driver?)" if nvidia_gpu() else "none")
+    if shutil.which("nvidia-smi"):
+        gpu = out(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"])
+    else:
+        found = gpus()
+        gpu = "? (probe failed)" if found is None else ", ".join(f"{v} {n or d}" for v, d, n in found) or "none"
     print(f"gpu         : {gpu}")
     sep = "missing"
     if os.path.isfile(spy):
-        torch_ver = "import torch; print('torch', torch.__version__, 'cuda', torch.cuda.is_available())"
+        torch_ver = ("import torch; x = getattr(torch, 'xpu', None); print('torch', torch.__version__, "
+                     "'cuda', torch.cuda.is_available(), 'xpu', bool(x and x.is_available()))")
         sep = out([spy, "-c", torch_ver])
         if sep == "error":
             sep = "no torch (cloud helper)" if mode() == "cloud" else "broken (lls setup --stems)"

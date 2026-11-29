@@ -76,7 +76,7 @@ cd LosslessSync
 `lls setup` downloads pinned, checksummed tools (Python, ffmpeg with Rubber Band, native DSP
 kernels) into `.lls/`. The folder can be moved or copied. Windows and Linux, x64 and ARM64.
 
-Optional: `./lls setup --stems` adds GPU source separation (NVIDIA, 3-5 GB).
+Optional: `./lls setup --stems` adds GPU source separation (NVIDIA, AMD or Intel Arc, 3-5 GB).
 
 ## Usage
 

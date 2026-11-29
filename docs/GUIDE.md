@@ -21,16 +21,21 @@ copied or moved folder works as it is (the venvs are rebuilt from the cache on t
 `lls`). Windows x64 and ARM64, Linux x64 and arm64; not macOS (there is no static ffmpeg
 with `librubberband` for Apple Silicon).
 
-- Optional, `lls setup --stems`: a second Python (3.11) with CUDA torch, `audio-separator`
-  and `python-stretch` in `.lls/<platform>/venv-sep`, plus the separation model in
-  `.lls/models` (3-5 GB), for `--keep-engine stems`. Without an NVIDIA GPU the
+- Optional, `lls setup --stems`: a second Python (3.11) with torch for this machine's GPU,
+  `audio-separator` and `python-stretch` in `.lls/<platform>/venv-sep`, plus the separation
+  model in `.lls/models` (3-5 GB), for `--keep-engine stems`. The torch build follows the GPU:
+  NVIDIA (CUDA), AMD (ROCm: Linux, or AMD's Windows wheels for Radeon RX 6000/7000/9000 and
+  Ryzen AI iGPUs), Intel Arc and Core Ultra iGPUs (XPU). Without one of these the
   separation runs on the CPU (much slower), or, when configured, as a remote job on a cloud
-  GPU (`gpu/separate.py`, spec in `gpu/separate.json`).
+  GPU (`gpu/separate.py`, spec in `gpu/separate.json`). Only NVIDIA has been measured.
 
-  With Triton (installed by `--stems`) the model's repeated blocks are compiled
+  With Triton the model's repeated blocks are compiled
   (`torch.compile`): separation chunks run 2.15x faster on an RTX 4060 (2-episode batch
   200 s -> 168-186 s), for ~15 s of compiling the first time and ~5 s after that (cached next
-  to the models).
+  to the models). Triton comes with `--stems` for NVIDIA on Windows (`triton-windows`) and
+  with the torch build itself on Linux (CUDA, ROCm, XPU); AMD's Windows wheels and Intel XPU
+  on Windows run the model uncompiled. A batch keeps one helper process for all its
+  separations, so the model loads and compiles once (2 real episodes 203/179 s -> 132/112 s).
 
   `lls-dsp` (built with the `signalsmith` feature) stretches the rest while the GPU is still
   separating the vocals, instead of afterwards (T05E01: 151 s -> 115-139 s; a 2-episode
