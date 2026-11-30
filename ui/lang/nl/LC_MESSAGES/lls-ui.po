@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: nl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Bladeren…"
+
+msgid "Audio or video"
+msgstr "Audio of video"
+
+msgid "All files"
+msgstr "Alle bestanden"
+
+msgid "Starting"
+msgstr "Starten"
+
+msgid "Decoding"
+msgstr "Decoderen"
+
+msgid "Detecting the speed"
+msgstr "Snelheid bepalen"
+
+msgid "Finding matches"
+msgstr "Overeenkomsten zoeken"
+
+msgid "Correcting the speed"
+msgstr "Snelheid corrigeren"
+
+msgid "Fine-tuning the sync"
+msgstr "Synchronisatie verfijnen"
+
+msgid "Looking for dropouts"
+msgstr "Signaaluitval zoeken"
+
+msgid "Building the track"
+msgstr "Spoor samenstellen"
+
+msgid "Checking the result"
+msgstr "Resultaat controleren"
+
+msgid "Encoding"
+msgstr "Coderen"
+
+msgid "Done"
+msgstr "Klaar"
+
+msgid "Failed"
+msgstr "Mislukt"
+
+msgid "Ready"
+msgstr "Gereed"
+
+msgid "Cancelled"
+msgstr "Geannuleerd"
+
+msgid "Done in {} s"
+msgstr "Klaar in {} s"
+
+msgid "Finished with errors: see the report"
+msgstr "Voltooid met fouten: zie het rapport"
+
+msgid "Choose the reference and the dub"
+msgstr "Kies de referentie en de nasynchronisatie"
+
+msgid "Choose the reference and output folders"
+msgstr "Kies de referentie- en uitvoermap"
+
+msgid "Cannot write to the output folder"
+msgstr "Kan niet naar de uitvoermap schrijven"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Voer eerst “lls setup” uit in de map van LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Kan de synchronisatie niet starten"
+
+msgid "Syncs a dub to the original release."
+msgstr "Synchroniseert een nasynchronisatie met de originele uitgave."
+
+msgid "MIT license"
+msgstr "MIT-licentie"
+
+msgid "Language"
+msgstr "Taal"
+
+msgid "About"
+msgstr "Info"
+
+msgid "One episode"
+msgstr "Eén aflevering"
+
+msgid "Folder"
+msgstr "Map"
+
+msgid "Reference"
+msgstr "Referentie"
+
+msgid "The original release"
+msgstr "De originele uitgave"
+
+msgid "Dub"
+msgstr "Nasynchronisatie"
+
+msgid "The recording to sync"
+msgstr "De te synchroniseren opname"
+
+msgid "Output"
+msgstr "Uitvoer"
+
+msgid "Empty: next to the dub"
+msgstr "Leeg: naast de nasynchronisatie"
+
+msgid "Folder with the original episodes"
+msgstr "Map met de originele afleveringen"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Leeg: dezelfde map (EN/PT in de namen)"
+
+msgid "Folder for the results"
+msgstr "Map voor de resultaten"
+
+msgid "Episodes at the same time"
+msgstr "Afleveringen tegelijk"
+
+msgid "Redo finished episodes"
+msgstr "Voltooide afleveringen opnieuw doen"
+
+msgid "Pitch"
+msgstr "Toonhoogte"
+
+msgid "Automatic"
+msgstr "Automatisch"
+
+msgid "Keep the dub's pitch"
+msgstr "Toonhoogte van de nasynchronisatie behouden"
+
+msgid "Restore the original pitch"
+msgstr "Oorspronkelijke toonhoogte herstellen"
+
+msgid "Engine"
+msgstr "Engine"
+
+msgid "Separate the voice (stems)"
+msgstr "Stem scheiden (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Stem scheiden: voer eerst “lls setup --stems” uit"
+
+msgid "Speed"
+msgstr "Snelheid"
+
+msgid "Unchanged"
+msgstr "Ongewijzigd"
+
+msgid "Missing parts"
+msgstr "Ontbrekende delen"
+
+msgid "Silence"
+msgstr "Stilte"
+
+msgid "Reference audio, with dialogue"
+msgstr "Audio van de referentie, met dialoog"
+
+msgid "Reference music and effects"
+msgstr "Muziek en effecten van de referentie"
+
+msgid "Format"
+msgstr "Formaat"
+
+msgid "Match the reference's loudness"
+msgstr "Volume aanpassen aan de referentie"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Ook een MKV maken: referentie + gesynchroniseerd spoor"
+
+msgid "Deep check (stems only)"
+msgstr "Grondige controle (alleen met stems)"
+
+msgid "Show log"
+msgstr "Logboek tonen"
+
+msgid "Open folder"
+msgstr "Map openen"
+
+msgid "Open report"
+msgstr "Rapport openen"
+
+msgid "Sync"
+msgstr "Synchroniseren"
+
+msgid "Cancel"
+msgstr "Annuleren"

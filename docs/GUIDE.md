@@ -59,8 +59,18 @@ episode or a folder, the pitch (automatic, keep the dub's, restore the original)
 keep-pitch engine, speed, what fills the parts missing from the source, output format,
 loudness matching, an MKV with the reference's video, and the deep verify for stems.
 Cancel stops the whole process tree and removes the run's temporary folder; the last choices are kept in `.lls/ui-settings.txt`.
-Measured on Windows: an 11.5 MB binary, ~53 MB of memory, open in under 2 s through `lls gui`.
+Measured on Windows: an 11.7 MB binary, ~86 MB of memory 2 s after opening, open in under 2 s through `lls gui`.
 Slint is used under its royalty-free license for desktop applications (the About button shows its AboutSlint notice).
+
+It uses Slint's macOS-like (Cupertino) style and follows the system's light or dark scheme and
+accent colour. It opens in English whatever the system's language; the list at the top has 23
+more, and the choice is kept. The translations have not been reviewed by native speakers, the
+Arabic one does not mirror the layout, and the engine's log and summary lines stay in English.
+Chinese, Japanese, Korean, Arabic and Hindi need a system font that covers them. To add a
+language, copy a `ui/lang/<code>/LC_MESSAGES/lls-ui.po`, translate its `msgstr` lines, add the
+code and the language's own name to `LANGUAGES` in `ui/src/main.rs` (and raise the count in
+its type), and run `lls ui-build`
+(the unit tests check that every file is complete).
 
 ## Batch mode
 

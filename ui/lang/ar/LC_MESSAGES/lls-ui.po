@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: ar\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "استعراض…"
+
+msgid "Audio or video"
+msgstr "صوت أو فيديو"
+
+msgid "All files"
+msgstr "كل الملفات"
+
+msgid "Starting"
+msgstr "جارٍ البدء"
+
+msgid "Decoding"
+msgstr "جارٍ فك الترميز"
+
+msgid "Detecting the speed"
+msgstr "جارٍ تحديد السرعة"
+
+msgid "Finding matches"
+msgstr "جارٍ البحث عن التطابقات"
+
+msgid "Correcting the speed"
+msgstr "جارٍ تصحيح السرعة"
+
+msgid "Fine-tuning the sync"
+msgstr "جارٍ ضبط المزامنة بدقة"
+
+msgid "Looking for dropouts"
+msgstr "جارٍ البحث عن انقطاعات الإشارة"
+
+msgid "Building the track"
+msgstr "جارٍ تجميع المسار"
+
+msgid "Checking the result"
+msgstr "جارٍ فحص النتيجة"
+
+msgid "Encoding"
+msgstr "جارٍ الترميز"
+
+msgid "Done"
+msgstr "تم"
+
+msgid "Failed"
+msgstr "فشل"
+
+msgid "Ready"
+msgstr "جاهز"
+
+msgid "Cancelled"
+msgstr "أُلغي"
+
+msgid "Done in {} s"
+msgstr "اكتمل خلال {} ث"
+
+msgid "Finished with errors: see the report"
+msgstr "اكتمل مع أخطاء: راجع التقرير"
+
+msgid "Choose the reference and the dub"
+msgstr "اختر المرجع والدبلجة"
+
+msgid "Choose the reference and output folders"
+msgstr "اختر مجلد المرجع ومجلد الإخراج"
+
+msgid "Cannot write to the output folder"
+msgstr "تتعذر الكتابة في مجلد الإخراج"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "شغّل أولاً «lls setup» في مجلد LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "تعذر بدء المزامنة"
+
+msgid "Syncs a dub to the original release."
+msgstr "يزامن الدبلجة مع الإصدار الأصلي."
+
+msgid "MIT license"
+msgstr "رخصة MIT"
+
+msgid "Language"
+msgstr "اللغة"
+
+msgid "About"
+msgstr "حول"
+
+msgid "One episode"
+msgstr "حلقة واحدة"
+
+msgid "Folder"
+msgstr "مجلد"
+
+msgid "Reference"
+msgstr "المرجع"
+
+msgid "The original release"
+msgstr "الإصدار الأصلي"
+
+msgid "Dub"
+msgstr "الدبلجة"
+
+msgid "The recording to sync"
+msgstr "التسجيل المطلوب مزامنته"
+
+msgid "Output"
+msgstr "الإخراج"
+
+msgid "Empty: next to the dub"
+msgstr "فارغ: بجانب الدبلجة"
+
+msgid "Folder with the original episodes"
+msgstr "مجلد الحلقات الأصلية"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "فارغ: المجلد نفسه (EN/PT في الأسماء)"
+
+msgid "Folder for the results"
+msgstr "مجلد النتائج"
+
+msgid "Episodes at the same time"
+msgstr "عدد الحلقات المعالجة في الوقت نفسه"
+
+msgid "Redo finished episodes"
+msgstr "إعادة الحلقات المكتملة"
+
+msgid "Pitch"
+msgstr "طبقة الصوت"
+
+msgid "Automatic"
+msgstr "تلقائي"
+
+msgid "Keep the dub's pitch"
+msgstr "الحفاظ على طبقة صوت الدبلجة"
+
+msgid "Restore the original pitch"
+msgstr "استعادة طبقة الصوت الأصلية"
+
+msgid "Engine"
+msgstr "المحرّك"
+
+msgid "Separate the voice (stems)"
+msgstr "فصل الصوت البشري (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "يتطلب فصل الصوت البشري أولاً «lls setup --stems»"
+
+msgid "Speed"
+msgstr "السرعة"
+
+msgid "Unchanged"
+msgstr "دون تغيير"
+
+msgid "Missing parts"
+msgstr "الأجزاء الناقصة"
+
+msgid "Silence"
+msgstr "صمت"
+
+msgid "Reference audio, with dialogue"
+msgstr "صوت المرجع مع الحوار"
+
+msgid "Reference music and effects"
+msgstr "موسيقى المرجع ومؤثراته"
+
+msgid "Format"
+msgstr "التنسيق"
+
+msgid "Match the reference's loudness"
+msgstr "مطابقة مستوى الصوت مع المرجع"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "إنشاء ملف MKV أيضاً: المرجع + الدبلجة المتزامنة"
+
+msgid "Deep check (stems only)"
+msgstr "فحص معمّق (مع stems فقط)"
+
+msgid "Show log"
+msgstr "إظهار السجل"
+
+msgid "Open folder"
+msgstr "فتح المجلد"
+
+msgid "Open report"
+msgstr "فتح التقرير"
+
+msgid "Sync"
+msgstr "مزامنة"
+
+msgid "Cancel"
+msgstr "إلغاء"

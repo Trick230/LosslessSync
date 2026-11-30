@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: it\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Sfoglia…"
+
+msgid "Audio or video"
+msgstr "Audio o video"
+
+msgid "All files"
+msgstr "Tutti i file"
+
+msgid "Starting"
+msgstr "Avvio"
+
+msgid "Decoding"
+msgstr "Decodifica"
+
+msgid "Detecting the speed"
+msgstr "Rilevamento della velocità"
+
+msgid "Finding matches"
+msgstr "Ricerca delle corrispondenze"
+
+msgid "Correcting the speed"
+msgstr "Correzione della velocità"
+
+msgid "Fine-tuning the sync"
+msgstr "Regolazione della sincronia"
+
+msgid "Looking for dropouts"
+msgstr "Ricerca di interruzioni del segnale"
+
+msgid "Building the track"
+msgstr "Montaggio della traccia"
+
+msgid "Checking the result"
+msgstr "Verifica del risultato"
+
+msgid "Encoding"
+msgstr "Codifica"
+
+msgid "Done"
+msgstr "Fatto"
+
+msgid "Failed"
+msgstr "Non riuscito"
+
+msgid "Ready"
+msgstr "Pronto"
+
+msgid "Cancelled"
+msgstr "Annullato"
+
+msgid "Done in {} s"
+msgstr "Completato in {} s"
+
+msgid "Finished with errors: see the report"
+msgstr "Completato con errori: vedi il rapporto"
+
+msgid "Choose the reference and the dub"
+msgstr "Scegli il riferimento e il doppiaggio"
+
+msgid "Choose the reference and output folders"
+msgstr "Scegli le cartelle di riferimento e di uscita"
+
+msgid "Cannot write to the output folder"
+msgstr "Impossibile scrivere nella cartella di uscita"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Esegui prima “lls setup” nella cartella di LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Impossibile avviare la sincronizzazione"
+
+msgid "Syncs a dub to the original release."
+msgstr "Sincronizza un doppiaggio con l'edizione originale."
+
+msgid "MIT license"
+msgstr "Licenza MIT"
+
+msgid "Language"
+msgstr "Lingua"
+
+msgid "About"
+msgstr "Informazioni"
+
+msgid "One episode"
+msgstr "Un episodio"
+
+msgid "Folder"
+msgstr "Cartella"
+
+msgid "Reference"
+msgstr "Riferimento"
+
+msgid "The original release"
+msgstr "L'edizione originale"
+
+msgid "Dub"
+msgstr "Doppiaggio"
+
+msgid "The recording to sync"
+msgstr "La registrazione da sincronizzare"
+
+msgid "Output"
+msgstr "Uscita"
+
+msgid "Empty: next to the dub"
+msgstr "Vuoto: accanto al doppiaggio"
+
+msgid "Folder with the original episodes"
+msgstr "Cartella con gli episodi originali"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Vuoto: stessa cartella (EN/PT nei nomi)"
+
+msgid "Folder for the results"
+msgstr "Cartella per i risultati"
+
+msgid "Episodes at the same time"
+msgstr "Episodi in parallelo"
+
+msgid "Redo finished episodes"
+msgstr "Rifai gli episodi completati"
+
+msgid "Pitch"
+msgstr "Intonazione"
+
+msgid "Automatic"
+msgstr "Auto"
+
+msgid "Keep the dub's pitch"
+msgstr "Mantieni l'intonazione del doppiaggio"
+
+msgid "Restore the original pitch"
+msgstr "Ripristina l'intonazione originale"
+
+msgid "Engine"
+msgstr "Motore"
+
+msgid "Separate the voice (stems)"
+msgstr "Separa la voce (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "La separazione della voce richiede prima “lls setup --stems”"
+
+msgid "Speed"
+msgstr "Velocità"
+
+msgid "Unchanged"
+msgstr "Invariata"
+
+msgid "Missing parts"
+msgstr "Parti mancanti"
+
+msgid "Silence"
+msgstr "Silenzio"
+
+msgid "Reference audio, with dialogue"
+msgstr "Audio del riferimento, con dialoghi"
+
+msgid "Reference music and effects"
+msgstr "Musica ed effetti del riferimento"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Match the reference's loudness"
+msgstr "Adegua il volume a quello del riferimento"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Crea anche un MKV: riferimento + doppiaggio sincronizzato"
+
+msgid "Deep check (stems only)"
+msgstr "Verifica approfondita (solo con stems)"
+
+msgid "Show log"
+msgstr "Mostra registro"
+
+msgid "Open folder"
+msgstr "Apri cartella"
+
+msgid "Open report"
+msgstr "Apri rapporto"
+
+msgid "Sync"
+msgstr "Sincronizza"
+
+msgid "Cancel"
+msgstr "Annulla"

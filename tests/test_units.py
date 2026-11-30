@@ -1,6 +1,7 @@
 """Unit tests of the pure building blocks (fast, no media, no lls-dsp): `lls test` runs them
 next to the synthetic cases."""
 import os
+import re
 import struct
 import sys
 import tempfile
@@ -211,6 +212,32 @@ class FineFlux(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertEqual(res[2], "flux")
         self.assertAlmostEqual(res[0], D, delta=0.0005)
+
+
+class Translations(unittest.TestCase):
+    """ui/lang against the native window's texts and its language list."""
+
+    def test_complete(self):
+        ui = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ui")
+
+        def read(*parts):
+            with open(os.path.join(ui, *parts), encoding="utf-8") as f:
+                return f.read()
+        texts = set(re.findall(r'@tr\("([^"]*)"', read("ui", "app.slint")))
+        table = re.search(r"const LANGUAGES.*?= \[(.*?)\n\];", read("src", "main.rs"), re.S)
+        self.assertTrue(texts and table)
+        codes = re.findall(r'\("(\w+)", "', table.group(1))
+        self.assertEqual(codes[0], "en")          # the default, in app.slint itself
+        self.assertEqual(sorted(codes[1:]), sorted(os.listdir(os.path.join(ui, "lang"))))
+        for code in codes[1:]:
+            with self.subTest(code):
+                po = re.findall(r'^msgid "(.+)"\nmsgstr "(.*)"$',
+                                read("lang", code, "LC_MESSAGES", "lls-ui.po"), re.M)
+                self.assertEqual(len(po), len(dict(po)))
+                self.assertEqual(set(dict(po)), texts)
+                for text, translated in po:
+                    self.assertTrue(translated.strip(), text)
+                    self.assertEqual(translated.count("{}"), text.count("{}"), text)
 
 
 class Batch(unittest.TestCase):

@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: id\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Telusuri…"
+
+msgid "Audio or video"
+msgstr "Audio atau video"
+
+msgid "All files"
+msgstr "Semua file"
+
+msgid "Starting"
+msgstr "Memulai"
+
+msgid "Decoding"
+msgstr "Mendekode"
+
+msgid "Detecting the speed"
+msgstr "Mendeteksi kecepatan"
+
+msgid "Finding matches"
+msgstr "Mencari kecocokan"
+
+msgid "Correcting the speed"
+msgstr "Mengoreksi kecepatan"
+
+msgid "Fine-tuning the sync"
+msgstr "Menyempurnakan sinkronisasi"
+
+msgid "Looking for dropouts"
+msgstr "Mencari sinyal yang terputus"
+
+msgid "Building the track"
+msgstr "Menyusun trek"
+
+msgid "Checking the result"
+msgstr "Memeriksa hasil"
+
+msgid "Encoding"
+msgstr "Mengenkode"
+
+msgid "Done"
+msgstr "Selesai"
+
+msgid "Failed"
+msgstr "Gagal"
+
+msgid "Ready"
+msgstr "Siap"
+
+msgid "Cancelled"
+msgstr "Dibatalkan"
+
+msgid "Done in {} s"
+msgstr "Selesai dalam {} dtk"
+
+msgid "Finished with errors: see the report"
+msgstr "Selesai dengan kesalahan: lihat laporan"
+
+msgid "Choose the reference and the dub"
+msgstr "Pilih referensi dan sulih suara"
+
+msgid "Choose the reference and output folders"
+msgstr "Pilih folder referensi dan folder keluaran"
+
+msgid "Cannot write to the output folder"
+msgstr "Tidak dapat menulis ke folder keluaran"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Jalankan “lls setup” di folder LosslessSync terlebih dahulu"
+
+msgid "Could not start the sync"
+msgstr "Sinkronisasi tidak dapat dimulai"
+
+msgid "Syncs a dub to the original release."
+msgstr "Menyinkronkan sulih suara dengan rilis asli."
+
+msgid "MIT license"
+msgstr "Lisensi MIT"
+
+msgid "Language"
+msgstr "Bahasa"
+
+msgid "About"
+msgstr "Tentang"
+
+msgid "One episode"
+msgstr "Satu episode"
+
+msgid "Folder"
+msgstr "Folder"
+
+msgid "Reference"
+msgstr "Referensi"
+
+msgid "The original release"
+msgstr "Rilis asli"
+
+msgid "Dub"
+msgstr "Sulih suara"
+
+msgid "The recording to sync"
+msgstr "Rekaman yang akan disinkronkan"
+
+msgid "Output"
+msgstr "Keluaran"
+
+msgid "Empty: next to the dub"
+msgstr "Kosong: di samping sulih suara"
+
+msgid "Folder with the original episodes"
+msgstr "Folder episode asli"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Kosong: folder yang sama (EN/PT pada nama)"
+
+msgid "Folder for the results"
+msgstr "Folder untuk hasil"
+
+msgid "Episodes at the same time"
+msgstr "Episode bersamaan"
+
+msgid "Redo finished episodes"
+msgstr "Ulangi episode yang sudah selesai"
+
+msgid "Pitch"
+msgstr "Nada"
+
+msgid "Automatic"
+msgstr "Otomatis"
+
+msgid "Keep the dub's pitch"
+msgstr "Pertahankan nada sulih suara"
+
+msgid "Restore the original pitch"
+msgstr "Pulihkan nada asli"
+
+msgid "Engine"
+msgstr "Mesin"
+
+msgid "Separate the voice (stems)"
+msgstr "Pisahkan suara (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Pemisahan suara memerlukan “lls setup --stems” terlebih dahulu"
+
+msgid "Speed"
+msgstr "Kecepatan"
+
+msgid "Unchanged"
+msgstr "Tidak berubah"
+
+msgid "Missing parts"
+msgstr "Bagian yang hilang"
+
+msgid "Silence"
+msgstr "Hening"
+
+msgid "Reference audio, with dialogue"
+msgstr "Audio referensi, dengan dialog"
+
+msgid "Reference music and effects"
+msgstr "Musik dan efek referensi"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Match the reference's loudness"
+msgstr "Samakan kenyaringan dengan referensi"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Buat juga MKV: referensi + sulih suara tersinkron"
+
+msgid "Deep check (stems only)"
+msgstr "Pemeriksaan mendalam (hanya stems)"
+
+msgid "Show log"
+msgstr "Tampilkan log"
+
+msgid "Open folder"
+msgstr "Buka folder"
+
+msgid "Open report"
+msgstr "Buka laporan"
+
+msgid "Sync"
+msgstr "Sinkronkan"
+
+msgid "Cancel"
+msgstr "Batal"

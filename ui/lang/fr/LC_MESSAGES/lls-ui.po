@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: fr\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Parcourir…"
+
+msgid "Audio or video"
+msgstr "Audio ou vidéo"
+
+msgid "All files"
+msgstr "Tous les fichiers"
+
+msgid "Starting"
+msgstr "Démarrage"
+
+msgid "Decoding"
+msgstr "Décodage"
+
+msgid "Detecting the speed"
+msgstr "Détection de la vitesse"
+
+msgid "Finding matches"
+msgstr "Recherche de correspondances"
+
+msgid "Correcting the speed"
+msgstr "Correction de la vitesse"
+
+msgid "Fine-tuning the sync"
+msgstr "Ajustement de la synchro"
+
+msgid "Looking for dropouts"
+msgstr "Recherche de coupures du signal"
+
+msgid "Building the track"
+msgstr "Assemblage de la piste"
+
+msgid "Checking the result"
+msgstr "Vérification du résultat"
+
+msgid "Encoding"
+msgstr "Encodage"
+
+msgid "Done"
+msgstr "Terminé"
+
+msgid "Failed"
+msgstr "Échec"
+
+msgid "Ready"
+msgstr "Prêt"
+
+msgid "Cancelled"
+msgstr "Annulé"
+
+msgid "Done in {} s"
+msgstr "Terminé en {} s"
+
+msgid "Finished with errors: see the report"
+msgstr "Terminé avec des erreurs : voir le rapport"
+
+msgid "Choose the reference and the dub"
+msgstr "Choisissez la référence et le doublage"
+
+msgid "Choose the reference and output folders"
+msgstr "Choisissez les dossiers de référence et de sortie"
+
+msgid "Cannot write to the output folder"
+msgstr "Impossible d'écrire dans le dossier de sortie"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Lancez d'abord « lls setup » dans le dossier de LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Impossible de lancer la synchronisation"
+
+msgid "Syncs a dub to the original release."
+msgstr "Synchronise un doublage avec l'édition originale."
+
+msgid "MIT license"
+msgstr "Licence MIT"
+
+msgid "Language"
+msgstr "Langue"
+
+msgid "About"
+msgstr "À propos"
+
+msgid "One episode"
+msgstr "Un épisode"
+
+msgid "Folder"
+msgstr "Dossier"
+
+msgid "Reference"
+msgstr "Référence"
+
+msgid "The original release"
+msgstr "L'édition originale"
+
+msgid "Dub"
+msgstr "Doublage"
+
+msgid "The recording to sync"
+msgstr "L'enregistrement à synchroniser"
+
+msgid "Output"
+msgstr "Sortie"
+
+msgid "Empty: next to the dub"
+msgstr "Vide : à côté du doublage"
+
+msgid "Folder with the original episodes"
+msgstr "Dossier des épisodes originaux"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Vide : même dossier (EN/PT dans les noms)"
+
+msgid "Folder for the results"
+msgstr "Dossier des résultats"
+
+msgid "Episodes at the same time"
+msgstr "Épisodes en parallèle"
+
+msgid "Redo finished episodes"
+msgstr "Refaire les épisodes terminés"
+
+msgid "Pitch"
+msgstr "Hauteur du son"
+
+msgid "Automatic"
+msgstr "Automatique"
+
+msgid "Keep the dub's pitch"
+msgstr "Garder la hauteur du doublage"
+
+msgid "Restore the original pitch"
+msgstr "Rétablir la hauteur d'origine"
+
+msgid "Engine"
+msgstr "Moteur"
+
+msgid "Separate the voice (stems)"
+msgstr "Séparer la voix (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "La séparation de la voix nécessite d'abord « lls setup --stems »"
+
+msgid "Speed"
+msgstr "Vitesse"
+
+msgid "Unchanged"
+msgstr "Inchangée"
+
+msgid "Missing parts"
+msgstr "Parties manquantes"
+
+msgid "Silence"
+msgstr "Silence"
+
+msgid "Reference audio, with dialogue"
+msgstr "Audio de la référence, avec dialogues"
+
+msgid "Reference music and effects"
+msgstr "Musique et effets de la référence"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Match the reference's loudness"
+msgstr "Ajuster le volume à celui de la référence"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Créer aussi un MKV : référence + doublage synchronisé"
+
+msgid "Deep check (stems only)"
+msgstr "Vérification approfondie (stems uniquement)"
+
+msgid "Show log"
+msgstr "Afficher le journal"
+
+msgid "Open folder"
+msgstr "Ouvrir le dossier"
+
+msgid "Open report"
+msgstr "Ouvrir le rapport"
+
+msgid "Sync"
+msgstr "Synchroniser"
+
+msgid "Cancel"
+msgstr "Annuler"
