@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: hu\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Tallózás…"
+
+msgid "Audio or video"
+msgstr "Hang vagy videó"
+
+msgid "All files"
+msgstr "Minden fájl"
+
+msgid "Starting"
+msgstr "Indítás"
+
+msgid "Decoding"
+msgstr "Dekódolás"
+
+msgid "Detecting the speed"
+msgstr "Sebesség felismerése"
+
+msgid "Finding matches"
+msgstr "Egyezések keresése"
+
+msgid "Correcting the speed"
+msgstr "Sebesség javítása"
+
+msgid "Fine-tuning the sync"
+msgstr "Igazítás finomhangolása"
+
+msgid "Looking for dropouts"
+msgstr "Jelkimaradások keresése"
+
+msgid "Building the track"
+msgstr "Hangsáv összeállítása"
+
+msgid "Checking the result"
+msgstr "Eredmény ellenőrzése"
+
+msgid "Encoding"
+msgstr "Kódolás"
+
+msgid "Done"
+msgstr "Kész"
+
+msgid "Failed"
+msgstr "Sikertelen"
+
+msgid "Ready"
+msgstr "Készen áll"
+
+msgid "Cancelled"
+msgstr "Megszakítva"
+
+msgid "Done in {} s"
+msgstr "Elkészült {} mp alatt"
+
+msgid "Finished with errors: see the report"
+msgstr "Hibákkal fejeződött be: lásd a jelentést"
+
+msgid "Choose the reference and the dub"
+msgstr "Válaszd ki a referenciát és a szinkront"
+
+msgid "Choose the reference and output folders"
+msgstr "Válaszd ki a referencia és a kimenet mappáját"
+
+msgid "Cannot write to the output folder"
+msgstr "Nem lehet írni a kimeneti mappába"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Előbb futtasd az „lls setup” parancsot a LosslessSync mappájában"
+
+msgid "Could not start the sync"
+msgstr "Az igazítás nem indítható el"
+
+msgid "Syncs a dub to the original release."
+msgstr "Szinkronhangot igazít az eredeti kiadáshoz."
+
+msgid "MIT license"
+msgstr "MIT-licenc"
+
+msgid "Language"
+msgstr "Nyelv"
+
+msgid "About"
+msgstr "Névjegy"
+
+msgid "One episode"
+msgstr "Egy epizód"
+
+msgid "Folder"
+msgstr "Mappa"
+
+msgid "Reference"
+msgstr "Referencia"
+
+msgid "The original release"
+msgstr "Az eredeti kiadás"
+
+msgid "Dub"
+msgstr "Szinkron"
+
+msgid "The recording to sync"
+msgstr "Az igazítandó felvétel"
+
+msgid "Output"
+msgstr "Kimenet"
+
+msgid "Empty: next to the dub"
+msgstr "Üres: a szinkron mellé"
+
+msgid "Folder with the original episodes"
+msgstr "Az eredeti epizódok mappája"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Üres: ugyanaz a mappa (EN/PT a nevekben)"
+
+msgid "Folder for the results"
+msgstr "Az eredmények mappája"
+
+msgid "Episodes at the same time"
+msgstr "Egyidejű epizódok"
+
+msgid "Redo finished episodes"
+msgstr "Kész epizódok újrakészítése"
+
+msgid "Pitch"
+msgstr "Hangmagasság"
+
+msgid "Automatic"
+msgstr "Automatikus"
+
+msgid "Keep the dub's pitch"
+msgstr "A szinkron hangmagasságának megtartása"
+
+msgid "Restore the original pitch"
+msgstr "Az eredeti hangmagasság visszaállítása"
+
+msgid "Engine"
+msgstr "Motor"
+
+msgid "Separate the voice (stems)"
+msgstr "Beszédhang leválasztása (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "A beszédhang leválasztásához előbb „lls setup --stems” szükséges"
+
+msgid "Speed"
+msgstr "Sebesség"
+
+msgid "Unchanged"
+msgstr "Változatlan"
+
+msgid "Missing parts"
+msgstr "Hiányzó részek"
+
+msgid "Silence"
+msgstr "Csend"
+
+msgid "Reference audio, with dialogue"
+msgstr "A referencia hangja, párbeszéddel"
+
+msgid "Reference music and effects"
+msgstr "A referencia zenéje és effektjei"
+
+msgid "Format"
+msgstr "Formátum"
+
+msgid "Match the reference's loudness"
+msgstr "Hangerő igazítása a referenciához"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "MKV készítése is: referencia + igazított szinkron"
+
+msgid "Deep check (stems only)"
+msgstr "Alapos ellenőrzés (csak stems esetén)"
+
+msgid "Show log"
+msgstr "Napló megjelenítése"
+
+msgid "Open folder"
+msgstr "Mappa megnyitása"
+
+msgid "Open report"
+msgstr "Jelentés megnyitása"
+
+msgid "Sync"
+msgstr "Igazítás"
+
+msgid "Cancel"
+msgstr "Mégse"

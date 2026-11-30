@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: sv\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Bläddra…"
+
+msgid "Audio or video"
+msgstr "Ljud eller video"
+
+msgid "All files"
+msgstr "Alla filer"
+
+msgid "Starting"
+msgstr "Startar"
+
+msgid "Decoding"
+msgstr "Avkodar"
+
+msgid "Detecting the speed"
+msgstr "Identifierar hastigheten"
+
+msgid "Finding matches"
+msgstr "Söker matchningar"
+
+msgid "Correcting the speed"
+msgstr "Korrigerar hastigheten"
+
+msgid "Fine-tuning the sync"
+msgstr "Finjusterar synken"
+
+msgid "Looking for dropouts"
+msgstr "Söker signalavbrott"
+
+msgid "Building the track"
+msgstr "Bygger ljudspåret"
+
+msgid "Checking the result"
+msgstr "Kontrollerar resultatet"
+
+msgid "Encoding"
+msgstr "Kodar"
+
+msgid "Done"
+msgstr "Klart"
+
+msgid "Failed"
+msgstr "Misslyckades"
+
+msgid "Ready"
+msgstr "Redo"
+
+msgid "Cancelled"
+msgstr "Avbrutet"
+
+msgid "Done in {} s"
+msgstr "Klart på {} s"
+
+msgid "Finished with errors: see the report"
+msgstr "Klart med fel: se rapporten"
+
+msgid "Choose the reference and the dub"
+msgstr "Välj referensen och dubbningen"
+
+msgid "Choose the reference and output folders"
+msgstr "Välj referensmapp och utdatamapp"
+
+msgid "Cannot write to the output folder"
+msgstr "Det går inte att skriva till utdatamappen"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Kör först ”lls setup” i LosslessSync-mappen"
+
+msgid "Could not start the sync"
+msgstr "Det gick inte att starta synkningen"
+
+msgid "Syncs a dub to the original release."
+msgstr "Synkar en dubbning med originalutgåvan."
+
+msgid "MIT license"
+msgstr "MIT-licens"
+
+msgid "Language"
+msgstr "Språk"
+
+msgid "About"
+msgstr "Om"
+
+msgid "One episode"
+msgstr "Ett avsnitt"
+
+msgid "Folder"
+msgstr "Mapp"
+
+msgid "Reference"
+msgstr "Referens"
+
+msgid "The original release"
+msgstr "Originalutgåvan"
+
+msgid "Dub"
+msgstr "Dubbning"
+
+msgid "The recording to sync"
+msgstr "Inspelningen som ska synkas"
+
+msgid "Output"
+msgstr "Utdata"
+
+msgid "Empty: next to the dub"
+msgstr "Tomt: bredvid dubbningen"
+
+msgid "Folder with the original episodes"
+msgstr "Mapp med originalavsnitten"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Tomt: samma mapp (EN/PT i namnen)"
+
+msgid "Folder for the results"
+msgstr "Mapp för resultaten"
+
+msgid "Episodes at the same time"
+msgstr "Avsnitt samtidigt"
+
+msgid "Redo finished episodes"
+msgstr "Gör om färdiga avsnitt"
+
+msgid "Pitch"
+msgstr "Tonhöjd"
+
+msgid "Automatic"
+msgstr "Automatiskt"
+
+msgid "Keep the dub's pitch"
+msgstr "Behåll dubbningens tonhöjd"
+
+msgid "Restore the original pitch"
+msgstr "Återställ den ursprungliga tonhöjden"
+
+msgid "Engine"
+msgstr "Motor"
+
+msgid "Separate the voice (stems)"
+msgstr "Separera rösten (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Röstseparering kräver först ”lls setup --stems”"
+
+msgid "Speed"
+msgstr "Hastighet"
+
+msgid "Unchanged"
+msgstr "Oförändrad"
+
+msgid "Missing parts"
+msgstr "Delar som saknas"
+
+msgid "Silence"
+msgstr "Tystnad"
+
+msgid "Reference audio, with dialogue"
+msgstr "Referensens ljud, med dialog"
+
+msgid "Reference music and effects"
+msgstr "Referensens musik och effekter"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Match the reference's loudness"
+msgstr "Anpassa ljudstyrkan till referensen"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Skapa även en MKV: referens + synkad dubbning"
+
+msgid "Deep check (stems only)"
+msgstr "Djupkontroll (endast med stems)"
+
+msgid "Show log"
+msgstr "Visa logg"
+
+msgid "Open folder"
+msgstr "Öppna mapp"
+
+msgid "Open report"
+msgstr "Öppna rapport"
+
+msgid "Sync"
+msgstr "Synka"
+
+msgid "Cancel"
+msgstr "Avbryt"

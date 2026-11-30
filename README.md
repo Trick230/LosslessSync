@@ -127,7 +127,7 @@ lls lint           # ruff + mypy
 | `losslesssync/audio/`, `losslesssync/stretch/` | decoding, rendering, pitch-keeping stretchers |
 | `losslesssync/app/` | CLI, GUI, batch, reports |
 | `dsp/` | native kernels in Rust (`lls-dsp`) |
-| `ui/` | native window in Rust + [Slint](https://slint.dev) (`lls ui-build`, then `lls gui`; made with Slint, royalty-free license) |
+| `ui/` | native window in 24 languages, in Rust + [Slint](https://slint.dev) (`lls ui-build`, then `lls gui`; made with Slint, royalty-free license) |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
 
 Cloud features (remote jobs, cloud GPU separation) are optional and need external tooling.

@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: ja\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "参照…"
+
+msgid "Audio or video"
+msgstr "音声または動画"
+
+msgid "All files"
+msgstr "すべてのファイル"
+
+msgid "Starting"
+msgstr "開始しています"
+
+msgid "Decoding"
+msgstr "デコード中"
+
+msgid "Detecting the speed"
+msgstr "速度を検出中"
+
+msgid "Finding matches"
+msgstr "一致箇所を検索中"
+
+msgid "Correcting the speed"
+msgstr "速度を補正中"
+
+msgid "Fine-tuning the sync"
+msgstr "同期を微調整中"
+
+msgid "Looking for dropouts"
+msgstr "信号の途切れを検索中"
+
+msgid "Building the track"
+msgstr "トラックを作成中"
+
+msgid "Checking the result"
+msgstr "結果を確認中"
+
+msgid "Encoding"
+msgstr "エンコード中"
+
+msgid "Done"
+msgstr "完了"
+
+msgid "Failed"
+msgstr "失敗"
+
+msgid "Ready"
+msgstr "準備完了"
+
+msgid "Cancelled"
+msgstr "キャンセルしました"
+
+msgid "Done in {} s"
+msgstr "{} 秒で完了"
+
+msgid "Finished with errors: see the report"
+msgstr "エラーがあります。レポートを確認してください"
+
+msgid "Choose the reference and the dub"
+msgstr "リファレンスと吹き替えを選択してください"
+
+msgid "Choose the reference and output folders"
+msgstr "リファレンスと出力のフォルダーを選択してください"
+
+msgid "Cannot write to the output folder"
+msgstr "出力フォルダーに書き込めません"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "先に LosslessSync フォルダーで「lls setup」を実行してください"
+
+msgid "Could not start the sync"
+msgstr "同期を開始できませんでした"
+
+msgid "Syncs a dub to the original release."
+msgstr "吹き替え音声をオリジナル版に同期します。"
+
+msgid "MIT license"
+msgstr "MIT ライセンス"
+
+msgid "Language"
+msgstr "言語"
+
+msgid "About"
+msgstr "このアプリについて"
+
+msgid "One episode"
+msgstr "1 エピソード"
+
+msgid "Folder"
+msgstr "フォルダー"
+
+msgid "Reference"
+msgstr "リファレンス"
+
+msgid "The original release"
+msgstr "オリジナル版"
+
+msgid "Dub"
+msgstr "吹き替え"
+
+msgid "The recording to sync"
+msgstr "同期する録音"
+
+msgid "Output"
+msgstr "出力"
+
+msgid "Empty: next to the dub"
+msgstr "空欄：吹き替えと同じ場所"
+
+msgid "Folder with the original episodes"
+msgstr "オリジナルのエピソードのフォルダー"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "空欄：同じフォルダー（名前に EN/PT）"
+
+msgid "Folder for the results"
+msgstr "結果を保存するフォルダー"
+
+msgid "Episodes at the same time"
+msgstr "同時に処理するエピソード数"
+
+msgid "Redo finished episodes"
+msgstr "完了したエピソードをやり直す"
+
+msgid "Pitch"
+msgstr "ピッチ"
+
+msgid "Automatic"
+msgstr "自動"
+
+msgid "Keep the dub's pitch"
+msgstr "吹き替えのピッチを維持"
+
+msgid "Restore the original pitch"
+msgstr "元のピッチに戻す"
+
+msgid "Engine"
+msgstr "エンジン"
+
+msgid "Separate the voice (stems)"
+msgstr "声を分離（stems）"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "声の分離には先に「lls setup --stems」が必要です"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Unchanged"
+msgstr "変更なし"
+
+msgid "Missing parts"
+msgstr "欠けている部分"
+
+msgid "Silence"
+msgstr "無音"
+
+msgid "Reference audio, with dialogue"
+msgstr "リファレンスの音声（セリフあり）"
+
+msgid "Reference music and effects"
+msgstr "リファレンスの音楽と効果音"
+
+msgid "Format"
+msgstr "形式"
+
+msgid "Match the reference's loudness"
+msgstr "音量をリファレンスに合わせる"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "MKV も作成：リファレンス＋同期した吹き替え"
+
+msgid "Deep check (stems only)"
+msgstr "詳細チェック（stems のみ）"
+
+msgid "Show log"
+msgstr "ログを表示"
+
+msgid "Open folder"
+msgstr "フォルダーを開く"
+
+msgid "Open report"
+msgstr "レポートを開く"
+
+msgid "Sync"
+msgstr "同期"
+
+msgid "Cancel"
+msgstr "キャンセル"

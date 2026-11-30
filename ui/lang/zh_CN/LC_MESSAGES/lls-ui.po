@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "浏览…"
+
+msgid "Audio or video"
+msgstr "音频或视频"
+
+msgid "All files"
+msgstr "所有文件"
+
+msgid "Starting"
+msgstr "正在启动"
+
+msgid "Decoding"
+msgstr "正在解码"
+
+msgid "Detecting the speed"
+msgstr "正在检测速度"
+
+msgid "Finding matches"
+msgstr "正在查找匹配"
+
+msgid "Correcting the speed"
+msgstr "正在校正速度"
+
+msgid "Fine-tuning the sync"
+msgstr "正在微调同步"
+
+msgid "Looking for dropouts"
+msgstr "正在查找信号中断"
+
+msgid "Building the track"
+msgstr "正在生成音轨"
+
+msgid "Checking the result"
+msgstr "正在检查结果"
+
+msgid "Encoding"
+msgstr "正在编码"
+
+msgid "Done"
+msgstr "完成"
+
+msgid "Failed"
+msgstr "失败"
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Cancelled"
+msgstr "已取消"
+
+msgid "Done in {} s"
+msgstr "已完成，用时 {} 秒"
+
+msgid "Finished with errors: see the report"
+msgstr "已完成但有错误：请查看报告"
+
+msgid "Choose the reference and the dub"
+msgstr "请选择参考和配音"
+
+msgid "Choose the reference and output folders"
+msgstr "请选择参考文件夹和输出文件夹"
+
+msgid "Cannot write to the output folder"
+msgstr "无法写入输出文件夹"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "请先在 LosslessSync 文件夹中运行“lls setup”"
+
+msgid "Could not start the sync"
+msgstr "无法开始同步"
+
+msgid "Syncs a dub to the original release."
+msgstr "将配音与原版同步。"
+
+msgid "MIT license"
+msgstr "MIT 许可证"
+
+msgid "Language"
+msgstr "语言"
+
+msgid "About"
+msgstr "关于"
+
+msgid "One episode"
+msgstr "单集"
+
+msgid "Folder"
+msgstr "文件夹"
+
+msgid "Reference"
+msgstr "参考"
+
+msgid "The original release"
+msgstr "原版"
+
+msgid "Dub"
+msgstr "配音"
+
+msgid "The recording to sync"
+msgstr "要同步的录音"
+
+msgid "Output"
+msgstr "输出"
+
+msgid "Empty: next to the dub"
+msgstr "留空：与配音放在一起"
+
+msgid "Folder with the original episodes"
+msgstr "原版剧集所在文件夹"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "留空：同一文件夹（名称含 EN/PT）"
+
+msgid "Folder for the results"
+msgstr "存放结果的文件夹"
+
+msgid "Episodes at the same time"
+msgstr "同时处理的集数"
+
+msgid "Redo finished episodes"
+msgstr "重新处理已完成的剧集"
+
+msgid "Pitch"
+msgstr "音高"
+
+msgid "Automatic"
+msgstr "自动"
+
+msgid "Keep the dub's pitch"
+msgstr "保留配音的音高"
+
+msgid "Restore the original pitch"
+msgstr "恢复原始音高"
+
+msgid "Engine"
+msgstr "引擎"
+
+msgid "Separate the voice (stems)"
+msgstr "分离人声（stems）"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "分离人声需要先运行“lls setup --stems”"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Unchanged"
+msgstr "不变"
+
+msgid "Missing parts"
+msgstr "缺失部分"
+
+msgid "Silence"
+msgstr "静音"
+
+msgid "Reference audio, with dialogue"
+msgstr "参考音频（含对白）"
+
+msgid "Reference music and effects"
+msgstr "参考的音乐和音效"
+
+msgid "Format"
+msgstr "格式"
+
+msgid "Match the reference's loudness"
+msgstr "使响度与参考一致"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "同时创建 MKV：参考 + 同步后的配音"
+
+msgid "Deep check (stems only)"
+msgstr "深度检查（仅限 stems）"
+
+msgid "Show log"
+msgstr "显示日志"
+
+msgid "Open folder"
+msgstr "打开文件夹"
+
+msgid "Open report"
+msgstr "打开报告"
+
+msgid "Sync"
+msgstr "同步"
+
+msgid "Cancel"
+msgstr "取消"

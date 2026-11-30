@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: es\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Examinar…"
+
+msgid "Audio or video"
+msgstr "Audio o vídeo"
+
+msgid "All files"
+msgstr "Todos los archivos"
+
+msgid "Starting"
+msgstr "Iniciando"
+
+msgid "Decoding"
+msgstr "Decodificando"
+
+msgid "Detecting the speed"
+msgstr "Detectando la velocidad"
+
+msgid "Finding matches"
+msgstr "Buscando coincidencias"
+
+msgid "Correcting the speed"
+msgstr "Corrigiendo la velocidad"
+
+msgid "Fine-tuning the sync"
+msgstr "Ajustando la sincronización"
+
+msgid "Looking for dropouts"
+msgstr "Buscando cortes de señal"
+
+msgid "Building the track"
+msgstr "Montando la pista"
+
+msgid "Checking the result"
+msgstr "Comprobando el resultado"
+
+msgid "Encoding"
+msgstr "Codificando"
+
+msgid "Done"
+msgstr "Listo"
+
+msgid "Failed"
+msgstr "Error"
+
+msgid "Ready"
+msgstr "Preparado"
+
+msgid "Cancelled"
+msgstr "Cancelado"
+
+msgid "Done in {} s"
+msgstr "Terminado en {} s"
+
+msgid "Finished with errors: see the report"
+msgstr "Terminado con errores: consulta el informe"
+
+msgid "Choose the reference and the dub"
+msgstr "Elige la referencia y el doblaje"
+
+msgid "Choose the reference and output folders"
+msgstr "Elige las carpetas de referencia y de salida"
+
+msgid "Cannot write to the output folder"
+msgstr "No se puede escribir en la carpeta de salida"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Ejecuta antes “lls setup” en la carpeta de LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "No se pudo iniciar la sincronización"
+
+msgid "Syncs a dub to the original release."
+msgstr "Sincroniza un doblaje con la edición original."
+
+msgid "MIT license"
+msgstr "Licencia MIT"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "One episode"
+msgstr "Un episodio"
+
+msgid "Folder"
+msgstr "Carpeta"
+
+msgid "Reference"
+msgstr "Referencia"
+
+msgid "The original release"
+msgstr "La edición original"
+
+msgid "Dub"
+msgstr "Doblaje"
+
+msgid "The recording to sync"
+msgstr "La grabación que se sincroniza"
+
+msgid "Output"
+msgstr "Salida"
+
+msgid "Empty: next to the dub"
+msgstr "Vacío: junto al doblaje"
+
+msgid "Folder with the original episodes"
+msgstr "Carpeta con los episodios originales"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Vacío: la misma carpeta (EN/PT en los nombres)"
+
+msgid "Folder for the results"
+msgstr "Carpeta para los resultados"
+
+msgid "Episodes at the same time"
+msgstr "Episodios simultáneos"
+
+msgid "Redo finished episodes"
+msgstr "Rehacer los episodios terminados"
+
+msgid "Pitch"
+msgstr "Tono"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Keep the dub's pitch"
+msgstr "Mantener el tono del doblaje"
+
+msgid "Restore the original pitch"
+msgstr "Restaurar el tono original"
+
+msgid "Engine"
+msgstr "Motor"
+
+msgid "Separate the voice (stems)"
+msgstr "Separar la voz (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Separar la voz requiere antes “lls setup --stems”"
+
+msgid "Speed"
+msgstr "Velocidad"
+
+msgid "Unchanged"
+msgstr "Sin cambios"
+
+msgid "Missing parts"
+msgstr "Partes que faltan"
+
+msgid "Silence"
+msgstr "Silencio"
+
+msgid "Reference audio, with dialogue"
+msgstr "Audio de la referencia, con diálogo"
+
+msgid "Reference music and effects"
+msgstr "Música y efectos de la referencia"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "Match the reference's loudness"
+msgstr "Igualar el volumen al de la referencia"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Crear también un MKV: referencia + doblaje sincronizado"
+
+msgid "Deep check (stems only)"
+msgstr "Comprobación profunda (solo con stems)"
+
+msgid "Show log"
+msgstr "Mostrar registro"
+
+msgid "Open folder"
+msgstr "Abrir carpeta"
+
+msgid "Open report"
+msgstr "Abrir informe"
+
+msgid "Sync"
+msgstr "Sincronizar"
+
+msgid "Cancel"
+msgstr "Cancelar"

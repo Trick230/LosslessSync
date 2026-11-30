@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: cs\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Procházet…"
+
+msgid "Audio or video"
+msgstr "Zvuk nebo video"
+
+msgid "All files"
+msgstr "Všechny soubory"
+
+msgid "Starting"
+msgstr "Spouštění"
+
+msgid "Decoding"
+msgstr "Dekódování"
+
+msgid "Detecting the speed"
+msgstr "Zjišťování rychlosti"
+
+msgid "Finding matches"
+msgstr "Hledání shod"
+
+msgid "Correcting the speed"
+msgstr "Oprava rychlosti"
+
+msgid "Fine-tuning the sync"
+msgstr "Dolaďování synchronizace"
+
+msgid "Looking for dropouts"
+msgstr "Hledání výpadků signálu"
+
+msgid "Building the track"
+msgstr "Sestavování stopy"
+
+msgid "Checking the result"
+msgstr "Kontrola výsledku"
+
+msgid "Encoding"
+msgstr "Kódování"
+
+msgid "Done"
+msgstr "Hotovo"
+
+msgid "Failed"
+msgstr "Selhalo"
+
+msgid "Ready"
+msgstr "Připraveno"
+
+msgid "Cancelled"
+msgstr "Zrušeno"
+
+msgid "Done in {} s"
+msgstr "Hotovo za {} s"
+
+msgid "Finished with errors: see the report"
+msgstr "Dokončeno s chybami: viz zpráva"
+
+msgid "Choose the reference and the dub"
+msgstr "Vyberte referenci a dabing"
+
+msgid "Choose the reference and output folders"
+msgstr "Vyberte složku reference a výstupní složku"
+
+msgid "Cannot write to the output folder"
+msgstr "Do výstupní složky nelze zapisovat"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Nejprve spusťte „lls setup“ ve složce LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Synchronizaci se nepodařilo spustit"
+
+msgid "Syncs a dub to the original release."
+msgstr "Synchronizuje dabing s původním vydáním."
+
+msgid "MIT license"
+msgstr "Licence MIT"
+
+msgid "Language"
+msgstr "Jazyk"
+
+msgid "About"
+msgstr "O aplikaci"
+
+msgid "One episode"
+msgstr "Jedna epizoda"
+
+msgid "Folder"
+msgstr "Složka"
+
+msgid "Reference"
+msgstr "Reference"
+
+msgid "The original release"
+msgstr "Původní vydání"
+
+msgid "Dub"
+msgstr "Dabing"
+
+msgid "The recording to sync"
+msgstr "Nahrávka k synchronizaci"
+
+msgid "Output"
+msgstr "Výstup"
+
+msgid "Empty: next to the dub"
+msgstr "Prázdné: vedle dabingu"
+
+msgid "Folder with the original episodes"
+msgstr "Složka s původními epizodami"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Prázdné: stejná složka (EN/PT v názvech)"
+
+msgid "Folder for the results"
+msgstr "Složka pro výsledky"
+
+msgid "Episodes at the same time"
+msgstr "Epizody současně"
+
+msgid "Redo finished episodes"
+msgstr "Znovu zpracovat hotové epizody"
+
+msgid "Pitch"
+msgstr "Výška tónu"
+
+msgid "Automatic"
+msgstr "Automaticky"
+
+msgid "Keep the dub's pitch"
+msgstr "Zachovat výšku tónu dabingu"
+
+msgid "Restore the original pitch"
+msgstr "Obnovit původní výšku tónu"
+
+msgid "Engine"
+msgstr "Modul"
+
+msgid "Separate the voice (stems)"
+msgstr "Oddělit hlas (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Oddělení hlasu nejprve vyžaduje „lls setup --stems“"
+
+msgid "Speed"
+msgstr "Rychlost"
+
+msgid "Unchanged"
+msgstr "Beze změny"
+
+msgid "Missing parts"
+msgstr "Chybějící části"
+
+msgid "Silence"
+msgstr "Ticho"
+
+msgid "Reference audio, with dialogue"
+msgstr "Zvuk reference s dialogy"
+
+msgid "Reference music and effects"
+msgstr "Hudba a efekty z reference"
+
+msgid "Format"
+msgstr "Formát"
+
+msgid "Match the reference's loudness"
+msgstr "Přizpůsobit hlasitost referenci"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Vytvořit také MKV: reference + synchronizovaný dabing"
+
+msgid "Deep check (stems only)"
+msgstr "Důkladná kontrola (jen se stems)"
+
+msgid "Show log"
+msgstr "Zobrazit protokol"
+
+msgid "Open folder"
+msgstr "Otevřít složku"
+
+msgid "Open report"
+msgstr "Otevřít zprávu"
+
+msgid "Sync"
+msgstr "Synchronizovat"
+
+msgid "Cancel"
+msgstr "Zrušit"

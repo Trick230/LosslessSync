@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: vi\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Duyệt…"
+
+msgid "Audio or video"
+msgstr "Âm thanh hoặc video"
+
+msgid "All files"
+msgstr "Tất cả tệp"
+
+msgid "Starting"
+msgstr "Đang bắt đầu"
+
+msgid "Decoding"
+msgstr "Đang giải mã"
+
+msgid "Detecting the speed"
+msgstr "Đang xác định tốc độ"
+
+msgid "Finding matches"
+msgstr "Đang tìm điểm khớp"
+
+msgid "Correcting the speed"
+msgstr "Đang chỉnh tốc độ"
+
+msgid "Fine-tuning the sync"
+msgstr "Đang tinh chỉnh đồng bộ"
+
+msgid "Looking for dropouts"
+msgstr "Đang tìm chỗ mất tín hiệu"
+
+msgid "Building the track"
+msgstr "Đang dựng bản âm thanh"
+
+msgid "Checking the result"
+msgstr "Đang kiểm tra kết quả"
+
+msgid "Encoding"
+msgstr "Đang mã hóa"
+
+msgid "Done"
+msgstr "Xong"
+
+msgid "Failed"
+msgstr "Thất bại"
+
+msgid "Ready"
+msgstr "Sẵn sàng"
+
+msgid "Cancelled"
+msgstr "Đã hủy"
+
+msgid "Done in {} s"
+msgstr "Xong trong {} giây"
+
+msgid "Finished with errors: see the report"
+msgstr "Hoàn tất nhưng có lỗi: xem báo cáo"
+
+msgid "Choose the reference and the dub"
+msgstr "Chọn bản gốc và bản lồng tiếng"
+
+msgid "Choose the reference and output folders"
+msgstr "Chọn thư mục bản gốc và thư mục đầu ra"
+
+msgid "Cannot write to the output folder"
+msgstr "Không thể ghi vào thư mục đầu ra"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Trước tiên hãy chạy “lls setup” trong thư mục LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Không thể bắt đầu đồng bộ"
+
+msgid "Syncs a dub to the original release."
+msgstr "Đồng bộ bản lồng tiếng với bản phát hành gốc."
+
+msgid "MIT license"
+msgstr "Giấy phép MIT"
+
+msgid "Language"
+msgstr "Ngôn ngữ"
+
+msgid "About"
+msgstr "Giới thiệu"
+
+msgid "One episode"
+msgstr "Một tập"
+
+msgid "Folder"
+msgstr "Thư mục"
+
+msgid "Reference"
+msgstr "Bản gốc"
+
+msgid "The original release"
+msgstr "Bản phát hành gốc"
+
+msgid "Dub"
+msgstr "Lồng tiếng"
+
+msgid "The recording to sync"
+msgstr "Bản ghi cần đồng bộ"
+
+msgid "Output"
+msgstr "Đầu ra"
+
+msgid "Empty: next to the dub"
+msgstr "Để trống: cạnh bản lồng tiếng"
+
+msgid "Folder with the original episodes"
+msgstr "Thư mục chứa các tập gốc"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Để trống: cùng thư mục (EN/PT trong tên)"
+
+msgid "Folder for the results"
+msgstr "Thư mục chứa kết quả"
+
+msgid "Episodes at the same time"
+msgstr "Số tập xử lý cùng lúc"
+
+msgid "Redo finished episodes"
+msgstr "Làm lại các tập đã xong"
+
+msgid "Pitch"
+msgstr "Cao độ"
+
+msgid "Automatic"
+msgstr "Tự động"
+
+msgid "Keep the dub's pitch"
+msgstr "Giữ cao độ của bản lồng tiếng"
+
+msgid "Restore the original pitch"
+msgstr "Khôi phục cao độ gốc"
+
+msgid "Engine"
+msgstr "Bộ xử lý"
+
+msgid "Separate the voice (stems)"
+msgstr "Tách giọng nói (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Để tách giọng nói, cần chạy “lls setup --stems” trước"
+
+msgid "Speed"
+msgstr "Tốc độ"
+
+msgid "Unchanged"
+msgstr "Không đổi"
+
+msgid "Missing parts"
+msgstr "Phần bị thiếu"
+
+msgid "Silence"
+msgstr "Im lặng"
+
+msgid "Reference audio, with dialogue"
+msgstr "Âm thanh bản gốc, có lời thoại"
+
+msgid "Reference music and effects"
+msgstr "Nhạc và hiệu ứng của bản gốc"
+
+msgid "Format"
+msgstr "Định dạng"
+
+msgid "Match the reference's loudness"
+msgstr "Khớp độ lớn âm thanh với bản gốc"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Tạo thêm MKV: bản gốc + bản lồng tiếng đã đồng bộ"
+
+msgid "Deep check (stems only)"
+msgstr "Kiểm tra kỹ (chỉ với stems)"
+
+msgid "Show log"
+msgstr "Hiện nhật ký"
+
+msgid "Open folder"
+msgstr "Mở thư mục"
+
+msgid "Open report"
+msgstr "Mở báo cáo"
+
+msgid "Sync"
+msgstr "Đồng bộ"
+
+msgid "Cancel"
+msgstr "Hủy"

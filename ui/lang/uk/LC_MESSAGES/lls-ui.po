@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Огляд…"
+
+msgid "Audio or video"
+msgstr "Аудіо або відео"
+
+msgid "All files"
+msgstr "Усі файли"
+
+msgid "Starting"
+msgstr "Запуск"
+
+msgid "Decoding"
+msgstr "Декодування"
+
+msgid "Detecting the speed"
+msgstr "Визначення швидкості"
+
+msgid "Finding matches"
+msgstr "Пошук збігів"
+
+msgid "Correcting the speed"
+msgstr "Виправлення швидкості"
+
+msgid "Fine-tuning the sync"
+msgstr "Точне налаштування синхронізації"
+
+msgid "Looking for dropouts"
+msgstr "Пошук зникнень сигналу"
+
+msgid "Building the track"
+msgstr "Складання доріжки"
+
+msgid "Checking the result"
+msgstr "Перевірка результату"
+
+msgid "Encoding"
+msgstr "Кодування"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "Failed"
+msgstr "Помилка"
+
+msgid "Ready"
+msgstr "Готово до роботи"
+
+msgid "Cancelled"
+msgstr "Скасовано"
+
+msgid "Done in {} s"
+msgstr "Готово за {} с"
+
+msgid "Finished with errors: see the report"
+msgstr "Завершено з помилками: див. звіт"
+
+msgid "Choose the reference and the dub"
+msgstr "Виберіть оригінал і дубляж"
+
+msgid "Choose the reference and output folders"
+msgstr "Виберіть теку з оригіналом і теку виводу"
+
+msgid "Cannot write to the output folder"
+msgstr "Не вдається записати в теку виводу"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Спочатку виконайте «lls setup» у теці LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Не вдалося запустити синхронізацію"
+
+msgid "Syncs a dub to the original release."
+msgstr "Синхронізує дубляж з оригінальним виданням."
+
+msgid "MIT license"
+msgstr "Ліцензія MIT"
+
+msgid "Language"
+msgstr "Мова"
+
+msgid "About"
+msgstr "Про програму"
+
+msgid "One episode"
+msgstr "Один епізод"
+
+msgid "Folder"
+msgstr "Тека"
+
+msgid "Reference"
+msgstr "Оригінал"
+
+msgid "The original release"
+msgstr "Оригінальне видання"
+
+msgid "Dub"
+msgstr "Дубляж"
+
+msgid "The recording to sync"
+msgstr "Запис для синхронізації"
+
+msgid "Output"
+msgstr "Вивід"
+
+msgid "Empty: next to the dub"
+msgstr "Порожньо: поруч із дубляжем"
+
+msgid "Folder with the original episodes"
+msgstr "Тека з оригінальними епізодами"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Порожньо: та сама тека (EN/PT в назвах)"
+
+msgid "Folder for the results"
+msgstr "Тека для результатів"
+
+msgid "Episodes at the same time"
+msgstr "Епізодів одночасно"
+
+msgid "Redo finished episodes"
+msgstr "Переробити готові епізоди"
+
+msgid "Pitch"
+msgstr "Висота тону"
+
+msgid "Automatic"
+msgstr "Автоматично"
+
+msgid "Keep the dub's pitch"
+msgstr "Зберегти висоту тону дубляжу"
+
+msgid "Restore the original pitch"
+msgstr "Відновити початкову висоту тону"
+
+msgid "Engine"
+msgstr "Рушій"
+
+msgid "Separate the voice (stems)"
+msgstr "Відокремити голос (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Для відокремлення голосу спочатку потрібен «lls setup --stems»"
+
+msgid "Speed"
+msgstr "Швидкість"
+
+msgid "Unchanged"
+msgstr "Без змін"
+
+msgid "Missing parts"
+msgstr "Відсутні частини"
+
+msgid "Silence"
+msgstr "Тиша"
+
+msgid "Reference audio, with dialogue"
+msgstr "Звук оригіналу з діалогами"
+
+msgid "Reference music and effects"
+msgstr "Музика й ефекти оригіналу"
+
+msgid "Format"
+msgstr "Формат"
+
+msgid "Match the reference's loudness"
+msgstr "Вирівняти гучність за оригіналом"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Також створити MKV: оригінал + синхронізований дубляж"
+
+msgid "Deep check (stems only)"
+msgstr "Глибока перевірка (лише зі stems)"
+
+msgid "Show log"
+msgstr "Показати журнал"
+
+msgid "Open folder"
+msgstr "Відкрити теку"
+
+msgid "Open report"
+msgstr "Відкрити звіт"
+
+msgid "Sync"
+msgstr "Синхронізувати"
+
+msgid "Cancel"
+msgstr "Скасувати"

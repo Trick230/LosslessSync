@@ -1,33 +1,181 @@
 // LosslessSync's window: files (one episode or a folder), the options that matter, progress.
 // The Rust side (src/main.rs) turns these properties into an `lls sync|batch` command line.
-import { AboutSlint, Button, CheckBox, ComboBox, GroupBox, HorizontalBox, LineEdit, ProgressIndicator,
-         ScrollView, SpinBox, TabWidget, VerticalBox } from "std-widgets.slint";
+//
+// Every text is an English @tr(); the other languages are in ../lang/<code>/LC_MESSAGES/lls-ui.po.
+// What Rust reports arrives as keys (state, stage) and is worded here, so a language change
+// rewords everything on the spot.
+import { AboutSlint, Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, SpinBox,
+         Switch } from "std-widgets.slint";
+export { Palette }   // main.rs: LLS_UI_SCHEME
 
-component PathRow inherits HorizontalBox {
+// Grouped cards on a grey window, in the light or dark colours the system asks for
+global Theme {
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
+    out property <color> window: dark ? #1e1e20 : #f2f2f5;
+    out property <color> card: dark ? #2b2b2e : #ffffff;
+    out property <color> line: dark ? #3c3c40 : #e4e4e8;
+    out property <color> track: dark ? #39393d : #e2e2e7;
+    out property <color> thumb: dark ? #66666c : #ffffff;
+    out property <color> text: dark ? #f2f2f4 : #1d1d1f;
+    out property <color> dim: dark ? #a0a0a6 : #6b6b70;
+    out property <color> warn: dark ? #ffb340 : #a85b00;
+}
+
+component Label inherits Text {
+    color: Theme.text;
+    font-size: 13px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Card inherits Rectangle {
+    background: Theme.card;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.line;
+    vertical-stretch: 0;
+    VerticalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        @children
+    }
+}
+
+// A card's row: the label on the left, its control on the right, a hairline above all but the first
+component Row inherits Rectangle {
     in property <string> label;
+    in property <bool> first;
+    in property <length> label-width: 190px;
+    in property <color> label-color: Theme.text;
+    callback label-clicked();
+    height: 42px;
+    if !root.first: Rectangle { y: 0; height: 1px; background: Theme.line; }
+    HorizontalLayout {
+        spacing: 10px;
+        padding-top: 7px;
+        padding-bottom: 7px;
+        Label {
+            text: root.label;
+            width: root.label-width;
+            color: root.label-color;
+            TouchArea { clicked => { root.label-clicked(); } }
+        }
+        @children
+    }
+}
+
+component PathRow inherits Row {
     in property <string> placeholder;
     in property <bool> enabled: true;
     in-out property <string> value;
     callback browse();
-    padding: 0;
-    Text { text: root.label; width: 150px; vertical-alignment: center; }
-    LineEdit { text <=> root.value; placeholder-text: root.placeholder; enabled: root.enabled; }
-    Button { text: "Procurar…"; enabled: root.enabled; clicked => { root.browse(); } }
+    label-width: 120px;
+    LineEdit {
+        accessible-label: root.label;
+        text <=> root.value;
+        placeholder-text: root.placeholder;
+        enabled: root.enabled;
+        horizontal-stretch: 1;
+    }
+    Button { text: @tr("Browse…"); enabled: root.enabled; clicked => { root.browse(); } }
 }
 
-component OptionRow inherits HorizontalBox {
-    in property <string> label;
-    padding: 0;
-    Text { text: root.label; width: 150px; vertical-alignment: center; }
-    @children
+component ChoiceRow inherits Row {
+    in property <[string]> model;
+    in property <bool> enabled: true;
+    in-out property <int> index;
+    callback selected();
+    Rectangle { horizontal-stretch: 1; }
+    ComboBox {
+        width: 330px;
+        accessible-label: root.label;
+        model: root.model;
+        enabled: root.enabled;
+        current-index <=> root.index;
+        selected => { root.selected(); }
+    }
+}
+
+component SwitchRow inherits Row {
+    in property <bool> enabled: true;
+    in-out property <bool> checked;
+    label-width: 480px;
+    Rectangle { horizontal-stretch: 1; }
+    label-clicked => {
+        if (root.enabled) { root.checked = !root.checked; }
+    }
+    Switch { checked <=> root.checked; enabled: root.enabled; accessible-label: root.label; }
+}
+
+// Two segments and a sliding thumb; arrow keys work when it has the focus
+component Segmented inherits Rectangle {
+    in property <string> left;
+    in property <string> right;
+    in property <bool> enabled: true;
+    in-out property <int> index;
+    width: 360px;
+    height: 30px;
+    border-radius: 8px;
+    background: Theme.track;
+    opacity: root.enabled ? 1 : 0.5;
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Palette.accent-background;
+    accessible-role: tab-list;
+
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (!root.enabled) { return reject; }
+            if (e.text == Key.LeftArrow) { root.index = 0; return accept; }
+            if (e.text == Key.RightArrow) { root.index = 1; return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        x: root.index == 0 ? 3px : root.width / 2;
+        y: 3px;
+        width: root.width / 2 - 3px;
+        height: root.height - 6px;
+        border-radius: 6px;
+        background: Theme.thumb;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #00000030;
+        animate x { duration: 180ms; easing: ease-out; }
+    }
+    for t[i] in [root.left, root.right]: TouchArea {
+        x: i * root.width / 2;
+        width: root.width / 2;
+        height: root.height;
+        enabled: root.enabled;
+        accessible-role: tab;
+        accessible-label: t;
+        accessible-item-selected: root.index == i;
+        accessible-enabled: root.enabled;
+        accessible-action-default => {
+            if (root.enabled) { root.index = i; }
+        }
+        clicked => { root.index = i; }
+        Label {
+            x: 8px;
+            width: parent.width - 16px;
+            height: parent.height;
+            text: t;
+            horizontal-alignment: center;
+            font-weight: root.index == i ? 600 : 400;
+        }
+    }
 }
 
 export component AppWindow inherits Window {
     title: "LosslessSync";
-    min-width: 760px;
-    min-height: 700px;
-    preferred-width: 820px;
-    preferred-height: 860px;
+    background: Theme.window;
+    min-width: 700px;
+    min-height: 480px;
+    preferred-width: 780px;
+    preferred-height: 800px;
 
     // 0: one episode, 1: a folder (batch)
     in-out property <int> mode;
@@ -42,7 +190,7 @@ export component AppWindow inherits Window {
 
     // indices into the combo boxes; main.rs maps them to CLI values
     in-out property <int> pitch;      // auto, keep, resample
-    in-out property <int> engine;     // signalsmith, stems, wsola, rubberband
+    in-out property <int> engine;     // auto, stems, wsola, rubberband
     in-out property <int> speed;      // auto, pal, pal24, ntsc, none
     in-out property <int> fill;       // silence, ref, me
     in-out property <int> format;     // flac, wav, ac3, eac3, m4a
@@ -51,15 +199,55 @@ export component AppWindow inherits Window {
     in-out property <bool> verify-deep;
     in property <bool> stems-ready;   // lls setup --stems was run
 
+    in property <[string]> languages; // their own names, in main.rs's LANGUAGES order
+    in-out property <int> language;
+
     in property <bool> running;
     in property <float> progress;
-    in property <string> status: "Pronto.";
+    in property <string> state: "ready";   // see status
+    in property <string> stage;            // the pipeline's stage key
+    in property <string> episode;          // batch: the episode it is at
+    in property <string> detail;           // a path, an error or the engine's own summary line
+    in property <int> seconds;
     in property <string> log;
     in property <bool> report-ready;
     in-out property <bool> show-log;
 
+    out property <string> filter-media: @tr("Audio or video");
+    out property <string> filter-all: @tr("All files");
+
+    property <bool> stems: root.pitch == 1 && root.engine == 1;   // only "keep" uses the engine
+
+    property <string> stage-text:
+        root.stage == "start" ? @tr("Starting") :
+        root.stage == "decode" ? @tr("Decoding") :
+        root.stage == "speed" ? @tr("Detecting the speed") :
+        root.stage == "anchors" ? @tr("Finding matches") :
+        root.stage == "correct" ? @tr("Correcting the speed") :
+        root.stage == "fine" ? @tr("Fine-tuning the sync") :
+        root.stage == "dropouts" ? @tr("Looking for dropouts") :
+        root.stage == "render" ? @tr("Building the track") :
+        root.stage == "verify" ? @tr("Checking the result") :
+        root.stage == "encode" ? @tr("Encoding") :
+        root.stage == "done" || root.stage == "ok" ? @tr("Done") :
+        root.stage == "error" ? @tr("Failed") : root.stage;
+
+    property <string> status:
+        root.state == "ready" ? @tr("Ready") :
+        root.state == "running" ? round(root.progress * 100) + "% · "
+            + (root.episode == "" ? "" : root.episode + " · ") + root.stage-text + " · " + root.seconds + " s" :
+        root.state == "cancelled" ? @tr("Cancelled") :
+        root.state == "done" ? @tr("Done in {} s", root.seconds) :
+        root.state == "errors" ? @tr("Finished with errors: see the report") :
+        root.state == "need-files" ? @tr("Choose the reference and the dub") :
+        root.state == "need-folders" ? @tr("Choose the reference and output folders") :
+        root.state == "no-write" ? @tr("Cannot write to the output folder") :
+        root.state == "no-setup" ? @tr("Run “lls setup” in the LosslessSync folder first") :
+        root.state == "no-start" ? @tr("Could not start the sync") : @tr("Failed");
+
     callback browse(string);          // which field: ref-file, src-file, out-file, ref-dir, ...
     callback format-changed();
+    callback language-changed();
     callback start();
     callback cancel();
     callback open-report();
@@ -67,167 +255,186 @@ export component AppWindow inherits Window {
 
     // Slint's royalty-free license: AboutSlint reachable from the main window
     about := PopupWindow {
-        x: (root.width - 420px) / 2;
-        y: 80px;
-        width: 420px;
+        x: (root.width - self.width) / 2;
+        y: 70px;
+        width: 400px;
+        height: 250px;
         close-policy: close-on-click-outside;
         Rectangle {
-            background: #202020;
-            border-radius: 8px;
+            background: Theme.card;
+            border-radius: 12px;
             border-width: 1px;
-            border-color: #444;
-            VerticalBox {
-                Text { text: "LosslessSync"; font-size: 18px; font-weight: 700; }
-                Text { text: "Sincroniza uma dobragem com a faixa de uma edição original, sem perdas. Licença MIT."; wrap: word-wrap; }
-                AboutSlint { }
+            border-color: Theme.line;
+            VerticalLayout {
+                padding: 20px;
+                spacing: 8px;
+                Label { text: "LosslessSync"; font-size: 18px; font-weight: 700; horizontal-alignment: center; }
+                Label {
+                    text: @tr("Syncs a dub to the original release.");
+                    color: Theme.dim; horizontal-alignment: center; wrap: word-wrap;
+                }
+                Label { text: @tr("MIT license"); color: Theme.dim; horizontal-alignment: center; }
+                AboutSlint { vertical-stretch: 1; }
             }
         }
     }
 
-    VerticalBox {
-        HorizontalBox {
-            padding: 0;
-            Text { text: "LosslessSync"; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+    VerticalLayout {
+        padding: 18px;
+        spacing: 12px;
+
+        HorizontalLayout {
+            spacing: 12px;
             Text {
-                text: "Sincroniza uma dobragem com a faixa original, sem perdas.";
-                color: #888; vertical-alignment: center;
+                text: "LosslessSync";
+                color: Theme.text;
+                font-size: 22px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            ComboBox {
+                width: 190px;
+                accessible-label: @tr("Language");
+                model: root.languages;
+                current-index <=> root.language;
+                selected => { root.language-changed(); }
+            }
+            Button { text: @tr("About"); clicked => { about.show(); } }
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Segmented {
+                left: @tr("One episode");
+                right: @tr("Folder");
+                index <=> root.mode;
+                enabled: !root.running;
             }
         }
 
-        TabWidget {
-            current-index <=> root.mode;
-            height: 190px;
-            Tab {
-                title: "Um episódio";
-                VerticalBox {
+        // only this part scrolls when the window is short
+        scroll := ScrollView {
+            vertical-stretch: 1;
+            min-height: 120px;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, cards.preferred-height);
+
+            cards := VerticalLayout {
+                width: scroll.visible-width;
+                padding-right: 10px;
+                spacing: 12px;
+                alignment: LayoutAlignment.start;
+
+                if root.mode == 0: Card {
                     PathRow {
-                        label: "Referência (original)"; placeholder: "Blu-ray, mkv, m2ts ou áudio";
+                        first: true;
+                        label: @tr("Reference"); placeholder: @tr("The original release");
                         value <=> root.ref-file; enabled: !root.running; browse => { root.browse("ref-file"); }
                     }
                     PathRow {
-                        label: "Dobragem (fonte)"; placeholder: "Gravação da TV, mkv, ts, áudio";
+                        label: @tr("Dub"); placeholder: @tr("The recording to sync");
                         value <=> root.src-file; enabled: !root.running; browse => { root.browse("src-file"); }
                     }
                     PathRow {
-                        label: "Ficheiro de saída"; placeholder: "Escolhido ao lado da fonte";
+                        label: @tr("Output"); placeholder: @tr("Empty: next to the dub");
                         value <=> root.out-file; enabled: !root.running; browse => { root.browse("out-file"); }
                     }
                 }
-            }
-            Tab {
-                title: "Pasta (vários episódios)";
-                VerticalBox {
+                if root.mode == 1: Card {
                     PathRow {
-                        label: "Pasta das referências"; placeholder: "Episódios originais";
+                        first: true;
+                        label: @tr("Reference"); placeholder: @tr("Folder with the original episodes");
                         value <=> root.ref-dir; enabled: !root.running; browse => { root.browse("ref-dir"); }
                     }
                     PathRow {
-                        label: "Pasta das dobragens"; placeholder: "Vazio: a mesma pasta (EN/PT no nome)";
+                        label: @tr("Dub"); placeholder: @tr("Empty: same folder (EN/PT in the names)");
                         value <=> root.src-dir; enabled: !root.running; browse => { root.browse("src-dir"); }
                     }
                     PathRow {
-                        label: "Pasta de saída"; placeholder: "Resultados, relatórios e logs";
+                        label: @tr("Output"); placeholder: @tr("Folder for the results");
                         value <=> root.out-dir; enabled: !root.running; browse => { root.browse("out-dir"); }
                     }
-                    HorizontalBox {
-                        padding: 0;
-                        CheckBox { text: "Refazer episódios já feitos"; checked <=> root.overwrite; enabled: !root.running; }
-                        Text { text: "Episódios em paralelo"; vertical-alignment: center; horizontal-alignment: right; }
-                        SpinBox { minimum: 1; maximum: 8; value <=> root.jobs; enabled: !root.running; width: 90px; }
+                    Row {
+                        label: @tr("Episodes at the same time");
+                        label-width: 400px;
+                        Rectangle { horizontal-stretch: 1; }
+                        SpinBox { accessible-label: @tr("Episodes at the same time"); minimum: 1; maximum: 8; value <=> root.jobs; enabled: !root.running; width: 100px; }
+                    }
+                    SwitchRow {
+                        label: @tr("Redo finished episodes");
+                        checked <=> root.overwrite; enabled: !root.running;
                     }
                 }
-            }
-        }
 
-        GroupBox {
-            title: "Opções";
-            enabled: !root.running;
-            vertical-stretch: 0;
-            VerticalBox {
-                OptionRow {
-                    label: "Tom (pitch)";
-                    ComboBox {
-                        model: ["Automático", "Manter o tom da dobragem", "Repor o tom original (mais rápido)"];
-                        current-index <=> root.pitch;
+                Card {
+                    ChoiceRow {
+                        first: true;
+                        label: @tr("Pitch");
+                        model: [@tr("Automatic"), @tr("Keep the dub's pitch"), @tr("Restore the original pitch")];
+                        index <=> root.pitch; enabled: !root.running;
                     }
-                }
-                OptionRow {
-                    label: "Motor (manter o tom)";
-                    ComboBox {
-                        enabled: root.pitch == 1;   // only "keep" stretches
-                        model: ["Signalsmith (recomendado)", "Stems: voz separada (GPU)", "WSOLA", "Rubber Band"];
-                        current-index <=> root.engine;
+                    ChoiceRow {
+                        label: @tr("Engine");
+                        model: [@tr("Automatic"), @tr("Separate the voice (stems)"), "WSOLA", "Rubber Band"];
+                        index <=> root.engine; enabled: !root.running && root.pitch == 1;
                     }
-                }
-                OptionRow {
-                    label: "Velocidade";
-                    ComboBox {
-                        model: ["Detetar automaticamente", "PAL (25 ← 23,976 fps)", "PAL (25 ← 24 fps)", "NTSC (23,976 ← 25 fps)", "Igual (sem mudança)"];
-                        current-index <=> root.speed;
+                    ChoiceRow {
+                        label: @tr("Speed");
+                        model: [@tr("Automatic"), "PAL (25 ← 23.976 fps)", "PAL (25 ← 24 fps)", "NTSC (23.976 ← 25 fps)", @tr("Unchanged")];
+                        index <=> root.speed; enabled: !root.running;
                     }
-                }
-                OptionRow {
-                    label: "Partes em falta";
-                    ComboBox {
-                        model: ["Silêncio", "Áudio da referência (com diálogo)", "Música e efeitos da referência (GPU)"];
-                        current-index <=> root.fill;
+                    ChoiceRow {
+                        label: @tr("Missing parts");
+                        model: [@tr("Silence"), @tr("Reference audio, with dialogue"), @tr("Reference music and effects")];
+                        index <=> root.fill; enabled: !root.running;
                     }
-                }
-                OptionRow {
-                    label: "Formato de saída";
-                    ComboBox {
-                        model: ["FLAC (sem perdas)", "WAV", "AC3 (Dolby Digital)", "E-AC3", "AAC (m4a)"];
-                        current-index <=> root.format;
+                    if (root.stems || root.fill == 2) && !root.stems-ready: Row {
+                        label: @tr("Separating the voice needs “lls setup --stems” first");
+                        label-width: 600px;
+                        label-color: Theme.warn;
+                    }
+                    ChoiceRow {
+                        label: @tr("Format");
+                        model: ["FLAC", "WAV", "AC3 (Dolby Digital)", "E-AC3 (Dolby Digital Plus)", "AAC (M4A)"];
+                        index <=> root.format; enabled: !root.running;
                         selected => { root.format-changed(); }
                     }
                 }
-                HorizontalBox {
-                    padding: 0;
-                    CheckBox { text: "Igualar o volume à referência"; checked <=> root.loudness; }
-                    CheckBox { text: "Criar MKV com o vídeo da referência"; checked <=> root.mux; }
-                    CheckBox {
-                        text: "Verificação profunda";
-                        enabled: root.engine == 1 && root.pitch == 1;
-                        checked <=> root.verify-deep;
+
+                Card {
+                    SwitchRow {
+                        first: true;
+                        label: @tr("Match the reference's loudness");
+                        checked <=> root.loudness; enabled: !root.running;
                     }
-                }
-                if root.engine == 1 && root.pitch == 1 && !root.stems-ready: Text {
-                    text: "Os stems precisam de `lls setup --stems` (instala o torch para a tua GPU).";
-                    color: #d08000;
+                    SwitchRow {
+                        label: @tr("Also create an MKV: reference + synced dub");
+                        checked <=> root.mux; enabled: !root.running;
+                    }
+                    SwitchRow {
+                        label: @tr("Deep check (stems only)");
+                        checked <=> root.verify-deep; enabled: !root.running && root.stems;
+                    }
                 }
             }
         }
 
-        HorizontalBox {
-            padding: 0;
-            ProgressIndicator { progress: root.progress; height: 10px; }
-        }
-        Text { text: root.status; overflow: elide; }
-
-        HorizontalBox {
-            padding: 0;
-            if !root.running: Button { text: "Sincronizar"; primary: true; clicked => { root.start(); } }
-            if root.running: Button { text: "Cancelar"; clicked => { root.cancel(); } }
-            Button { text: "Abrir relatório"; enabled: root.report-ready && !root.running; clicked => { root.open-report(); } }
-            Button { text: "Abrir pasta de saída"; enabled: !root.running; clicked => { root.open-folder(); } }
-            Rectangle { horizontal-stretch: 1; }
-            CheckBox { text: "Mostrar detalhes"; checked <=> root.show-log; }
-            Button { text: "Acerca"; clicked => { about.show(); } }
-        }
-
-        // the latest lines, anchored at the bottom (the full log is in the output's .log/report)
+        // the latest lines, anchored at the bottom (a batch's full logs are in its output folder)
         if root.show-log: Rectangle {
-            vertical-stretch: 1;
-            min-height: 90px;
-            background: #00000030;
-            border-radius: 4px;
+            height: 150px;
+            background: Theme.card;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: Theme.line;
             clip: true;
             Text {
-                x: 6px;
-                y: 4px;
-                width: parent.width - 12px;
-                height: parent.height - 8px;
+                x: 12px;
+                y: 8px;
+                width: parent.width - 24px;
+                height: parent.height - 16px;
                 text: root.log;
+                color: Theme.dim;
                 font-size: 11px;
                 font-family: "Consolas";
                 wrap: no-wrap;
@@ -235,6 +442,22 @@ export component AppWindow inherits Window {
                 vertical-alignment: bottom;
             }
         }
-        if !root.show-log: Rectangle { vertical-stretch: 1; }
+
+        VerticalLayout {
+            spacing: 6px;
+            ProgressIndicator { progress: root.progress; }
+            Label { text: root.status; font-weight: 600; }
+            if root.detail != "": Label { text: root.detail; color: Theme.dim; font-size: 11px; }
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+            Switch { text: @tr("Show log"); checked <=> root.show-log; }
+            Rectangle { horizontal-stretch: 1; }
+            Button { text: @tr("Open folder"); enabled: !root.running; clicked => { root.open-folder(); } }
+            Button { text: @tr("Open report"); enabled: root.report-ready && !root.running; clicked => { root.open-report(); } }
+            if !root.running: Button { text: @tr("Sync"); primary: true; clicked => { root.start(); } }
+            if root.running: Button { text: @tr("Cancel"); clicked => { root.cancel(); } }
+        }
     }
 }

@@ -8,16 +8,27 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 slint::include_modules!();
 
 const PITCH: [&str; 3] = ["auto", "keep", "resample"];
-// "Signalsmith (recomendado)" is the CLI's auto: Signalsmith when lls-dsp has it, else WSOLA
+// "Automatic" is the CLI's auto: Signalsmith when lls-dsp has it, else WSOLA
 const ENGINE: [&str; 4] = ["auto", "stems", "wsola", "rubberband"];
 const SPEED: [&str; 5] = ["auto", "pal", "pal24", "ntsc", "1"];
 const FILL: [&str; 3] = ["silence", "ref", "me"];
 const FORMAT: [&str; 5] = ["flac", "wav", "ac3", "eac3", "m4a"];
+/// The window's languages: the folder in lang/ ("en": the texts in app.slint) and its own name.
+/// English is the default whatever the system's language; the choice is saved.
+const LANGUAGES: [(&str, &str); 24] = [
+    ("en", "English"), ("id", "Bahasa Indonesia"), ("cs", "Čeština"), ("de", "Deutsch"),
+    ("es", "Español"), ("fr", "Français"), ("it", "Italiano"), ("hu", "Magyar"),
+    ("nl", "Nederlands"), ("pl", "Polski"), ("pt_BR", "Português (Brasil)"),
+    ("pt_PT", "Português (Portugal)"), ("ro", "Română"), ("sv", "Svenska"),
+    ("vi", "Tiếng Việt"), ("tr", "Türkçe"), ("el", "Ελληνικά"), ("ru", "Русский"),
+    ("uk", "Українська"), ("ar", "العربية"), ("hi", "हिन्दी"), ("ja", "日本語"),
+    ("ko", "한국어"), ("zh_CN", "简体中文"),
+];
 const LOG_MAX: usize = 400_000; // characters of log kept (the status line reads it)
 const LOG_SHOWN: usize = 300; // lines the window gets
 
@@ -29,12 +40,14 @@ struct Run {
     running: bool,
     cancelled: bool,
     progress: f32,
-    label: String,
+    stage: String,   // the pipeline's stage key (worded in app.slint)
+    episode: String, // batch: the episode it is at
     log: String,
     dirty: bool,
     log_dirty: bool,
-    finished: Option<(bool, String)>, // (ok, status line) once the process ended
+    finished: Option<(bool, &'static str, String, i32)>, // (report written, state, detail, seconds)
     started: Option<Instant>,
+    report_before: Option<SystemTime>, // the report's time before the run, if it existed
     report: Option<PathBuf>,
     out_dir: Option<PathBuf>,
     tmp: Option<PathBuf>, // the run's --tmp: removed when it ends (a killed run leaves GBs)
@@ -83,14 +96,14 @@ fn stems_ready(root: &Path) -> bool {
 }
 
 /// The command that runs `lls ARGS`: on Windows uv directly (as lls.cmd does, without cmd's
-/// quoting), elsewhere the lls script.
-fn lls_command(root: &Path, args: &[String]) -> Result<Command, String> {
+/// quoting), elsewhere the lls script. None: `lls setup` was not run here.
+fn lls_command(root: &Path, args: &[String]) -> Option<Command> {
     let mut cmd;
     if cfg!(windows) {
         let l = local(root);
         let uv = l.join("bin").join("uv.exe");
         if !uv.is_file() {
-            return Err(format!("{} não existe: corre `lls setup` nesta pasta primeiro", uv.display()));
+            return None;
         }
         cmd = Command::new(uv);
         cmd.args(["run", "-q", "--no-project", "--python", "3.14"])
@@ -120,7 +133,7 @@ fn lls_command(root: &Path, args: &[String]) -> Result<Command, String> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    Ok(cmd)
+    Some(cmd)
 }
 
 fn kill_tree(pid: u32, hard: bool) {
@@ -178,7 +191,11 @@ fn open_path(p: &Path) {
     }
 }
 
+/// .lls/ui-settings.txt; LLS_UI_SETTINGS names another file (automated checks).
 fn settings_path(root: &Path) -> PathBuf {
+    if let Some(p) = std::env::var_os("LLS_UI_SETTINGS") {
+        return PathBuf::from(p);
+    }
     root.join(".lls").join("ui-settings.txt")
 }
 
@@ -192,6 +209,7 @@ fn load_settings(root: &Path) -> HashMap<String, String> {
 
 fn save_settings(root: &Path, w: &AppWindow) {
     let s = [
+        ("language", pick_language(w.get_language()).to_string()),
         ("mode", w.get_mode().to_string()),
         ("ref-file", w.get_ref_file().to_string()),
         ("src-file", w.get_src_file().to_string()),
@@ -219,6 +237,8 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     let int = |k: &str, max: i32| s.get(k).and_then(|v| v.parse::<i32>().ok()).filter(|v| (0..max).contains(v));
     let boolean = |k: &str| s.get(k).map(|v| v == "true");
     let text = |k: &str| s.get(k).map(|v| slint::SharedString::from(v.as_str()));
+    let lang = s.get("language").and_then(|v| LANGUAGES.iter().position(|(c, _)| c == v)).unwrap_or(0);
+    w.set_language(lang as i32);
     if let Some(v) = int("mode", 2) { w.set_mode(v) }
     if let Some(v) = text("ref-file") { w.set_ref_file(v) }
     if let Some(v) = text("src-file") { w.set_src_file(v) }
@@ -238,6 +258,26 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     if let Some(v) = boolean("verify-deep") { w.set_verify_deep(v) }
 }
 
+fn pick_language(i: i32) -> &'static str {
+    LANGUAGES[i.clamp(0, LANGUAGES.len() as i32 - 1) as usize].0
+}
+
+/// Words the window in the chosen language. Always called: left alone, Slint follows the system.
+fn apply_language(w: &AppWindow) {
+    if let Err(e) = slint::select_bundled_translation(pick_language(w.get_language())) {
+        eprintln!("language: {e}");
+    }
+}
+
+fn modified(p: &Path) -> Option<SystemTime> {
+    std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+fn set_state(w: &AppWindow, state: &str, detail: &str) {
+    w.set_state(state.into());
+    w.set_detail(detail.into());
+}
+
 fn ext(w: &AppWindow) -> &'static str {
     FORMAT[w.get_format().clamp(0, FORMAT.len() as i32 - 1) as usize]
 }
@@ -254,14 +294,14 @@ fn default_output(src: &str, ext: &str) -> String {
 }
 
 /// The lls arguments for the window's state, the report it will write and the output folder;
-/// Err: what is missing.
-fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), String> {
+/// Err: the state that says what is missing.
+fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static str> {
     let mut a: Vec<String> = vec![];
     let (report, out_dir);
     if w.get_mode() == 0 {
         let (r, s, o) = (w.get_ref_file().to_string(), w.get_src_file().to_string(), w.get_out_file().to_string());
         if r.trim().is_empty() || s.trim().is_empty() {
-            return Err("Escolhe a referência e a dobragem.".into());
+            return Err("need-files");
         }
         let (r, s) = (abs(&r), abs(&s));
         let o = if o.trim().is_empty() { default_output(&s, ext(w)) } else { abs(&o) };
@@ -277,7 +317,7 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), String> 
     } else {
         let (r, s, o) = (w.get_ref_dir().to_string(), w.get_src_dir().to_string(), w.get_out_dir().to_string());
         if r.trim().is_empty() || o.trim().is_empty() {
-            return Err("Escolhe a pasta das referências e a pasta de saída.".into());
+            return Err("need-folders");
         }
         let (r, o) = (abs(&r), abs(&o));
         let s = if s.trim().is_empty() { s } else { abs(&s) };
@@ -312,19 +352,6 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), String> 
     Ok((a, report, out_dir))
 }
 
-const STAGE_PT: [(&str, &str); 10] = [
-    ("decode", "a descodificar"), ("speed", "a detetar a velocidade"), ("anchors", "a procurar correspondências"),
-    ("correct", "a corrigir a velocidade"), ("fine", "a afinar os offsets"), ("dropouts", "a procurar falhas de sinal"),
-    ("render", "a montar"), ("verify", "a verificar"), ("encode", "a codificar"), ("done", "concluído"),
-];
-
-/// "s1e1 anchors" -> "s1e1: a procurar correspondências".
-fn label_pt(label: &str) -> String {
-    let (head, last) = label.rsplit_once(' ').unwrap_or(("", label));
-    let st = STAGE_PT.iter().find(|(k, _)| *k == last).map(|(_, v)| v.to_string()).unwrap_or_else(|| last.to_string());
-    if head.is_empty() { st } else { format!("{head}: {st}") }
-}
-
 fn push_log(run: &Mutex<Run>, line: &str) {
     let mut r = run.lock().unwrap();
     r.log.push_str(line);
@@ -357,7 +384,9 @@ fn reader<R: Read + Send + 'static>(pipe: R, run: Arc<Mutex<Run>>) -> std::threa
                 if let Ok(f) = f.parse::<f32>() {
                     r.progress = f.clamp(0.0, 1.0);
                 }
-                r.label = label_pt(label);
+                // "anchors", or in a batch "s1e1 anchors"
+                let (episode, stage) = label.rsplit_once(' ').unwrap_or(("", label));
+                (r.episode, r.stage) = (episode.to_string(), stage.to_string());
                 r.dirty = true;
             } else {
                 push_log(&run, line);
@@ -367,10 +396,15 @@ fn reader<R: Read + Send + 'static>(pipe: R, run: Arc<Mutex<Run>>) -> std::threa
 }
 
 fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
+    w.set_progress(0.0);
+    w.set_stage("start".into());
+    w.set_episode("".into());
+    w.set_seconds(0);
+    w.set_report_ready(false);
     let (mut args, report, out_dir) = match build_args(w) {
         Ok(x) => x,
-        Err(msg) => {
-            w.set_status(msg.into());
+        Err(state) => {
+            set_state(w, state, "");
             return;
         }
     };
@@ -378,23 +412,24 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let tmp = out_dir.join(format!("losslesssync_ui_{stamp}"));
     if let Err(e) = std::fs::create_dir_all(&tmp) {
-        w.set_status(format!("Não consigo escrever em {}: {e}", out_dir.display()).into());
+        set_state(w, "no-write", &format!("{}: {e}", out_dir.display()));
         return;
     }
     args.extend(["--tmp".into(), tmp.to_string_lossy().into_owned()]);
     let mut cmd = match lls_command(root, &args) {
-        Ok(c) => c,
-        Err(msg) => {
+        Some(c) => c,
+        None => {
             let _ = std::fs::remove_dir(&tmp);
-            w.set_status(msg.into());
+            set_state(w, "no-setup", &root.to_string_lossy());
             return;
         }
     };
+    let report_before = modified(&report);
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             let _ = std::fs::remove_dir(&tmp);
-            w.set_status(format!("Não consegui arrancar o lls: {e}").into());
+            set_state(w, "no-start", &e.to_string());
             return;
         }
     };
@@ -407,11 +442,12 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
             pid: Some(pid),
             running: true,
             progress: 0.0,
-            label: "a começar".into(),
+            stage: "start".into(),
             log: format!("$ lls {}\n", args.join(" ")),
             dirty: true,
             log_dirty: true,
             started: Some(Instant::now()),
+            report_before,
             report: Some(report),
             out_dir: Some(out_dir),
             tmp: Some(tmp),
@@ -427,7 +463,10 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
         let _ = t2.join();
         let child = run2.lock().unwrap().child.take(); // wait without holding the lock
         let status = child.map(|mut c| c.wait());
-        let tmp = run2.lock().unwrap().tmp.take();
+        let (tmp, secs) = {
+            let mut r = run2.lock().unwrap();
+            (r.tmp.take(), r.started.map(|s| s.elapsed().as_secs() as i32).unwrap_or(0))
+        };
         if let Some(tmp) = tmp {
             // a killed process may hold its files a moment longer (Windows)
             for _ in 0..50 {
@@ -438,39 +477,44 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
             }
         }
         let mut r = run2.lock().unwrap();
-        let secs = r.started.map(|s| s.elapsed().as_secs()).unwrap_or(0);
         let ok = matches!(status, Some(Ok(s)) if s.success()) && !r.cancelled;
-        let report_exists = r.report.as_ref().is_some_and(|p| p.is_file());
-        let msg = if r.cancelled {
-            "Cancelado.".to_string()
-        } else if !ok && r.batch && report_exists {
-            let last = r.log.lines().rev().find(|l| l.contains(" ok,")).map(|l| l.trim().to_string()).unwrap_or_default();
-            format!("Terminado com erros em {secs} s: {last} Vê o relatório.")
+        // written by this run: one an earlier run left there does not count
+        let report_now = r.report.as_deref().and_then(modified);
+        let report_exists = report_now.is_some() && report_now != r.report_before;
+        // the engine's own summary or error line (English, as in the log), without its "[ 3.9s]"
+        let line = |wanted: &dyn Fn(&str) -> bool| {
+            let l = r.log.lines().rev().find(|l| wanted(l)).unwrap_or("").trim();
+            l.strip_prefix('[').and_then(|x| x.split_once("s]")).map_or(l, |(_, x)| x.trim()).to_string()
+        };
+        let (state, detail) = if r.cancelled {
+            ("cancelled", String::new())
         } else if ok {
-            let last = r.log.lines().rev().find(|l| l.contains(" ok,") || l.contains("windows measured"))
-                .map(|l| format!(" {}", l.trim())).unwrap_or_default();
-            format!("Concluído em {secs} s.{last}")
+            ("done", line(&|l| l.contains(" ok,") || l.contains("windows measured")))
+        } else if r.batch && report_exists {
+            ("errors", line(&|l| l.contains(" ok,")))
         } else {
-            let last = r.log.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim().to_string();
-            format!("Falhou: {last}")
+            ("failed", line(&|l| !l.trim().is_empty()))
         };
         if ok {
             r.progress = 1.0;
         }
-        r.finished = Some((report_exists, msg));
+        r.finished = Some((report_exists, state, detail, secs));
         r.running = false;
         r.pid = None;
         r.dirty = true;
         r.log_dirty = true;
     });
+    set_state(w, "running", "");
     w.set_running(true);
-    w.set_report_ready(false);
 }
 
 fn main() -> Result<(), slint::PlatformError> {
     let root = repo_root();
     let w = AppWindow::new()?;
+    let names: Vec<slint::SharedString> = LANGUAGES.iter().map(|(_, n)| (*n).into()).collect();
+    w.set_languages(slint::ModelRc::new(slint::VecModel::from(names)));
     apply_settings(&w, &load_settings(&root));
+    apply_language(&w);
     w.set_stems_ready(stems_ready(&root));
     let run = Arc::new(Mutex::new(Run::default()));
 
@@ -494,7 +538,10 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         let media = ["mkv", "m2ts", "mka", "mp4", "ts", "flac", "wav", "ac3", "eac3", "dts", "thd", "aac", "m4a", "mp3", "opus"];
         let picked = match which.as_str() {
-            "ref-file" | "src-file" => d.add_filter("Áudio ou vídeo", &media).add_filter("Todos", &["*"]).pick_file(),
+            "ref-file" | "src-file" => d
+                .add_filter(w.get_filter_media(), &media)
+                .add_filter(w.get_filter_all(), &["*"])
+                .pick_file(),
             "out-file" => {
                 let e = ext(&w);
                 d.add_filter(e.to_uppercase(), &[e]).set_file_name(format!("synced.{e}")).save_file()
@@ -525,6 +572,13 @@ fn main() -> Result<(), slint::PlatformError> {
         if !o.trim().is_empty() {
             w.set_out_file(Path::new(&o).with_extension(ext(&w)).to_string_lossy().into_owned().into());
         }
+    });
+
+    let (ww, rr) = (w.as_weak(), root.clone());
+    w.on_language_changed(move || {
+        let w = ww.unwrap();
+        apply_language(&w);
+        save_settings(&rr, &w);
     });
 
     let (ww, rr, run2) = (w.as_weak(), root.clone(), run.clone());
@@ -565,8 +619,7 @@ fn main() -> Result<(), slint::PlatformError> {
         if show && (r.log_dirty || !log_shown) {
             // the window shows the end: its last lines are plenty
             let tail: Vec<&str> = r.log.lines().rev().take(LOG_SHOWN).collect();
-            let tail: String = tail.into_iter().rev().collect::<Vec<_>>().join("
-");
+            let tail: String = tail.into_iter().rev().collect::<Vec<_>>().join("\n");
             w.set_log(tail.into());
             r.log_dirty = false;
         }
@@ -576,16 +629,24 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         r.dirty = false;
         w.set_progress(r.progress);
-        if let Some((report_ready, msg)) = r.finished.take() {
+        if let Some((report_ready, state, detail, secs)) = r.finished.take() {
+            w.set_seconds(secs);
             w.set_running(false);
-            w.set_status(msg.into());
+            set_state(&w, state, &detail);
             w.set_report_ready(report_ready);
         } else if r.running {
-            let secs = r.started.map(|s| s.elapsed().as_secs()).unwrap_or(0);
-            w.set_status(format!("{:.0}% · {} · {secs} s", r.progress * 100.0, r.label).into());
+            w.set_stage(r.stage.as_str().into());
+            w.set_episode(r.episode.as_str().into());
+            w.set_seconds(r.started.map(|s| s.elapsed().as_secs() as i32).unwrap_or(0));
         }
     });
 
+    // automated checks: LLS_UI_SCHEME=light|dark instead of the system's
+    match std::env::var("LLS_UI_SCHEME").as_deref() {
+        Ok("light") => w.global::<Palette>().set_color_scheme(slint::language::ColorScheme::Light),
+        Ok("dark") => w.global::<Palette>().set_color_scheme(slint::language::ColorScheme::Dark),
+        _ => {}
+    }
     // automated checks: LLS_UI_AUTOSTART=1 starts with the saved choices once the window is up
     let autostart = slint::Timer::default();
     if std::env::var_os("LLS_UI_AUTOSTART").is_some() {

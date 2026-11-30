@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: el\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Αναζήτηση…"
+
+msgid "Audio or video"
+msgstr "Ήχος ή βίντεο"
+
+msgid "All files"
+msgstr "Όλα τα αρχεία"
+
+msgid "Starting"
+msgstr "Έναρξη"
+
+msgid "Decoding"
+msgstr "Αποκωδικοποίηση"
+
+msgid "Detecting the speed"
+msgstr "Εντοπισμός ταχύτητας"
+
+msgid "Finding matches"
+msgstr "Αναζήτηση αντιστοιχιών"
+
+msgid "Correcting the speed"
+msgstr "Διόρθωση ταχύτητας"
+
+msgid "Fine-tuning the sync"
+msgstr "Βελτίωση συγχρονισμού"
+
+msgid "Looking for dropouts"
+msgstr "Αναζήτηση διακοπών σήματος"
+
+msgid "Building the track"
+msgstr "Δημιουργία κομματιού"
+
+msgid "Checking the result"
+msgstr "Έλεγχος αποτελέσματος"
+
+msgid "Encoding"
+msgstr "Κωδικοποίηση"
+
+msgid "Done"
+msgstr "Ολοκληρώθηκε"
+
+msgid "Failed"
+msgstr "Απέτυχε"
+
+msgid "Ready"
+msgstr "Έτοιμο"
+
+msgid "Cancelled"
+msgstr "Ακυρώθηκε"
+
+msgid "Done in {} s"
+msgstr "Ολοκληρώθηκε σε {} δ"
+
+msgid "Finished with errors: see the report"
+msgstr "Ολοκληρώθηκε με σφάλματα: δείτε την έκθεση"
+
+msgid "Choose the reference and the dub"
+msgstr "Επιλέξτε την αναφορά και τη μεταγλώττιση"
+
+msgid "Choose the reference and output folders"
+msgstr "Επιλέξτε τους φακέλους αναφοράς και εξόδου"
+
+msgid "Cannot write to the output folder"
+msgstr "Δεν είναι δυνατή η εγγραφή στον φάκελο εξόδου"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Εκτελέστε πρώτα «lls setup» στον φάκελο του LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Δεν ήταν δυνατή η έναρξη του συγχρονισμού"
+
+msgid "Syncs a dub to the original release."
+msgstr "Συγχρονίζει μια μεταγλώττιση με την αρχική έκδοση."
+
+msgid "MIT license"
+msgstr "Άδεια MIT"
+
+msgid "Language"
+msgstr "Γλώσσα"
+
+msgid "About"
+msgstr "Σχετικά"
+
+msgid "One episode"
+msgstr "Ένα επεισόδιο"
+
+msgid "Folder"
+msgstr "Φάκελος"
+
+msgid "Reference"
+msgstr "Αναφορά"
+
+msgid "The original release"
+msgstr "Η αρχική έκδοση"
+
+msgid "Dub"
+msgstr "Μεταγλώττιση"
+
+msgid "The recording to sync"
+msgstr "Η εγγραφή προς συγχρονισμό"
+
+msgid "Output"
+msgstr "Έξοδος"
+
+msgid "Empty: next to the dub"
+msgstr "Κενό: δίπλα στη μεταγλώττιση"
+
+msgid "Folder with the original episodes"
+msgstr "Φάκελος με τα αρχικά επεισόδια"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Κενό: ίδιος φάκελος (EN/PT στα ονόματα)"
+
+msgid "Folder for the results"
+msgstr "Φάκελος για τα αποτελέσματα"
+
+msgid "Episodes at the same time"
+msgstr "Ταυτόχρονα επεισόδια"
+
+msgid "Redo finished episodes"
+msgstr "Επανάληψη ολοκληρωμένων επεισοδίων"
+
+msgid "Pitch"
+msgstr "Τονικό ύψος"
+
+msgid "Automatic"
+msgstr "Αυτόματα"
+
+msgid "Keep the dub's pitch"
+msgstr "Διατήρηση τονικού ύψους μεταγλώττισης"
+
+msgid "Restore the original pitch"
+msgstr "Επαναφορά αρχικού τονικού ύψους"
+
+msgid "Engine"
+msgstr "Μηχανή"
+
+msgid "Separate the voice (stems)"
+msgstr "Διαχωρισμός φωνής (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Ο διαχωρισμός φωνής χρειάζεται πρώτα «lls setup --stems»"
+
+msgid "Speed"
+msgstr "Ταχύτητα"
+
+msgid "Unchanged"
+msgstr "Χωρίς αλλαγή"
+
+msgid "Missing parts"
+msgstr "Τμήματα που λείπουν"
+
+msgid "Silence"
+msgstr "Σιωπή"
+
+msgid "Reference audio, with dialogue"
+msgstr "Ήχος αναφοράς, με διαλόγους"
+
+msgid "Reference music and effects"
+msgstr "Μουσική και εφέ της αναφοράς"
+
+msgid "Format"
+msgstr "Μορφή"
+
+msgid "Match the reference's loudness"
+msgstr "Προσαρμογή έντασης στην αναφορά"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Δημιουργία και MKV: αναφορά + συγχρονισμένη μεταγλώττιση"
+
+msgid "Deep check (stems only)"
+msgstr "Σε βάθος έλεγχος (μόνο με stems)"
+
+msgid "Show log"
+msgstr "Εμφάνιση καταγραφής"
+
+msgid "Open folder"
+msgstr "Άνοιγμα φακέλου"
+
+msgid "Open report"
+msgstr "Άνοιγμα έκθεσης"
+
+msgid "Sync"
+msgstr "Συγχρονισμός"
+
+msgid "Cancel"
+msgstr "Ακύρωση"

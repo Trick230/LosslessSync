@@ -1,0 +1,195 @@
+msgid ""
+msgstr ""
+"Language: ro\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "Browse…"
+msgstr "Răsfoire…"
+
+msgid "Audio or video"
+msgstr "Audio sau video"
+
+msgid "All files"
+msgstr "Toate fișierele"
+
+msgid "Starting"
+msgstr "Se pornește"
+
+msgid "Decoding"
+msgstr "Se decodează"
+
+msgid "Detecting the speed"
+msgstr "Se detectează viteza"
+
+msgid "Finding matches"
+msgstr "Se caută potriviri"
+
+msgid "Correcting the speed"
+msgstr "Se corectează viteza"
+
+msgid "Fine-tuning the sync"
+msgstr "Se ajustează sincronizarea"
+
+msgid "Looking for dropouts"
+msgstr "Se caută întreruperi de semnal"
+
+msgid "Building the track"
+msgstr "Se asamblează pista"
+
+msgid "Checking the result"
+msgstr "Se verifică rezultatul"
+
+msgid "Encoding"
+msgstr "Se codează"
+
+msgid "Done"
+msgstr "Gata"
+
+msgid "Failed"
+msgstr "Eșuat"
+
+msgid "Ready"
+msgstr "Pregătit"
+
+msgid "Cancelled"
+msgstr "Anulat"
+
+msgid "Done in {} s"
+msgstr "Gata în {} s"
+
+msgid "Finished with errors: see the report"
+msgstr "Finalizat cu erori: vezi raportul"
+
+msgid "Choose the reference and the dub"
+msgstr "Alege referința și dublajul"
+
+msgid "Choose the reference and output folders"
+msgstr "Alege dosarele pentru referință și ieșire"
+
+msgid "Cannot write to the output folder"
+msgstr "Nu se poate scrie în dosarul de ieșire"
+
+msgid "Run “lls setup” in the LosslessSync folder first"
+msgstr "Rulează mai întâi „lls setup” în dosarul LosslessSync"
+
+msgid "Could not start the sync"
+msgstr "Sincronizarea nu a putut fi pornită"
+
+msgid "Syncs a dub to the original release."
+msgstr "Sincronizează un dublaj cu ediția originală."
+
+msgid "MIT license"
+msgstr "Licență MIT"
+
+msgid "Language"
+msgstr "Limbă"
+
+msgid "About"
+msgstr "Despre"
+
+msgid "One episode"
+msgstr "Un episod"
+
+msgid "Folder"
+msgstr "Dosar"
+
+msgid "Reference"
+msgstr "Referință"
+
+msgid "The original release"
+msgstr "Ediția originală"
+
+msgid "Dub"
+msgstr "Dublaj"
+
+msgid "The recording to sync"
+msgstr "Înregistrarea de sincronizat"
+
+msgid "Output"
+msgstr "Ieșire"
+
+msgid "Empty: next to the dub"
+msgstr "Gol: lângă dublaj"
+
+msgid "Folder with the original episodes"
+msgstr "Dosarul cu episoadele originale"
+
+msgid "Empty: same folder (EN/PT in the names)"
+msgstr "Gol: același dosar (EN/PT în nume)"
+
+msgid "Folder for the results"
+msgstr "Dosarul pentru rezultate"
+
+msgid "Episodes at the same time"
+msgstr "Episoade simultane"
+
+msgid "Redo finished episodes"
+msgstr "Refă episoadele finalizate"
+
+msgid "Pitch"
+msgstr "Înălțimea sunetului"
+
+msgid "Automatic"
+msgstr "Automat"
+
+msgid "Keep the dub's pitch"
+msgstr "Păstrează înălțimea sunetului dublajului"
+
+msgid "Restore the original pitch"
+msgstr "Restabilește înălțimea originală a sunetului"
+
+msgid "Engine"
+msgstr "Motor"
+
+msgid "Separate the voice (stems)"
+msgstr "Separă vocea (stems)"
+
+msgid "Separating the voice needs “lls setup --stems” first"
+msgstr "Separarea vocii necesită mai întâi „lls setup --stems”"
+
+msgid "Speed"
+msgstr "Viteză"
+
+msgid "Unchanged"
+msgstr "Neschimbată"
+
+msgid "Missing parts"
+msgstr "Părți lipsă"
+
+msgid "Silence"
+msgstr "Liniște"
+
+msgid "Reference audio, with dialogue"
+msgstr "Sunetul referinței, cu dialog"
+
+msgid "Reference music and effects"
+msgstr "Muzica și efectele referinței"
+
+msgid "Format"
+msgstr "Format"
+
+msgid "Match the reference's loudness"
+msgstr "Potrivește volumul cu cel al referinței"
+
+msgid "Also create an MKV: reference + synced dub"
+msgstr "Creează și un MKV: referință + dublaj sincronizat"
+
+msgid "Deep check (stems only)"
+msgstr "Verificare detaliată (doar cu stems)"
+
+msgid "Show log"
+msgstr "Afișează jurnalul"
+
+msgid "Open folder"
+msgstr "Deschide dosarul"
+
+msgid "Open report"
+msgstr "Deschide raportul"
+
+msgid "Sync"
+msgstr "Sincronizează"
+
+msgid "Cancel"
+msgstr "Anulează"
