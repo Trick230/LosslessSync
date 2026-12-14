@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Bläddra…"
+msgid "Clear"
+msgstr "Rensa"
 
 msgid "Audio or video"
 msgstr "Ljud eller video"
@@ -50,9 +50,6 @@ msgstr "Klart"
 msgid "Failed"
 msgstr "Misslyckades"
 
-msgid "Ready"
-msgstr "Redo"
-
 msgid "Cancelled"
 msgstr "Avbrutet"
 
@@ -67,6 +64,9 @@ msgstr "Välj referensen och dubbningen"
 
 msgid "Choose the reference and output folders"
 msgstr "Välj referensmapp och utdatamapp"
+
+msgid "The output cannot be one of the input files"
+msgstr "Utdata kan inte vara en av indatafilerna"
 
 msgid "Cannot write to the output folder"
 msgstr "Det går inte att skriva till utdatamappen"
@@ -86,14 +86,17 @@ msgstr "MIT-licens"
 msgid "Language"
 msgstr "Språk"
 
-msgid "About"
-msgstr "Om"
+msgid "Settings"
+msgstr "Inställningar"
 
 msgid "One episode"
 msgstr "Ett avsnitt"
 
 msgid "Folder"
 msgstr "Mapp"
+
+msgid "Options"
+msgstr "Alternativ"
 
 msgid "Reference"
 msgstr "Referens"
@@ -110,14 +113,14 @@ msgstr "Inspelningen som ska synkas"
 msgid "Output"
 msgstr "Utdata"
 
-msgid "Empty: next to the dub"
-msgstr "Tomt: bredvid dubbningen"
+msgid "Next to the dub"
+msgstr "Bredvid dubbningen"
 
 msgid "Folder with the original episodes"
 msgstr "Mapp med originalavsnitten"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Tomt: samma mapp (EN/PT i namnen)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Samma mapp (EN/PT i namnen)"
 
 msgid "Folder for the results"
 msgstr "Mapp för resultaten"
@@ -173,11 +176,14 @@ msgstr "Format"
 msgid "Match the reference's loudness"
 msgstr "Anpassa ljudstyrkan till referensen"
 
+msgid "Dub's own loudness"
+msgstr "Dubbningens egen ljudstyrka"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Skapa även en MKV: referens + synkad dubbning"
 
-msgid "Deep check (stems only)"
-msgstr "Djupkontroll (endast med stems)"
+msgid "Deep check"
+msgstr "Djupkontroll"
 
 msgid "Show log"
 msgstr "Visa logg"

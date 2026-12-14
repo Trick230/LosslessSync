@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Telusuri…"
+msgid "Clear"
+msgstr "Hapus"
 
 msgid "Audio or video"
 msgstr "Audio atau video"
@@ -50,9 +50,6 @@ msgstr "Selesai"
 msgid "Failed"
 msgstr "Gagal"
 
-msgid "Ready"
-msgstr "Siap"
-
 msgid "Cancelled"
 msgstr "Dibatalkan"
 
@@ -67,6 +64,9 @@ msgstr "Pilih referensi dan sulih suara"
 
 msgid "Choose the reference and output folders"
 msgstr "Pilih folder referensi dan folder keluaran"
+
+msgid "The output cannot be one of the input files"
+msgstr "Keluaran tidak boleh berupa salah satu berkas masukan"
 
 msgid "Cannot write to the output folder"
 msgstr "Tidak dapat menulis ke folder keluaran"
@@ -86,14 +86,17 @@ msgstr "Lisensi MIT"
 msgid "Language"
 msgstr "Bahasa"
 
-msgid "About"
-msgstr "Tentang"
+msgid "Settings"
+msgstr "Pengaturan"
 
 msgid "One episode"
 msgstr "Satu episode"
 
 msgid "Folder"
 msgstr "Folder"
+
+msgid "Options"
+msgstr "Opsi"
 
 msgid "Reference"
 msgstr "Referensi"
@@ -110,14 +113,14 @@ msgstr "Rekaman yang akan disinkronkan"
 msgid "Output"
 msgstr "Keluaran"
 
-msgid "Empty: next to the dub"
-msgstr "Kosong: di samping sulih suara"
+msgid "Next to the dub"
+msgstr "Di samping sulih suara"
 
 msgid "Folder with the original episodes"
 msgstr "Folder episode asli"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Kosong: folder yang sama (EN/PT pada nama)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Folder yang sama (EN/PT pada nama)"
 
 msgid "Folder for the results"
 msgstr "Folder untuk hasil"
@@ -173,11 +176,14 @@ msgstr "Format"
 msgid "Match the reference's loudness"
 msgstr "Samakan kenyaringan dengan referensi"
 
+msgid "Dub's own loudness"
+msgstr "Kenyaringan sulih suara itu sendiri"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Buat juga MKV: referensi + sulih suara tersinkron"
 
-msgid "Deep check (stems only)"
-msgstr "Pemeriksaan mendalam (hanya stems)"
+msgid "Deep check"
+msgstr "Pemeriksaan mendalam"
 
 msgid "Show log"
 msgstr "Tampilkan log"

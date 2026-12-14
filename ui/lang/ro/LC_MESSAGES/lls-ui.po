@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Răsfoire…"
+msgid "Clear"
+msgstr "Șterge"
 
 msgid "Audio or video"
 msgstr "Audio sau video"
@@ -50,9 +50,6 @@ msgstr "Gata"
 msgid "Failed"
 msgstr "Eșuat"
 
-msgid "Ready"
-msgstr "Pregătit"
-
 msgid "Cancelled"
 msgstr "Anulat"
 
@@ -67,6 +64,9 @@ msgstr "Alege referința și dublajul"
 
 msgid "Choose the reference and output folders"
 msgstr "Alege dosarele pentru referință și ieșire"
+
+msgid "The output cannot be one of the input files"
+msgstr "Ieșirea nu poate fi unul dintre fișierele de intrare"
 
 msgid "Cannot write to the output folder"
 msgstr "Nu se poate scrie în dosarul de ieșire"
@@ -86,14 +86,17 @@ msgstr "Licență MIT"
 msgid "Language"
 msgstr "Limbă"
 
-msgid "About"
-msgstr "Despre"
+msgid "Settings"
+msgstr "Setări"
 
 msgid "One episode"
 msgstr "Un episod"
 
 msgid "Folder"
 msgstr "Dosar"
+
+msgid "Options"
+msgstr "Opțiuni"
 
 msgid "Reference"
 msgstr "Referință"
@@ -110,14 +113,14 @@ msgstr "Înregistrarea de sincronizat"
 msgid "Output"
 msgstr "Ieșire"
 
-msgid "Empty: next to the dub"
-msgstr "Gol: lângă dublaj"
+msgid "Next to the dub"
+msgstr "Lângă dublaj"
 
 msgid "Folder with the original episodes"
 msgstr "Dosarul cu episoadele originale"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Gol: același dosar (EN/PT în nume)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Același dosar (EN/PT în nume)"
 
 msgid "Folder for the results"
 msgstr "Dosarul pentru rezultate"
@@ -173,11 +176,14 @@ msgstr "Format"
 msgid "Match the reference's loudness"
 msgstr "Potrivește volumul cu cel al referinței"
 
+msgid "Dub's own loudness"
+msgstr "Volumul propriu al dublajului"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Creează și un MKV: referință + dublaj sincronizat"
 
-msgid "Deep check (stems only)"
-msgstr "Verificare detaliată (doar cu stems)"
+msgid "Deep check"
+msgstr "Verificare detaliată"
 
 msgid "Show log"
 msgstr "Afișează jurnalul"

@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Przeglądaj…"
+msgid "Clear"
+msgstr "Wyczyść"
 
 msgid "Audio or video"
 msgstr "Dźwięk lub wideo"
@@ -50,9 +50,6 @@ msgstr "Gotowe"
 msgid "Failed"
 msgstr "Niepowodzenie"
 
-msgid "Ready"
-msgstr "Gotowość"
-
 msgid "Cancelled"
 msgstr "Anulowano"
 
@@ -67,6 +64,9 @@ msgstr "Wybierz oryginał i dubbing"
 
 msgid "Choose the reference and output folders"
 msgstr "Wybierz folder z oryginałem i folder wyjściowy"
+
+msgid "The output cannot be one of the input files"
+msgstr "Plik wyjściowy nie może być jednym z plików wejściowych"
 
 msgid "Cannot write to the output folder"
 msgstr "Nie można zapisać w folderze wyjściowym"
@@ -86,14 +86,17 @@ msgstr "Licencja MIT"
 msgid "Language"
 msgstr "Język"
 
-msgid "About"
-msgstr "Informacje"
+msgid "Settings"
+msgstr "Ustawienia"
 
 msgid "One episode"
 msgstr "Jeden odcinek"
 
 msgid "Folder"
 msgstr "Folder"
+
+msgid "Options"
+msgstr "Opcje"
 
 msgid "Reference"
 msgstr "Oryginał"
@@ -110,14 +113,14 @@ msgstr "Nagranie do zsynchronizowania"
 msgid "Output"
 msgstr "Wynik"
 
-msgid "Empty: next to the dub"
-msgstr "Puste: obok dubbingu"
+msgid "Next to the dub"
+msgstr "Obok dubbingu"
 
 msgid "Folder with the original episodes"
 msgstr "Folder z oryginalnymi odcinkami"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Puste: ten sam folder (EN/PT w nazwach)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Ten sam folder (EN/PT w nazwach)"
 
 msgid "Folder for the results"
 msgstr "Folder na wyniki"
@@ -173,11 +176,14 @@ msgstr "Format"
 msgid "Match the reference's loudness"
 msgstr "Dopasuj głośność do oryginału"
 
+msgid "Dub's own loudness"
+msgstr "Własna głośność dubbingu"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Utwórz też plik MKV: oryginał + zsynchronizowany dubbing"
 
-msgid "Deep check (stems only)"
-msgstr "Dokładne sprawdzenie (tylko ze stems)"
+msgid "Deep check"
+msgstr "Dokładne sprawdzenie"
 
 msgid "Show log"
 msgstr "Pokaż dziennik"

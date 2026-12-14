@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Procházet…"
+msgid "Clear"
+msgstr "Vymazat"
 
 msgid "Audio or video"
 msgstr "Zvuk nebo video"
@@ -50,9 +50,6 @@ msgstr "Hotovo"
 msgid "Failed"
 msgstr "Selhalo"
 
-msgid "Ready"
-msgstr "Připraveno"
-
 msgid "Cancelled"
 msgstr "Zrušeno"
 
@@ -67,6 +64,9 @@ msgstr "Vyberte referenci a dabing"
 
 msgid "Choose the reference and output folders"
 msgstr "Vyberte složku reference a výstupní složku"
+
+msgid "The output cannot be one of the input files"
+msgstr "Výstup nemůže být jedním ze vstupních souborů"
 
 msgid "Cannot write to the output folder"
 msgstr "Do výstupní složky nelze zapisovat"
@@ -86,14 +86,17 @@ msgstr "Licence MIT"
 msgid "Language"
 msgstr "Jazyk"
 
-msgid "About"
-msgstr "O aplikaci"
+msgid "Settings"
+msgstr "Nastavení"
 
 msgid "One episode"
 msgstr "Jedna epizoda"
 
 msgid "Folder"
 msgstr "Složka"
+
+msgid "Options"
+msgstr "Možnosti"
 
 msgid "Reference"
 msgstr "Reference"
@@ -110,14 +113,14 @@ msgstr "Nahrávka k synchronizaci"
 msgid "Output"
 msgstr "Výstup"
 
-msgid "Empty: next to the dub"
-msgstr "Prázdné: vedle dabingu"
+msgid "Next to the dub"
+msgstr "Vedle dabingu"
 
 msgid "Folder with the original episodes"
 msgstr "Složka s původními epizodami"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Prázdné: stejná složka (EN/PT v názvech)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Stejná složka (EN/PT v názvech)"
 
 msgid "Folder for the results"
 msgstr "Složka pro výsledky"
@@ -173,11 +176,14 @@ msgstr "Formát"
 msgid "Match the reference's loudness"
 msgstr "Přizpůsobit hlasitost referenci"
 
+msgid "Dub's own loudness"
+msgstr "Vlastní hlasitost dabingu"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Vytvořit také MKV: reference + synchronizovaný dabing"
 
-msgid "Deep check (stems only)"
-msgstr "Důkladná kontrola (jen se stems)"
+msgid "Deep check"
+msgstr "Důkladná kontrola"
 
 msgid "Show log"
 msgstr "Zobrazit protokol"
