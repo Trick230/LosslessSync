@@ -4,50 +4,52 @@
 // Every text is an English @tr(); the other languages are in ../lang/<code>/LC_MESSAGES/lls-ui.po.
 // What Rust reports arrives as keys (state, stage) and is worded here, so a language change
 // rewords everything on the spot.
-// The controls (Btn, Toggle, Dropdown, Stepper) are our own, in one flat style; only the scroll
-// view and the Slint credits come from the std widgets.
+// The look is a classic Windows 11 desktop program: dense, light or dark, plain controls with
+// quick colour fades. The controls (Btn, CheckBox, Radios, TextBox, Dropdown, Stepper) are our
+// own; only the scroll view and the Slint credits come from the std widgets.
 import { AboutSlint, Palette, ScrollView } from "std-widgets.slint";
 export { Palette }   // main.rs: LLS_UI_SCHEME
 
-// Grouped cards on a grey window, in the light or dark colours the system asks for.
-// Our own accent (not the system's) and two text sizes: 13px, and 12px for the secondary text.
+// The colours of the light or dark scheme the system asks for; one 13px text size.
 global Theme {
     out property <bool> dark: Palette.color-scheme == ColorScheme.dark;
     out property <length> body: 13px;
-    out property <length> small: 12px;
     out property <int> bold: 600;
-    out property <color> window: dark ? #202020 : #f3f3f3;
-    out property <color> card: dark ? #2b2b2b : #ffffff;
-    out property <color> line: dark ? #ffffff14 : #00000014;
-    out property <color> seg: dark ? #2b2b2b : #e6e6e6;
-    out property <color> thumb: dark ? #474747 : #ffffff;
-    out property <color> track: dark ? #7a7a7a : #8a8a8a;
+    out property <color> window: dark ? #202020 : #f0f0f0;
+    out property <color> panel-line: dark ? #3a3a3a : #dcdcdc;
+    out property <color> edit: dark ? #2d2d2d : #ffffff;
+    out property <color> edit-line: dark ? #3f3f3f : #c8c8c8;
+    out property <color> edit-base: dark ? #9a9a9a : #868686;   // a text box's bottom border
+    out property <color> ctl: dark ? #2d2d2d : #fdfdfd;
+    out property <color> ctl-hover: dark ? #323232 : #f6f6f6;
+    out property <color> ctl-press: dark ? #272727 : #f0f0f0;
+    out property <color> ctl-line: dark ? #3f3f3f : #d0d0d0;
     out property <color> text: dark ? #ffffff : #1b1b1b;
     out property <color> dim: dark ? #c5c5c5 : #5c5c5c;
+    out property <color> disabled: dark ? #7d7d7d : #a0a0a0;
     out property <color> warn: dark ? #ffb340 : #9a5200;
-    out property <color> hover: dark ? #ffffff14 : #0000000d;
     out property <color> accent: dark ? #60cdff : #0067c0;
     out property <color> accent-hover: dark ? #53b9ea : #005aa8;
     out property <color> accent-press: dark ? #47a7d4 : #004d90;
     out property <color> on-accent: dark ? #000000 : #ffffff;
-    out property <color> ctl: dark ? #ffffff0f : #fbfbfb;
-    out property <color> ctl-hover: dark ? #ffffff17 : #f3f3f3;
-    out property <color> ctl-press: dark ? #ffffff0a : #ececec;
-    out property <color> ctl-border: dark ? #ffffff18 : #0000002e;
-    out property <color> pick: dark ? #ffffff17 : #0000000f;   // the highlighted list item
-    out property <duration> fade: 100ms;
+    out property <color> mark: dark ? #9a9a9a : #6b6b6b;      // the border of an unchecked box
+    out property <color> popup: dark ? #2c2c2c : #fcfcfc;
+    out property <color> pick: dark ? #ffffff14 : #0000000d;   // the highlighted list item
+    out property <color> track: dark ? #404040 : #d6d6d6;      // the progress bar's rail
+    out property <duration> fade: 90ms;
 }
 
 // Implemented in main.rs
 export global Util {
-    pure callback file-name(string) -> string;   // the last component of a path
+    pure callback clean-path(string) -> string;   // a pasted path without its quotes ("Copy as path")
 }
 
-// The window's height, for the dropdowns' lists (they stay inside it)
+// Shared state: the window's size (the dropdowns' lists stay inside it), the modal overlay, keyboard focus mode
 global Env {
     in-out property <length> win-height;
+    in-out property <length> win-width;
     in-out property <bool> modal;     // the settings overlay is open: nothing behind it can be reached
-    in-out property <bool> keyboard;  // the last input was a key: only then do focus rings show
+    in-out property <bool> keyboard;  // the last input was a key: only then do focus rectangles show
 }
 
 component Label inherits Text {
@@ -57,42 +59,52 @@ component Label inherits Text {
     overflow: elide;
 }
 
-// A FocusScope that turns the focus rings on when the focus arrives by Tab
+// A caption in front of a control: as wide as its text
+component Cap inherits Label {
+    horizontal-stretch: 0;
+    min-width: self.preferred-width;
+}
+
+// A FocusScope that turns the focus rectangles on when the focus arrives by Tab
 component KFocus inherits FocusScope {
     focus-changed-event(reason) => {
         if (reason == FocusReason.tab-navigation) { Env.keyboard = true; }
     }
 }
 
-component Card inherits Rectangle {
-    background: Theme.card;
-    border-radius: 10px;
-    border-width: 1px;
-    border-color: Theme.line;
+// A group box: a dim header and a thin bordered panel under it
+component Section inherits Rectangle {
+    in property <string> title;
     vertical-stretch: 0;
     VerticalLayout {
-        padding-left: 14px;
-        padding-right: 14px;
-        padding-top: 2px;
-        padding-bottom: 2px;
-        @children
+        spacing: 3px;
+        Label { text: root.title; color: Theme.dim; height: 16px; }
+        Rectangle {
+            border-width: 1px;
+            border-color: Theme.panel-line;
+            border-radius: 2px;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 6px;
+                @children
+            }
+        }
     }
 }
 
-// A small round button; its glyph is the child. Enter and Space press it.
+// A small flat button; its glyph is the child. Enter and Space press it.
 component IconButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     property <bool> live: root.enabled && !Env.modal;
     callback clicked();
     width: 28px;
-    height: 28px;
-    border-radius: root.width / 2;
-    background: ta.has-hover && root.enabled ? Theme.hover : transparent;
+    height: 30px;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.ctl-press : ta.has-hover && root.enabled ? Theme.ctl-hover : transparent;
     animate background { duration: Theme.fade; easing: ease-out; }
     border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
     border-color: Theme.accent;
-    opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
     accessible-label: root.label;
     accessible-enabled: root.live;
@@ -116,23 +128,23 @@ component IconButton inherits Rectangle {
     @children
 }
 
-// The one button style: 32px, flat. Primary is the solid accent; the other has a border.
+// The one button style: 30px, flat. Primary is the solid accent; the other has a border.
 component Btn inherits Rectangle {
     in property <string> text;
     in property <bool> primary;
     in property <bool> enabled: true;
     property <bool> live: root.enabled && !Env.modal;
     callback clicked();
-    height: 32px;
-    min-width: root.primary ? 96px : 72px;
-    border-radius: 8px;
+    height: 30px;
+    min-width: root.primary ? 96px : 80px;
+    border-radius: 4px;
     background: root.primary
         ? (ta.pressed ? Theme.accent-press : ta.has-hover ? Theme.accent-hover : Theme.accent)
-        : (ta.pressed ? Theme.ctl-press : ta.has-hover ? Theme.ctl-hover : Theme.ctl);
+        : (ta.pressed ? Theme.ctl-press : ta.has-hover && root.enabled ? Theme.ctl-hover : Theme.ctl);
     animate background { duration: Theme.fade; easing: ease-out; }
     border-width: fs.has-focus && Env.keyboard ? 2px : root.primary ? 0px : 1px;
-    border-color: fs.has-focus && Env.keyboard ? (root.primary ? Theme.text : Theme.accent) : Theme.ctl-border;
-    opacity: root.enabled ? 1 : 0.45;
+    border-color: fs.has-focus && Env.keyboard ? (root.primary ? Theme.text : Theme.accent) : Theme.ctl-line;
+    opacity: root.enabled || !root.primary ? 1 : 0.5;
     accessible-role: button;
     accessible-label: root.text;
     accessible-enabled: root.live;
@@ -153,30 +165,25 @@ component Btn inherits Rectangle {
         clicked => { root.clicked(); }
     }
     HorizontalLayout {
-        padding-left: 16px;
-        padding-right: 16px;
+        padding-left: 12px;
+        padding-right: 12px;
         Label {
             text: root.text;
-            color: root.primary ? Theme.on-accent : Theme.text;
-            font-weight: root.primary ? Theme.bold : 400;
+            color: !root.enabled ? Theme.disabled : root.primary ? Theme.on-accent : ta.pressed ? Theme.dim : Theme.text;
             horizontal-alignment: center;
         }
     }
 }
 
-// On: accent track; off: a neutral track that stands out from the card
-component Toggle inherits Rectangle {
+// A 16px square; checked = accent fill with a check mark that fades in
+component CheckBox inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
     property <bool> live: root.enabled && !Env.modal;
     in-out property <bool> checked;
-    width: 40px;
-    height: 22px;
-    border-radius: 11px;
-    background: root.checked ? (ta.has-hover ? Theme.accent-hover : Theme.accent) : (ta.has-hover ? Theme.dim : Theme.track);
-    animate background { duration: Theme.fade; easing: ease-out; }
-    opacity: root.enabled ? 1 : 0.45;
-    accessible-role: switch;
+    height: 20px;
+    preferred-width: 24px + txt.preferred-width;
+    accessible-role: checkbox;
     accessible-label: root.label;
     accessible-checkable: true;
     accessible-checked: root.checked;
@@ -184,20 +191,11 @@ component Toggle inherits Rectangle {
     accessible-action-default => {
         if (root.live) { root.checked = !root.checked; }
     }
-    if fs.has-focus && Env.keyboard: Rectangle {
-        x: -3px;
-        y: -3px;
-        width: parent.width + 6px;
-        height: parent.height + 6px;
-        border-radius: 14px;
-        border-width: 2px;
-        border-color: Theme.accent;
-    }
     fs := KFocus {
         enabled: root.live;
         key-pressed(e) => {
             Env.keyboard = true;
-            if (root.live && (e.text == " " || e.text == Key.Return)) { root.checked = !root.checked; return accept; }
+            if (root.live && e.text == " ") { root.checked = !root.checked; return accept; }
             return reject;
         }
     }
@@ -207,16 +205,181 @@ component Toggle inherits Rectangle {
         clicked => { root.checked = !root.checked; }
     }
     Rectangle {
-        x: root.checked ? root.width - self.width - 3px : 3px;
-        y: 3px;
+        border-width: fs.has-focus && Env.keyboard ? 1px : 0px;
+        border-color: Theme.text;
+        border-radius: 3px;
+    }
+    Rectangle {
+        x: 2px;
+        y: (parent.height - self.height) / 2;
         width: 16px;
         height: 16px;
-        border-radius: 8px;
-        background: Theme.dark && root.checked ? Theme.on-accent : #ffffff;
+        border-radius: 3px;
+        background: root.checked
+            ? (!root.enabled ? Theme.disabled : ta.pressed ? Theme.accent-press : ta.has-hover ? Theme.accent-hover : Theme.accent)
+            : (ta.pressed ? Theme.ctl-press : ta.has-hover && root.enabled ? Theme.ctl-hover : Theme.edit);
+        animate background { duration: Theme.fade; easing: ease-out; }
+        border-width: root.checked ? 0px : 1px;
+        border-color: root.enabled ? Theme.mark : Theme.disabled;
+        Path {
+            x: 3px;
+            y: 4px;
+            width: 10px;
+            height: 8px;
+            viewbox-width: 12;
+            viewbox-height: 10;
+            commands: "M 1 5 L 4.5 8.5 L 11 1.5";
+            fill: transparent;
+            stroke: Theme.on-accent;
+            stroke-width: 1.8px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+            opacity: root.checked ? 1 : 0;
+            animate opacity { duration: Theme.fade; easing: ease-out; }
+        }
+    }
+    txt := Label {
+        x: 24px;
+        width: parent.width - 24px;
+        height: parent.height;
+        text: root.label;
+        color: root.enabled ? Theme.text : Theme.disabled;
     }
 }
 
-// The current value and a small chevron; a click (or Enter, Space, Down) opens the list:
+// Two radio buttons side by side; arrow keys move between them when the group has the focus
+component Radios inherits Rectangle {
+    in property <string> label;
+    in property <string> left;
+    in property <string> right;
+    in property <bool> enabled: true;
+    property <bool> live: root.enabled && !Env.modal;
+    in-out property <int> index;
+    in property <bool> reversed;     // the first item stands for index 1
+    function val(i: int) -> int { return root.reversed ? 1 - i : i; }
+    height: 20px;
+    preferred-width: 24px + m-left.preferred-width + 16px + 24px + m-right.preferred-width;
+    accessible-role: tab-list;
+    accessible-label: root.label;
+
+    // only to measure the texts
+    m-left := Text { visible: false; text: root.left; font-size: Theme.body; }
+    m-right := Text { visible: false; text: root.right; font-size: Theme.body; }
+
+    focus := KFocus {
+        enabled: root.live;
+        key-pressed(e) => {
+            Env.keyboard = true;
+            if (!root.live) { return reject; }
+            if (e.text == Key.LeftArrow || e.text == Key.UpArrow) { root.index = root.val(0); return accept; }
+            if (e.text == Key.RightArrow || e.text == Key.DownArrow) { root.index = root.val(1); return accept; }
+            return reject;
+        }
+    }
+    for t[i] in [root.left, root.right]: Rectangle {
+        x: i == 0 ? 0px : 24px + m-left.preferred-width + 16px;
+        width: 24px + (i == 0 ? m-left.preferred-width : m-right.preferred-width);
+        height: root.height;
+        border-width: focus.has-focus && Env.keyboard && root.index == root.val(i) ? 1px : 0px;
+        border-color: Theme.text;
+        border-radius: 3px;
+        accessible-role: tab;
+        accessible-label: t;
+        accessible-item-selected: root.index == root.val(i);
+        accessible-enabled: root.live;
+        accessible-action-default => {
+            if (root.live) { root.index = root.val(i); }
+        }
+        pick := TouchArea {
+            enabled: root.live;
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
+            clicked => { root.index = root.val(i); focus.focus(); }
+        }
+        Rectangle {
+            x: 2px;
+            y: (parent.height - self.height) / 2;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: root.index == root.val(i)
+                ? (!root.enabled ? Theme.disabled : pick.pressed ? Theme.accent-press : pick.has-hover ? Theme.accent-hover : Theme.accent)
+                : (pick.pressed ? Theme.ctl-press : pick.has-hover && root.enabled ? Theme.ctl-hover : Theme.edit);
+            animate background { duration: Theme.fade; easing: ease-out; }
+            border-width: root.index == root.val(i) ? 0px : 1px;
+            border-color: root.enabled ? Theme.mark : Theme.disabled;
+            Rectangle {
+                x: 5px;
+                y: 5px;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.on-accent;
+                opacity: root.index == root.val(i) ? 1 : 0;
+                animate opacity { duration: Theme.fade; easing: ease-out; }
+            }
+        }
+        Label {
+            x: 24px;
+            width: parent.width - 24px;
+            height: parent.height;
+            text: t;
+            color: root.enabled ? Theme.text : Theme.disabled;
+        }
+    }
+}
+
+// A single-line text box (Windows 11 style: a darker bottom border, accent while it has the focus)
+component TextBox inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <bool> enabled: true;
+    in-out property <string> text <=> ti.text;
+    property <bool> live: root.enabled && !Env.modal;
+    height: 30px;
+    min-width: 80px;
+    border-radius: 4px;
+    background: Theme.edit;
+    border-width: 1px;
+    border-color: Theme.edit-line;
+    Rectangle {
+        x: 3px;
+        y: parent.height - self.height - 1px;
+        width: parent.width - 6px;
+        height: ti.has-focus ? 2px : 1px;
+        background: ti.has-focus ? Theme.accent : Theme.edit-base;
+    }
+    box := Rectangle {
+        x: 7px;
+        width: parent.width - 14px;
+        height: parent.height;
+        clip: true;
+        if ti.text == "": Text {
+            width: parent.width;
+            height: parent.height;
+            text: root.placeholder;
+            color: root.live ? Theme.dim : Theme.disabled;
+            font-size: Theme.body;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        ti := TextInput {
+            width: parent.width;
+            height: parent.height;
+            enabled: root.live;
+            single-line: true;
+            wrap: no-wrap;
+            vertical-alignment: center;
+            font-size: Theme.body;
+            color: root.live ? Theme.text : Theme.disabled;
+            selection-background-color: Theme.accent.with-alpha(0.35);
+            selection-foreground-color: Theme.text;
+            accessible-label: root.label;
+            edited => { if (Util.clean-path(root.text) != root.text) { root.text = Util.clean-path(root.text); } }
+        }
+    }
+}
+
+// The current value and a chevron; a click (or Enter, Space, Down) opens the list:
 // the selected item marked, arrows move, Enter chooses, Esc or a click outside closes.
 // The list scrolls when it is long and stays inside the window.
 component Dropdown inherits Rectangle {
@@ -230,21 +393,21 @@ component Dropdown inherits Rectangle {
 
     property <int> hi;                  // the highlighted item
     property <length> scroll-y;         // the list's scroll position
-    property <length> row-h: 30px;
-    property <length> want: root.model.length * root.row-h + 12px;
-    property <length> room-below: Env.win-height - root.absolute-position.y - root.height - 12px;
-    property <length> room-above: root.absolute-position.y - 12px;
+    property <length> row-h: 28px;
+    property <length> want: root.model.length * root.row-h + 8px;
+    property <length> room-below: Env.win-height - root.absolute-position.y - root.height - 8px;
+    property <length> room-above: root.absolute-position.y - 8px;
     property <bool> up: root.want > root.room-below && root.room-above > root.room-below;
     property <length> pop-h: max(root.row-h + 8px, min(root.want, root.up ? root.room-above : root.room-below));
-    property <length> pop-w: max(root.width, 200px);
+    property <length> pop-w: max(root.width, 160px);
 
-    height: 32px;
-    border-radius: 8px;
-    background: ta.pressed ? Theme.ctl-press : ta.has-hover ? Theme.ctl-hover : Theme.ctl;
+    height: 30px;
+    preferred-width: 160px;
+    border-radius: 4px;
+    background: ta.pressed ? Theme.ctl-press : ta.has-hover && root.enabled ? Theme.ctl-hover : Theme.edit;
     animate background { duration: Theme.fade; easing: ease-out; }
     border-width: fs.has-focus && Env.keyboard ? 2px : 1px;
-    border-color: fs.has-focus && Env.keyboard ? Theme.accent : Theme.ctl-border;
-    opacity: root.enabled ? 1 : 0.45;
+    border-color: fs.has-focus && Env.keyboard ? Theme.accent : Theme.edit-line;
     accessible-role: combobox;
     accessible-label: root.label;
     accessible-value: root.model[root.index];
@@ -262,7 +425,7 @@ component Dropdown inherits Rectangle {
     function reveal() {
         if (4px + root.hi * root.row-h + root.scroll-y < 0) {
             root.scroll-y = -(root.hi * root.row-h);
-        } else if (8px + (root.hi + 1) * root.row-h + root.scroll-y > root.pop-h) {
+        } else if (4px + (root.hi + 1) * root.row-h + root.scroll-y > root.pop-h - 4px) {
             root.scroll-y = root.pop-h - (root.hi + 1) * root.row-h - 8px;
         }
     }
@@ -287,17 +450,22 @@ component Dropdown inherits Rectangle {
         clicked => { root.open(); }
     }
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 10px;
-        spacing: 8px;
-        Label { text: root.model[root.index]; horizontal-stretch: 1; min-width: 20px; }
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 6px;
+        Label {
+            text: root.model[root.index];
+            color: root.enabled ? Theme.text : Theme.disabled;
+            horizontal-stretch: 1;
+            min-width: 20px;
+        }
         Path {
             width: 10px;
             viewbox-width: 10;
             viewbox-height: 10;
             commands: "M 1 3 L 5 7 L 9 3";
             fill: transparent;
-            stroke: Theme.dim;
+            stroke: root.enabled ? Theme.dim : Theme.disabled;
             stroke-width: 1.5px;
             stroke-line-cap: round;
             stroke-line-join: round;
@@ -305,16 +473,16 @@ component Dropdown inherits Rectangle {
     }
 
     popup := PopupWindow {
-        x: root.width - root.pop-w;
-        y: root.up ? -root.pop-h - 4px : root.height + 4px;
+        x: min(0px, Env.win-width - root.absolute-position.x - root.pop-w - 4px);
+        y: root.up ? -root.pop-h - 2px : root.height + 2px;
         width: root.pop-w;
         height: root.pop-h;
         close-policy: close-on-click-outside;
         Rectangle {
-            background: Theme.card;
-            border-radius: 8px;
+            background: Theme.popup;
+            border-radius: 4px;
             border-width: 1px;
-            border-color: Theme.ctl-border;
+            border-color: Theme.ctl-line;
             clip: true;
             keys := FocusScope {
                 init => { self.focus(); }
@@ -330,45 +498,42 @@ component Dropdown inherits Rectangle {
                     if (e.text == Key.Escape) { popup.close(); fs.focus(); return accept; }
                     return reject;
                 }
-                list := ScrollView {
+                // no scroll bar (a Windows list this short has none); the wheel still scrolls a
+                // list that does not fit
+                list := Flickable {
                     width: parent.width;
                     height: parent.height;
-                    content-width: self.visible-width;
-                    content-height: root.want - 4px;
+                    content-width: self.width;
+                    content-height: root.want;
                     content-y <=> root.scroll-y;
                     for t[i] in root.model: Rectangle {
                         x: 4px;
                         y: 4px + i * root.row-h;
-                        width: list.visible-width - 8px;
+                        width: list.width - 8px;
                         height: root.row-h;
-                        border-radius: 6px;
+                        border-radius: 3px;
                         background: root.hi == i ? Theme.pick : transparent;
                         accessible-role: list-item;
                         accessible-label: t;
                         accessible-item-selected: root.index == i;
                         accessible-action-default => { root.choose(i); }
-                        TouchArea {
+                        item-ta := TouchArea {
                             pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
+                            changed has-hover => { if (self.has-hover) { root.hi = i; } }
                             moved => { root.hi = i; }
                             clicked => { root.choose(i); }
                         }
-                        if root.index == i: Path {
-                            x: 8px;
-                            y: (parent.height - 10px) / 2;
-                            width: 12px;
-                            height: 10px;
-                            viewbox-width: 12;
-                            viewbox-height: 10;
-                            commands: "M 1 5 L 4.5 8.5 L 11 1.5";
-                            fill: transparent;
-                            stroke: Theme.accent;
-                            stroke-width: 1.8px;
-                            stroke-line-cap: round;
-                            stroke-line-join: round;
+                        if root.index == i: Rectangle {
+                            x: 0px;
+                            y: (parent.height - self.height) / 2;
+                            width: 3px;
+                            height: 14px;
+                            border-radius: 1.5px;
+                            background: Theme.accent;
                         }
                         Label {
-                            x: 28px;
-                            width: parent.width - 36px;
+                            x: 12px;
+                            width: parent.width - 20px;
                             height: parent.height;
                             text: t;
                             // each language's own name in a font that has its script
@@ -381,7 +546,7 @@ component Dropdown inherits Rectangle {
     }
 }
 
-// minus, the number, plus; arrow keys work when it has the focus
+// A number box with the two small arrow buttons at its right; arrow keys work when it has the focus
 component Stepper inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -389,13 +554,12 @@ component Stepper inherits Rectangle {
     in property <int> minimum: 1;
     in property <int> maximum: 8;
     in-out property <int> value: 1;
-    width: 112px;
-    height: 32px;
-    border-radius: 8px;
-    background: Theme.ctl;
+    width: 64px;
+    height: 30px;
+    border-radius: 4px;
+    background: Theme.edit;
     border-width: fs.has-focus && Env.keyboard ? 2px : 1px;
-    border-color: fs.has-focus && Env.keyboard ? Theme.accent : Theme.ctl-border;
-    opacity: root.enabled ? 1 : 0.45;
+    border-color: fs.has-focus && Env.keyboard ? Theme.accent : Theme.edit-line;
     accessible-role: spinbox;
     accessible-label: root.label;
     accessible-value: root.value;
@@ -423,16 +587,24 @@ component Stepper inherits Rectangle {
             return reject;
         }
     }
-    for sign[k] in [-1, 1]: Rectangle {
-        border-radius: 7px;
-        x: k == 0 ? 0px : root.width - self.width;
-        width: 32px;
-        height: root.height;
-        property <bool> usable: root.live && (k == 0 ? root.value > root.minimum : root.value < root.maximum);
+    Label {
+        x: 8px;
+        width: parent.width - 30px;
+        height: parent.height;
+        text: root.value;
+        color: root.enabled ? Theme.text : Theme.disabled;
+    }
+    for sign[k] in [1, -1]: Rectangle {
+        x: root.width - self.width - 3px;
+        y: 2px + k * 10px;
+        width: 18px;
+        height: 10px;
+        border-radius: 2px;
+        property <bool> usable: root.live && (k == 0 ? root.value < root.maximum : root.value > root.minimum);
         background: step.pressed && self.usable ? Theme.ctl-press : step.has-hover && self.usable ? Theme.ctl-hover : transparent;
         animate background { duration: Theme.fade; easing: ease-out; }
         accessible-role: button;
-        accessible-label: k == 0 ? "−" : "+";
+        accessible-label: k == 0 ? "+" : "−";
         accessible-enabled: self.usable;
         accessible-action-default => {
             if (self.usable) { root.value += sign; }
@@ -443,230 +615,19 @@ component Stepper inherits Rectangle {
             clicked => { fs.focus(); root.value += sign; }
         }
         Path {
-            x: (parent.width - 10px) / 2;
-            y: (parent.height - 10px) / 2;
-            width: 10px;
-            height: 10px;
-            viewbox-width: 10;
-            viewbox-height: 10;
-            commands: k == 0 ? "M 1 5 L 9 5" : "M 1 5 L 9 5 M 5 1 L 5 9";
-            stroke: parent.usable ? Theme.text : Theme.dim;
-            stroke-width: 1.5px;
+            x: (parent.width - 8px) / 2;
+            y: (parent.height - 5px) / 2;
+            width: 8px;
+            height: 5px;
+            viewbox-width: 8;
+            viewbox-height: 5;
+            commands: k == 0 ? "M 1 4 L 4 1 L 7 4" : "M 1 1 L 4 4 L 7 1";
+            fill: transparent;
+            stroke: parent.usable ? Theme.text : Theme.disabled;
+            stroke-width: 1.3px;
             stroke-line-cap: round;
+            stroke-line-join: round;
         }
-    }
-    Label {
-        x: 32px;
-        width: parent.width - 64px;
-        height: parent.height;
-        text: root.value;
-        horizontal-alignment: center;
-    }
-}
-
-component Chevron inherits Rectangle {
-    in property <bool> open;     // points down
-    width: 14px;
-    Path {
-        x: 2px;
-        y: (parent.height - 10px) / 2;
-        width: 10px;
-        height: 10px;
-        viewbox-width: 10;
-        viewbox-height: 10;
-        commands: root.open ? "M 1 3 L 5 7 L 9 3" : "M 3 1 L 7 5 L 3 9";
-        fill: transparent;
-        stroke: Theme.dim;
-        stroke-width: 1.5px;
-        stroke-line-cap: round;
-        stroke-line-join: round;
-    }
-}
-
-// A card's row: the label on the left, its control on the right, a hairline above
-component Row inherits Rectangle {
-    in property <string> label;
-    in property <color> label-color: Theme.text;
-    callback label-clicked();
-    height: 40px;
-    Rectangle { y: 0; height: 1px; background: Theme.line; }
-    HorizontalLayout {
-        spacing: 10px;
-        padding-top: 4px;
-        padding-bottom: 4px;
-        Label {
-            text: root.label;
-            horizontal-stretch: 1;
-            min-width: 60px;
-            color: root.label-color;
-            TouchArea {
-                enabled: !Env.modal;
-                pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
-                clicked => { root.label-clicked(); }
-            }
-        }
-        @children
-    }
-}
-
-// The whole row is the button: the label, the chosen name (or the placeholder), a chevron
-component FileRow inherits Rectangle {
-    in property <string> label;
-    in property <string> placeholder;
-    in-out property <string> value;
-    in property <bool> enabled: true;
-    property <bool> live: root.enabled && !Env.modal;
-    in property <bool> clearable;     // may stay empty: shows a clear button when it has a value
-    in property <bool> first;
-    callback browse();
-    height: 40px;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-value: root.value == "" ? root.placeholder : root.value;
-    accessible-description: root.value;
-    accessible-enabled: root.live;
-    accessible-action-default => {
-        if (root.live) { root.browse(); }
-    }
-    if !root.first: Rectangle { y: 0; height: 1px; background: Theme.line; }
-    Rectangle {
-        x: -8px;
-        y: 3px;
-        width: parent.width + 16px;
-        height: parent.height - 6px;
-        border-radius: 6px;
-        background: ta.has-hover && root.enabled ? Theme.hover : transparent;
-        animate background { duration: Theme.fade; easing: ease-out; }
-        border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
-        border-color: Theme.accent;
-    }
-    fs := KFocus {
-        enabled: root.live;
-        key-pressed(e) => {
-            Env.keyboard = true;
-            if (root.live && (e.text == Key.Return || e.text == " ")) { root.browse(); return accept; }
-            return reject;
-        }
-    }
-    ta := TouchArea {
-        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
-        enabled: root.live;
-        clicked => { root.browse(); }
-    }
-    HorizontalLayout {
-        spacing: 10px;
-        opacity: root.enabled ? 1 : 0.5;
-        Label { text: root.label; width: 110px; }
-        Label {
-            text: root.value == "" ? root.placeholder : Util.file-name(root.value);
-            color: root.value == "" ? Theme.dim : Theme.text;
-            horizontal-stretch: 1;
-            min-width: 40px;
-        }
-        if root.clearable && root.value != "": Rectangle {
-            width: 22px;
-            IconButton {
-                y: (parent.height - self.height) / 2;
-                width: 22px;
-                height: 22px;
-                label: @tr("Clear");
-                enabled: root.live;
-                clicked => { root.value = ""; }
-                Path {
-                    x: (parent.width - 8px) / 2;
-                    y: (parent.height - 8px) / 2;
-                    width: 8px;
-                    height: 8px;
-                    viewbox-width: 8;
-                    viewbox-height: 8;
-                    commands: "M 0 0 L 8 8 M 8 0 L 0 8";
-                    stroke: Theme.dim;
-                    stroke-width: 1.4px;
-                    stroke-line-cap: round;
-                }
-            }
-        }
-        Chevron { }
-    }
-}
-
-component ChoiceRow inherits Row {
-    in property <[string]> model;
-    in property <bool> enabled: true;
-    in-out property <int> index;
-    callback selected();
-    Dropdown {
-        width: 310px;
-        label: root.label;
-        model: root.model;
-        enabled: root.enabled;
-        index <=> root.index;
-        selected => { root.selected(); }
-    }
-}
-
-component SwitchRow inherits Row {
-    in property <bool> enabled: true;
-    in-out property <bool> checked;
-    label-clicked => {
-        if (root.enabled) { root.checked = !root.checked; }
-    }
-    VerticalLayout {
-        alignment: center;
-        Toggle { checked <=> root.checked; enabled: root.enabled; label: root.label; }
-    }
-}
-
-// The options card's header: a label, a summary while closed, a chevron
-component Expander inherits Rectangle {
-    in property <string> label;
-    in property <string> summary;
-    in-out property <bool> open;
-    height: 40px;
-    accessible-role: button;
-    accessible-label: root.label;
-    accessible-value: root.summary;
-    accessible-expandable: true;
-    accessible-expanded: root.open;
-    accessible-enabled: !Env.modal;
-    accessible-action-default => {
-        if (!Env.modal) { root.open = !root.open; }
-    }
-    Rectangle {
-        x: -8px;
-        y: 3px;
-        width: parent.width + 16px;
-        height: parent.height - 6px;
-        border-radius: 6px;
-        background: ta.has-hover ? Theme.hover : transparent;
-        animate background { duration: Theme.fade; easing: ease-out; }
-        border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
-        border-color: Theme.accent;
-    }
-    fs := KFocus {
-        enabled: !Env.modal;
-        key-pressed(e) => {
-            Env.keyboard = true;
-            if (e.text == Key.Return || e.text == " ") { root.open = !root.open; return accept; }
-            return reject;
-        }
-    }
-    ta := TouchArea {
-        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
-        enabled: !Env.modal;
-        clicked => { root.open = !root.open; }
-    }
-    HorizontalLayout {
-        spacing: 12px;
-        Label { text: root.label; font-weight: Theme.bold; }
-        Label {
-            text: root.open ? "" : root.summary;
-            color: Theme.dim;
-            horizontal-alignment: right;
-            horizontal-stretch: 1;
-            min-width: 0px;
-        }
-        Chevron { open: root.open; }
     }
 }
 
@@ -675,9 +636,9 @@ component TextToggle inherits Rectangle {
     in property <string> text;
     in property <bool> checked;
     callback toggled();
-    height: 28px;
-    border-radius: 6px;
-    background: ta.has-hover ? Theme.hover : transparent;
+    height: 20px;
+    border-radius: 3px;
+    background: ta.pressed ? Theme.ctl-press : ta.has-hover ? Theme.ctl-hover : transparent;
     animate background { duration: Theme.fade; easing: ease-out; }
     border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
     border-color: Theme.accent;
@@ -708,69 +669,6 @@ component TextToggle inherits Rectangle {
         Label {
             text: root.text;
             color: root.checked || ta.has-hover ? Theme.text : Theme.dim;
-            font-weight: root.checked ? Theme.bold : 400;
-        }
-    }
-}
-
-// Two segments and a sliding thumb; arrow keys work when it has the focus
-component Segmented inherits Rectangle {
-    in property <string> left;
-    in property <string> right;
-    in property <bool> enabled: true;
-    property <bool> live: root.enabled && !Env.modal;
-    in-out property <int> index;
-    width: 360px;
-    height: 32px;
-    border-radius: 8px;
-    background: Theme.seg;
-    opacity: root.enabled ? 1 : 0.5;
-    border-width: focus.has-focus && Env.keyboard ? 2px : 0px;
-    border-color: Theme.accent;
-    accessible-role: tab-list;
-
-    focus := KFocus {
-        enabled: root.live;
-        key-pressed(e) => {
-            Env.keyboard = true;
-            if (!root.live) { return reject; }
-            if (e.text == Key.LeftArrow) { root.index = 0; return accept; }
-            if (e.text == Key.RightArrow) { root.index = 1; return accept; }
-            return reject;
-        }
-    }
-    Rectangle {
-        x: root.index == 0 ? 3px : root.width / 2;
-        y: 3px;
-        width: root.width / 2 - 3px;
-        height: root.height - 6px;
-        border-radius: 6px;
-        background: Theme.thumb;
-        drop-shadow-blur: 3px;
-        drop-shadow-offset-y: 1px;
-        drop-shadow-color: #00000030;
-    }
-    for t[i] in [root.left, root.right]: TouchArea {
-        x: i * root.width / 2;
-        width: root.width / 2;
-        height: root.height;
-        enabled: root.live;
-        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
-        accessible-role: tab;
-        accessible-label: t;
-        accessible-item-selected: root.index == i;
-        accessible-enabled: root.live;
-        accessible-action-default => {
-            if (root.live) { root.index = i; }
-        }
-        clicked => { root.index = i; }
-        Label {
-            x: 8px;
-            width: parent.width - 16px;
-            height: parent.height;
-            text: t;
-            horizontal-alignment: center;
-            font-weight: root.index == i ? Theme.bold : 400;
         }
     }
 }
@@ -780,9 +678,9 @@ export component AppWindow inherits Window {
     background: Theme.window;
     default-font-family: root.ui-font;
     default-font-size: Theme.body;
-    min-width: 520px;
+    min-width: 560px;
     min-height: 300px;
-    preferred-width: 600px;
+    preferred-width: 640px;
     preferred-height: root.wanted-height;
 
     // 0: one episode, 1: a folder (batch)
@@ -793,15 +691,14 @@ export component AppWindow inherits Window {
     in-out property <string> ref-dir;
     in-out property <string> src-dir;
     in-out property <string> out-dir;
-    in-out property <bool> overwrite;
     in-out property <int> jobs: 1;
 
     // indices into the combo boxes; main.rs maps them to CLI values
     in-out property <int> pitch: 1;       // keep, resample
-    in-out property <int> engine;     // auto, stems, wsola, rubberband
+    in-out property <int> engine;     // signalsmith, stems, wsola, rubberband
     in-out property <int> ref-speed;  // auto, NTSC / film, 24 fps, PAL
     in-out property <int> dub-speed;  // the same
-    in-out property <int> fill;       // silence, ref, me
+    in-out property <int> fill: 2;     // silence, ref, me
     in-out property <int> format;     // flac, wav
     in-out property <int> bit-depth: 1;   // 16, 24, 32-bit float (WAV only)
     in-out property <int> sample-rate;    // as the dub, 44.1, 48, 96 kHz
@@ -829,38 +726,27 @@ export component AppWindow inherits Window {
     out property <string> filter-all: @tr("All files");
 
     // the height that shows everything (capped); main.rs resizes the window to it
-    out property <length> wanted-height: min(680px, 32px + 32px + 12px + cards.preferred-height + 12px
-        + (root.show-log ? 162px : 0px) + root.footer-h);
+    out property <length> wanted-height: min(760px, 20px + 30px + 8px + sections.preferred-height + 8px
+        + (root.show-log ? 158px : 0px) + root.footer-h);
     changed wanted-height => { root.fit(); }
-    init => { Env.win-height = root.height; }
+    init => { Env.win-height = root.height; Env.win-width = root.width; }
     changed height => { Env.win-height = root.height; }
+    changed width => { Env.win-width = root.width; }
 
     property <bool> stems: root.pitch == 0 && root.engine == 1;   // only "keep" uses the engine
-    property <bool> options-open;
     property <bool> settings-open <=> Env.modal;
 
-    property <[string]> pitch-names: [@tr("Keep the dub's pitch"), @tr("Restore the original pitch")];
-    property <[string]> engine-names: [@tr("Automatic"), @tr("Separate the voice (stems)"), "WSOLA", "Rubber Band"];
+    // the width of the Speed and Pitch captions: 100px, or wider when a language needs it
+    cap-speed := Text { visible: false; text: @tr("Speed"); font-size: Theme.body; }
+    cap-pitch := Text { visible: false; text: @tr("Pitch"); font-size: Theme.body; }
+    property <length> cap-w: max(100px, max(cap-speed.preferred-width, cap-pitch.preferred-width));
+
+    property <[string]> engine-names: ["Signalsmith", @tr("Separate the voice (stems)"), "WSOLA", "Rubber Band"];
     property <[string]> speed-names: [@tr("Automatic"), @tr("NTSC / film (23.976 fps)"), @tr("Film (24 fps)"), "PAL (25 fps)"];
-    property <[string]> speed-short: ["?", "NTSC", "24 fps", "PAL"];
     property <[string]> fill-names: [@tr("Silence"), @tr("Reference audio, with dialogue"), @tr("Reference music and effects")];
     property <[string]> format-names: ["FLAC", "WAV"];
     property <[string]> bit-names: root.format == 0 ? ["16 bit", "24 bit"] : ["16 bit", "24 bit", @tr("32-bit float")];
     property <[string]> rate-names: [@tr("Same as the dub"), "44.1 kHz", "48 kHz", "96 kHz"];
-    property <[string]> rate-short: ["", "44.1 kHz", "48 kHz", "96 kHz"];
-
-    // what the collapsed options card says: the format, then every choice that is not the default
-    property <string> options-summary: root.format-names[root.format]
-        + (root.bit-depth != 1 ? " · " + root.bit-names[root.bit-depth] : "")
-        + (root.sample-rate != 0 ? " · " + root.rate-short[root.sample-rate] : "")
-        + (root.pitch != 1 ? " · " + root.pitch-names[root.pitch] : "")
-        + (root.pitch == 0 && root.engine != 0 ? " · " + root.engine-names[root.engine] : "")
-        + (root.ref-speed != 0 || root.dub-speed != 0 ? " · " + root.speed-short[root.ref-speed] + " → " + root.speed-short[root.dub-speed] : "")
-        + (root.fill != 0 ? " · " + root.fill-names[root.fill] : "")
-        + (root.stems && root.verify-deep ? " · " + @tr("Deep check") : "")
-        + (root.mode == 1 && root.jobs != 1 ? " · " + root.jobs + "×" : "")
-        + (!root.loudness ? " · " + @tr("Dub's own loudness") : "")
-        + (root.mode == 1 && root.overwrite ? " · " + @tr("Redo finished episodes") : "");
 
     property <string> stage-text:
         root.stage == "start" ? @tr("Starting") :
@@ -895,10 +781,8 @@ export component AppWindow inherits Window {
     property <bool> has-run: root.state == "running" || root.state == "done" || root.state == "errors"
         || root.state == "failed" || root.state == "cancelled";
 
-    property <bool> has-status: root.status != "" || root.show-log;
-    // the bar (4px) and the status block (a 28px line, or that and two lines of detail) sit above the buttons
-    property <length> status-h: root.show-detail ? 60px : 28px;
-    property <length> footer-h: root.has-status ? 52px + root.status-h : 32px;
+    // the status line and the bar (30px), and the detail's two lines under them when there is one
+    property <length> footer-h: root.show-detail ? 66px : 30px;
 
     function close-settings() {
         root.settings-open = false;
@@ -915,14 +799,15 @@ export component AppWindow inherits Window {
     callback fit();                   // main.rs: resize the window to wanted-height
 
     VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
+        padding: 10px;
+        spacing: 8px;
 
         Rectangle {
-            height: 32px;
-            Segmented {
-                x: (parent.width - self.width) / 2;
-                width: min(360px, parent.width - 96px);
+            height: 30px;
+            Radios {
+                y: (parent.height - self.height) / 2;
+                x: 0px;
+                width: self.preferred-width;
                 left: @tr("One episode");
                 right: @tr("Folder");
                 index <=> root.mode;
@@ -930,7 +815,6 @@ export component AppWindow inherits Window {
             }
             menu-btn := IconButton {
                 x: parent.width - self.width;
-                y: (parent.height - self.height) / 2;
                 label: @tr("Settings");
                 clicked => { root.settings-open = true; }
                 for i in 3: Rectangle {
@@ -946,7 +830,7 @@ export component AppWindow inherits Window {
 
         // only this part scrolls when the window is short
         // (the scroll view insets its content by 2px and draws its bar over the right edge, so it
-        // is moved out by 2px and widened into the window's margin: the cards keep the margins
+        // is moved out by 2px and widened into the window's margin: the sections keep the margins
         // the other parts have, and the bar sits outside them)
         box := Rectangle {
             vertical-stretch: 1;
@@ -954,114 +838,206 @@ export component AppWindow inherits Window {
             scroll := ScrollView {
                 x: -2px;
                 y: -2px;
-                width: box.width + 18px;
+                width: box.width + 12px;
                 height: box.height + 4px;
                 content-width: box.width;
-                content-height: max(self.visible-height, cards.preferred-height);
+                content-height: max(self.visible-height, sections.preferred-height);
 
-                cards := VerticalLayout {
+                sections := VerticalLayout {
                     width: box.width;
-                    spacing: 12px;
+                    spacing: 8px;
                     alignment: LayoutAlignment.start;
 
-                    Card {
-                        if root.mode == 0: FileRow {
-                            first: true;
-                            label: @tr("Reference"); placeholder: @tr("The original release");
-                            value <=> root.ref-file; enabled: !root.running; browse => { root.browse("ref-file"); }
+                    Section {
+                        title: @tr("Reference");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            if root.mode == 0: TextBox {
+                                horizontal-stretch: 1;
+                                label: @tr("Reference");
+                                placeholder: @tr("The original release");
+                                text <=> root.ref-file; enabled: !root.running;
+                            }
+                            if root.mode == 1: TextBox {
+                                horizontal-stretch: 1;
+                                label: @tr("Reference");
+                                placeholder: @tr("Folder with the original episodes");
+                                text <=> root.ref-dir; enabled: !root.running;
+                            }
+                            Btn {
+                                text: @tr("Browse...");
+                                enabled: !root.running;
+                                clicked => { root.browse(root.mode == 0 ? "ref-file" : "ref-dir"); }
+                            }
                         }
-                        if root.mode == 0: FileRow {
-                            label: @tr("Dub"); placeholder: @tr("The recording to sync");
-                            value <=> root.src-file; enabled: !root.running; browse => { root.browse("src-file"); }
-                        }
-                        if root.mode == 0: FileRow {
-                            label: @tr("Output"); placeholder: @tr("Next to the dub"); clearable: true;
-                            value <=> root.out-file; enabled: !root.running; browse => { root.browse("out-file"); }
-                        }
-                        if root.mode == 1: FileRow {
-                            first: true;
-                            label: @tr("Reference"); placeholder: @tr("Folder with the original episodes");
-                            value <=> root.ref-dir; enabled: !root.running; browse => { root.browse("ref-dir"); }
-                        }
-                        if root.mode == 1: FileRow {
-                            label: @tr("Dub"); placeholder: @tr("Same folder (EN/PT in the names)"); clearable: true;
-                            value <=> root.src-dir; enabled: !root.running; browse => { root.browse("src-dir"); }
-                        }
-                        if root.mode == 1: FileRow {
-                            label: @tr("Output"); placeholder: @tr("Folder for the results");
-                            value <=> root.out-dir; enabled: !root.running; browse => { root.browse("out-dir"); }
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: LayoutAlignment.start;
+                            Label { text: @tr("Speed"); width: root.cap-w; }
+                            Dropdown {
+                                preferred-width: 220px;
+                                label: @tr("Reference speed");
+                                model: root.speed-names;
+                                index <=> root.ref-speed; enabled: !root.running;
+                            }
                         }
                     }
 
-                    Card {
-                        Expander {
-                            label: @tr("Options");
-                            summary: root.options-summary;
-                            open <=> root.options-open;
-                        }
-                        if (root.stems || root.fill == 2) && !root.stems-ready: Row {
-                            label: @tr("Separating the voice needs “lls setup --stems” first");
-                            label-color: Theme.warn;
-                        }
-                        if root.options-open: ChoiceRow {
-                            label: @tr("Format");
-                            model: root.format-names;
-                            index <=> root.format; enabled: !root.running;
-                            selected => {
-                                if (root.format == 0 && root.bit-depth > 1) { root.bit-depth = 1; }
-                                root.format-changed();
+                    Section {
+                        title: @tr("Dub");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            if root.mode == 0: TextBox {
+                                horizontal-stretch: 1;
+                                label: @tr("Dub");
+                                placeholder: @tr("The recording to sync");
+                                text <=> root.src-file; enabled: !root.running;
+                            }
+                            if root.mode == 1: TextBox {
+                                horizontal-stretch: 1;
+                                label: @tr("Dub");
+                                placeholder: @tr("Same folder (EN/PT in the names)");
+                                text <=> root.src-dir; enabled: !root.running;
+                            }
+                            Btn {
+                                text: @tr("Browse...");
+                                enabled: !root.running;
+                                clicked => { root.browse(root.mode == 0 ? "src-file" : "src-dir"); }
                             }
                         }
-                        if root.options-open: ChoiceRow {
-                            label: @tr("Bit depth");
-                            model: root.bit-names;
-                            index <=> root.bit-depth; enabled: !root.running;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: LayoutAlignment.start;
+                            Label { text: @tr("Speed"); width: root.cap-w; }
+                            Dropdown {
+                                preferred-width: 220px;
+                                label: @tr("Dub speed");
+                                model: root.speed-names;
+                                index <=> root.dub-speed; enabled: !root.running;
+                            }
                         }
-                        if root.options-open: ChoiceRow {
-                            label: @tr("Sample rate");
-                            model: root.rate-names;
-                            index <=> root.sample-rate; enabled: !root.running;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Label { text: @tr("Pitch"); width: root.cap-w; }
+                            Radios {
+                                label: @tr("Pitch");
+                                left: @tr("Restore");
+                                right: @tr("Keep");
+                                reversed: true;   // pitch: 0 keep, 1 restore
+                                index <=> root.pitch;
+                                enabled: !root.running;
+                            }
+                            Rectangle { width: 10px; }
+                            Cap { text: @tr("Engine"); }
+                            Dropdown {
+                                horizontal-stretch: 1;
+                                min-width: 120px;
+                                label: @tr("Engine");
+                                model: root.engine-names;
+                                index <=> root.engine;
+                                enabled: !root.running && root.pitch == 0;
+                            }
                         }
-                        if root.options-open: ChoiceRow {
-                            label: @tr("Pitch");
-                            model: root.pitch-names;
-                            index <=> root.pitch; enabled: !root.running;
+                        if root.stems && !root.stems-ready: Label {
+                            text: @tr("Separating the voice needs “lls setup --stems” first");
+                            color: Theme.warn;
+                            wrap: word-wrap;
                         }
-                        if root.options-open && root.pitch == 0: ChoiceRow {
-                            label: @tr("Engine");
-                            model: root.engine-names;
-                            index <=> root.engine; enabled: !root.running;
+                    }
+
+                    Section {
+                        title: @tr("Output");
+                        HorizontalLayout {
+                            spacing: 6px;
+                            if root.mode == 0: TextBox {
+                                horizontal-stretch: 1;
+                                label: @tr("Output");
+                                placeholder: @tr("Next to the dub");
+                                text <=> root.out-file; enabled: !root.running;
+                            }
+                            if root.mode == 1: TextBox {
+                                horizontal-stretch: 1;
+                                label: @tr("Output");
+                                placeholder: @tr("Folder for the results");
+                                text <=> root.out-dir; enabled: !root.running;
+                            }
+                            Btn {
+                                text: @tr("Browse...");
+                                enabled: !root.running;
+                                clicked => { root.browse(root.mode == 0 ? "out-file" : "out-dir"); }
+                            }
                         }
-                        if root.options-open: ChoiceRow {
-                            label: @tr("Reference speed");
-                            model: root.speed-names;
-                            index <=> root.ref-speed; enabled: !root.running;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: LayoutAlignment.start;
+                            Cap { text: @tr("Format"); }
+                            Dropdown {
+                                preferred-width: 76px;
+                                min-width: 84px;
+                                label: @tr("Format");
+                                model: root.format-names;
+                                index <=> root.format; enabled: !root.running;
+                                selected => {
+                                    if (root.format == 0 && root.bit-depth > 1) { root.bit-depth = 1; }
+                                    root.format-changed();
+                                }
+                            }
+                            Rectangle { width: 6px; }
+                            Cap { text: @tr("Bit depth"); }
+                            Dropdown {
+                                preferred-width: 110px;
+                                label: @tr("Bit depth");
+                                model: root.bit-names;
+                                index <=> root.bit-depth; enabled: !root.running;
+                            }
+                            Rectangle { width: 6px; }
+                            Cap { text: @tr("Sample rate"); }
+                            Dropdown {
+                                preferred-width: 130px;
+                                label: @tr("Sample rate");
+                                model: root.rate-names;
+                                index <=> root.sample-rate; enabled: !root.running;
+                            }
                         }
-                        if root.options-open: ChoiceRow {
-                            label: @tr("Dub speed");
-                            model: root.speed-names;
-                            index <=> root.dub-speed; enabled: !root.running;
+                    }
+
+                    Section {
+                        title: @tr("Options");
+                        HorizontalLayout {
+                            alignment: LayoutAlignment.start;
+                            CheckBox {
+                                label: @tr("Match the reference's loudness");
+                                checked <=> root.loudness; enabled: !root.running;
+                            }
                         }
-                        if root.options-open: ChoiceRow {
-                            label: @tr("Missing parts");
-                            model: root.fill-names;
-                            index <=> root.fill; enabled: !root.running;
+                        HorizontalLayout {
+                            alignment: LayoutAlignment.start;
+                            CheckBox {
+                                label: @tr("Deep check");
+                                checked <=> root.verify-deep; enabled: !root.running && root.stems;
+                            }
                         }
-                        if root.options-open: SwitchRow {
-                            label: @tr("Match the reference's loudness");
-                            checked <=> root.loudness; enabled: !root.running;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: LayoutAlignment.start;
+                            Cap { text: @tr("Missing parts"); }
+                            Dropdown {
+                                preferred-width: 250px;
+                                label: @tr("Missing parts");
+                                model: root.fill-names;
+                                index <=> root.fill; enabled: !root.running;
+                            }
                         }
-                        if root.options-open && root.stems: SwitchRow {
-                            label: @tr("Deep check");
-                            checked <=> root.verify-deep; enabled: !root.running;
+                        if root.fill == 2 && !root.stems && !root.stems-ready: Label {
+                            text: @tr("Separating the voice needs “lls setup --stems” first");
+                            color: Theme.warn;
+                            wrap: word-wrap;
                         }
-                        if root.options-open && root.mode == 1: Row {
-                            label: @tr("Episodes at the same time");
+                        if root.mode == 1: HorizontalLayout {
+                            spacing: 6px;
+                            alignment: LayoutAlignment.start;
+                            Cap { text: @tr("Episodes at the same time"); }
                             Stepper { label: @tr("Episodes at the same time"); minimum: 1; maximum: 8; value <=> root.jobs; enabled: !root.running; }
-                        }
-                        if root.options-open && root.mode == 1: SwitchRow {
-                            label: @tr("Redo finished episodes");
-                            checked <=> root.overwrite; enabled: !root.running;
                         }
                     }
                 }
@@ -1071,19 +1047,19 @@ export component AppWindow inherits Window {
         // the latest lines, anchored at the bottom (a batch's full logs are in its output folder)
         if root.show-log: Rectangle {
             height: 150px;
-            background: Theme.card;
-            border-radius: 10px;
+            background: Theme.edit;
+            border-radius: 2px;
             border-width: 1px;
-            border-color: Theme.line;
+            border-color: Theme.panel-line;
             clip: true;
             Text {
-                x: 12px;
+                x: 10px;
                 y: 8px;
-                width: parent.width - 24px;
+                width: parent.width - 20px;
                 height: parent.height - 16px;
                 text: root.log;
                 color: Theme.dim;
-                font-size: Theme.small;
+                font-size: Theme.body;
                 font-family: "Consolas";
                 wrap: no-wrap;
                 overflow: clip;
@@ -1091,70 +1067,66 @@ export component AppWindow inherits Window {
             }
         }
 
-        // fixed height for what is shown: the bar, the status (and its detail) on their own lines,
-        // then the buttons
+        // the status and the progress bar on the left, the buttons on the right; the detail under them
         VerticalLayout {
             height: root.footer-h;
-            spacing: 8px;
-            if root.has-status: Rectangle {
-                height: 4px;
-                border-radius: 2px;
-                background: root.running ? Theme.seg : transparent;
-                if root.running: Rectangle {
-                    x: 0px;
-                    width: parent.width * clamp(root.progress, 0, 1);
-                    border-radius: 2px;
-                    background: Theme.accent;
-                }
-            }
-            if root.has-status: HorizontalLayout {
-                height: root.status-h;
-                spacing: 8px;
+            spacing: 6px;
+            HorizontalLayout {
+                height: 30px;
+                spacing: 10px;
                 VerticalLayout {
                     horizontal-stretch: 1;
                     min-width: 0px;
-                    spacing: 2px;
-                    Label { text: root.status; font-weight: Theme.bold; height: 28px; }
-                    if root.show-detail: Label {
-                        text: root.detail;
-                        color: Theme.dim;
-                        font-size: Theme.small;
-                        wrap: word-wrap;
-                        overflow: elide;
-                        vertical-alignment: top;
-                        height: 30px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        height: 20px;
+                        spacing: 8px;
+                        Label { text: root.status; horizontal-stretch: 1; min-width: 0px; }
+                        if root.has-run || root.show-log: TextToggle {
+                            text: @tr("Show log");
+                            checked: root.show-log;
+                            toggled => { root.show-log = !root.show-log; }
+                        }
+                    }
+                    Rectangle {
+                        height: 4px;
+                        border-radius: 2px;
+                        background: Theme.track;
+                        if root.running: Rectangle {
+                            x: 0px;
+                            width: parent.width * clamp(root.progress, 0, 1);
+                            border-radius: 2px;
+                            background: Theme.accent;
+                        }
                     }
                 }
-                // on the status line, so the buttons keep the whole width in every language
-                if root.has-run || root.show-log: VerticalLayout {
-                    alignment: LayoutAlignment.start;
-                    TextToggle {
-                        text: @tr("Show log");
-                        checked: root.show-log;
-                        toggled => { root.show-log = !root.show-log; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    if root.has-run && !root.running: VerticalLayout {
+                        alignment: center;
+                        Btn { text: @tr("Open folder"); clicked => { root.open-folder(); } }
+                    }
+                    if root.report-ready && !root.running: VerticalLayout {
+                        alignment: center;
+                        Btn { text: @tr("Open report"); clicked => { root.open-report(); } }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Btn {
+                            text: root.running ? @tr("Cancel") : @tr("Sync");
+                            primary: !root.running;
+                            clicked => { if (root.running) { root.cancel(); } else { root.start(); } }
+                        }
                     }
                 }
             }
-            HorizontalLayout {
-                height: 32px;
-                spacing: 8px;
-                Rectangle { horizontal-stretch: 1; min-width: 0px; }
-                if root.has-run && !root.running: VerticalLayout {
-                    alignment: center;
-                    Btn { text: @tr("Open folder"); clicked => { root.open-folder(); } }
-                }
-                if root.report-ready && !root.running: VerticalLayout {
-                    alignment: center;
-                    Btn { text: @tr("Open report"); clicked => { root.open-report(); } }
-                }
-                if !root.running: VerticalLayout {
-                    alignment: center;
-                    Btn { text: @tr("Sync"); primary: true; clicked => { root.start(); } }
-                }
-                if root.running: VerticalLayout {
-                    alignment: center;
-                    Btn { text: @tr("Cancel"); clicked => { root.cancel(); } }
-                }
+            if root.show-detail: Label {
+                text: root.detail;
+                color: Theme.dim;
+                wrap: word-wrap;
+                overflow: elide;
+                vertical-alignment: top;
+                height: 30px;
             }
         }
     }
@@ -1186,18 +1158,18 @@ export component AppWindow inherits Window {
             height: min(sheet.preferred-height, root.height - 40px);
             x: (root.width - self.width) / 2;
             y: (root.height - self.height) / 2;
-            background: Theme.card;
-            border-radius: 12px;
+            background: Theme.window;
+            border-radius: 6px;
             border-width: 1px;
-            border-color: Theme.line;
+            border-color: Theme.panel-line;
             TouchArea { }
             sheet := VerticalLayout {
-                padding: 20px;
+                padding: 16px;
                 spacing: 10px;
                 HorizontalLayout {
                     spacing: 10px;
-                    height: 32px;
-                    Label { text: @tr("Language"); font-weight: Theme.bold; horizontal-stretch: 1; min-width: 40px; }
+                    height: 24px;
+                    Label { text: @tr("Language"); horizontal-stretch: 1; min-width: 40px; }
                     lang-dd := Dropdown {
                         overlay: true;
                         preferred-width: 200px;
@@ -1208,7 +1180,7 @@ export component AppWindow inherits Window {
                         selected => { root.language-changed(); }
                     }
                 }
-                Rectangle { height: 1px; background: Theme.line; }
+                Rectangle { height: 1px; background: Theme.panel-line; }
                 Label { text: "LosslessSync"; font-weight: Theme.bold; horizontal-alignment: center; }
                 Label {
                     text: @tr("Syncs a dub to the original release.");

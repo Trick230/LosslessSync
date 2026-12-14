@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Hapus"
-
 msgid "Audio or video"
 msgstr "Audio atau video"
 
@@ -95,9 +92,6 @@ msgstr "Satu episode"
 msgid "Folder"
 msgstr "Folder"
 
-msgid "Options"
-msgstr "Opsi"
-
 msgid "Reference"
 msgstr "Referensi"
 
@@ -128,20 +122,17 @@ msgstr "Folder untuk hasil"
 msgid "Episodes at the same time"
 msgstr "Episode bersamaan"
 
-msgid "Redo finished episodes"
-msgstr "Ulangi episode yang sudah selesai"
-
 msgid "Pitch"
 msgstr "Nada"
 
 msgid "Automatic"
 msgstr "Otomatis"
 
-msgid "Keep the dub's pitch"
-msgstr "Pertahankan nada sulih suara"
+msgid "Keep"
+msgstr "Pertahankan"
 
-msgid "Restore the original pitch"
-msgstr "Pulihkan nada asli"
+msgid "Restore"
+msgstr "Pulihkan"
 
 msgid "Engine"
 msgstr "Mesin"
@@ -169,9 +160,6 @@ msgstr "Format"
 
 msgid "Match the reference's loudness"
 msgstr "Samakan kenyaringan dengan referensi"
-
-msgid "Dub's own loudness"
-msgstr "Kenyaringan sulih suara itu sendiri"
 
 msgid "Deep check"
 msgstr "Pemeriksaan mendalam"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Kecepatan"
+
+msgid "Browse..."
+msgstr "Telusuri..."
+
+msgid "Options"
+msgstr "Opsi"

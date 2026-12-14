@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Törlés"
-
 msgid "Audio or video"
 msgstr "Hang vagy videó"
 
@@ -95,9 +92,6 @@ msgstr "Egy epizód"
 msgid "Folder"
 msgstr "Mappa"
 
-msgid "Options"
-msgstr "Opciók"
-
 msgid "Reference"
 msgstr "Referencia"
 
@@ -128,20 +122,17 @@ msgstr "Az eredmények mappája"
 msgid "Episodes at the same time"
 msgstr "Egyidejű epizódok"
 
-msgid "Redo finished episodes"
-msgstr "Kész epizódok újrakészítése"
-
 msgid "Pitch"
 msgstr "Hangmagasság"
 
 msgid "Automatic"
 msgstr "Automatikus"
 
-msgid "Keep the dub's pitch"
-msgstr "A szinkron hangmagasságának megtartása"
+msgid "Keep"
+msgstr "Megtart"
 
-msgid "Restore the original pitch"
-msgstr "Az eredeti hangmagasság visszaállítása"
+msgid "Restore"
+msgstr "Visszaállít"
 
 msgid "Engine"
 msgstr "Motor"
@@ -169,9 +160,6 @@ msgstr "Formátum"
 
 msgid "Match the reference's loudness"
 msgstr "Hangerő igazítása a referenciához"
-
-msgid "Dub's own loudness"
-msgstr "A szinkron saját hangereje"
 
 msgid "Deep check"
 msgstr "Alapos ellenőrzés"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Sebesség"
+
+msgid "Browse..."
+msgstr "Tallózás..."
+
+msgid "Options"
+msgstr "Beállítások"

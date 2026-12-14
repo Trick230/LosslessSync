@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Vymazat"
-
 msgid "Audio or video"
 msgstr "Zvuk nebo video"
 
@@ -95,9 +92,6 @@ msgstr "Jedna epizoda"
 msgid "Folder"
 msgstr "Složka"
 
-msgid "Options"
-msgstr "Možnosti"
-
 msgid "Reference"
 msgstr "Reference"
 
@@ -128,20 +122,17 @@ msgstr "Složka pro výsledky"
 msgid "Episodes at the same time"
 msgstr "Epizody současně"
 
-msgid "Redo finished episodes"
-msgstr "Znovu zpracovat hotové epizody"
-
 msgid "Pitch"
 msgstr "Výška tónu"
 
 msgid "Automatic"
 msgstr "Automaticky"
 
-msgid "Keep the dub's pitch"
-msgstr "Zachovat výšku tónu dabingu"
+msgid "Keep"
+msgstr "Zachovat"
 
-msgid "Restore the original pitch"
-msgstr "Obnovit původní výšku tónu"
+msgid "Restore"
+msgstr "Obnovit"
 
 msgid "Engine"
 msgstr "Modul"
@@ -169,9 +160,6 @@ msgstr "Formát"
 
 msgid "Match the reference's loudness"
 msgstr "Přizpůsobit hlasitost referenci"
-
-msgid "Dub's own loudness"
-msgstr "Vlastní hlasitost dabingu"
 
 msgid "Deep check"
 msgstr "Důkladná kontrola"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Rychlost"
+
+msgid "Browse..."
+msgstr "Procházet..."
+
+msgid "Options"
+msgstr "Možnosti"

@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Șterge"
-
 msgid "Audio or video"
 msgstr "Audio sau video"
 
@@ -95,9 +92,6 @@ msgstr "Un episod"
 msgid "Folder"
 msgstr "Dosar"
 
-msgid "Options"
-msgstr "Opțiuni"
-
 msgid "Reference"
 msgstr "Referință"
 
@@ -128,20 +122,17 @@ msgstr "Dosarul pentru rezultate"
 msgid "Episodes at the same time"
 msgstr "Episoade simultane"
 
-msgid "Redo finished episodes"
-msgstr "Refă episoadele finalizate"
-
 msgid "Pitch"
 msgstr "Înălțimea sunetului"
 
 msgid "Automatic"
 msgstr "Automat"
 
-msgid "Keep the dub's pitch"
-msgstr "Păstrează înălțimea sunetului dublajului"
+msgid "Keep"
+msgstr "Păstrează"
 
-msgid "Restore the original pitch"
-msgstr "Restabilește înălțimea originală a sunetului"
+msgid "Restore"
+msgstr "Restabilește"
 
 msgid "Engine"
 msgstr "Motor"
@@ -169,9 +160,6 @@ msgstr "Format"
 
 msgid "Match the reference's loudness"
 msgstr "Potrivește volumul cu cel al referinței"
-
-msgid "Dub's own loudness"
-msgstr "Volumul propriu al dublajului"
 
 msgid "Deep check"
 msgstr "Verificare detaliată"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Viteză"
+
+msgid "Browse..."
+msgstr "Răsfoire..."
+
+msgid "Options"
+msgstr "Opțiuni"

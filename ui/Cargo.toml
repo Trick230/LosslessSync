@@ -7,7 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-# winit window, OpenGL renderer with the software one as fallback (VMs, old drivers); no Qt
+# winit window, software renderer by default (main.rs; clean resizes), OpenGL on SLINT_BACKEND; no Qt
 # "~1.19": unstable-winit-030 ties the window code (fit()) to Slint 1.19
 slint = { version = "~1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "unstable-winit-030", "renderer-femtovg", "renderer-software"] }
 # native file and folder dialogs (Windows: COM; Linux: the xdg desktop portal, no GTK)

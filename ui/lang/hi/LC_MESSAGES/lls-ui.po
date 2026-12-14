@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "साफ़ करें"
-
 msgid "Audio or video"
 msgstr "ऑडियो या वीडियो"
 
@@ -95,9 +92,6 @@ msgstr "एक एपिसोड"
 msgid "Folder"
 msgstr "फ़ोल्डर"
 
-msgid "Options"
-msgstr "विकल्प"
-
 msgid "Reference"
 msgstr "मूल"
 
@@ -128,20 +122,17 @@ msgstr "परिणामों का फ़ोल्डर"
 msgid "Episodes at the same time"
 msgstr "एक साथ एपिसोड"
 
-msgid "Redo finished episodes"
-msgstr "पूरे हो चुके एपिसोड फिर से करें"
-
 msgid "Pitch"
 msgstr "पिच"
 
 msgid "Automatic"
 msgstr "स्वचालित"
 
-msgid "Keep the dub's pitch"
-msgstr "डबिंग की पिच बनाए रखें"
+msgid "Keep"
+msgstr "रखें"
 
-msgid "Restore the original pitch"
-msgstr "मूल पिच वापस लाएँ"
+msgid "Restore"
+msgstr "वापस लाएँ"
 
 msgid "Engine"
 msgstr "इंजन"
@@ -169,9 +160,6 @@ msgstr "फ़ॉर्मैट"
 
 msgid "Match the reference's loudness"
 msgstr "आवाज़ का स्तर मूल के बराबर करें"
-
-msgid "Dub's own loudness"
-msgstr "डबिंग का अपना आवाज़ स्तर"
 
 msgid "Deep check"
 msgstr "गहन जाँच"
@@ -214,3 +202,12 @@ msgstr "NTSC / फ़िल्म (23.976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "फ़िल्म (24 fps)"
+
+msgid "Speed"
+msgstr "गति"
+
+msgid "Browse..."
+msgstr "ब्राउज़ करें..."
+
+msgid "Options"
+msgstr "विकल्प"

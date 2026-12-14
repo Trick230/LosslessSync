@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Wissen"
-
 msgid "Audio or video"
 msgstr "Audio of video"
 
@@ -95,9 +92,6 @@ msgstr "Eén aflevering"
 msgid "Folder"
 msgstr "Map"
 
-msgid "Options"
-msgstr "Opties"
-
 msgid "Reference"
 msgstr "Referentie"
 
@@ -128,20 +122,17 @@ msgstr "Map voor de resultaten"
 msgid "Episodes at the same time"
 msgstr "Afleveringen tegelijk"
 
-msgid "Redo finished episodes"
-msgstr "Voltooide afleveringen opnieuw doen"
-
 msgid "Pitch"
 msgstr "Toonhoogte"
 
 msgid "Automatic"
 msgstr "Automatisch"
 
-msgid "Keep the dub's pitch"
-msgstr "Toonhoogte van de nasynchronisatie behouden"
+msgid "Keep"
+msgstr "Behouden"
 
-msgid "Restore the original pitch"
-msgstr "Oorspronkelijke toonhoogte herstellen"
+msgid "Restore"
+msgstr "Herstellen"
 
 msgid "Engine"
 msgstr "Engine"
@@ -169,9 +160,6 @@ msgstr "Formaat"
 
 msgid "Match the reference's loudness"
 msgstr "Volume aanpassen aan de referentie"
-
-msgid "Dub's own loudness"
-msgstr "Eigen volume van de nasynchronisatie"
 
 msgid "Deep check"
 msgstr "Grondige controle"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Snelheid"
+
+msgid "Browse..."
+msgstr "Bladeren..."
+
+msgid "Options"
+msgstr "Opties"

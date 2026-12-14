@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Εκκαθάριση"
-
 msgid "Audio or video"
 msgstr "Ήχος ή βίντεο"
 
@@ -95,9 +92,6 @@ msgstr "Ένα επεισόδιο"
 msgid "Folder"
 msgstr "Φάκελος"
 
-msgid "Options"
-msgstr "Επιλογές"
-
 msgid "Reference"
 msgstr "Αναφορά"
 
@@ -128,20 +122,17 @@ msgstr "Φάκελος για τα αποτελέσματα"
 msgid "Episodes at the same time"
 msgstr "Ταυτόχρονα επεισόδια"
 
-msgid "Redo finished episodes"
-msgstr "Επανάληψη ολοκληρωμένων επεισοδίων"
-
 msgid "Pitch"
 msgstr "Τονικό ύψος"
 
 msgid "Automatic"
 msgstr "Αυτόματα"
 
-msgid "Keep the dub's pitch"
-msgstr "Διατήρηση τονικού ύψους μεταγλώττισης"
+msgid "Keep"
+msgstr "Διατήρηση"
 
-msgid "Restore the original pitch"
-msgstr "Επαναφορά αρχικού τονικού ύψους"
+msgid "Restore"
+msgstr "Επαναφορά"
 
 msgid "Engine"
 msgstr "Μηχανή"
@@ -169,9 +160,6 @@ msgstr "Μορφή"
 
 msgid "Match the reference's loudness"
 msgstr "Προσαρμογή έντασης στην αναφορά"
-
-msgid "Dub's own loudness"
-msgstr "Ένταση της ίδιας της μεταγλώττισης"
 
 msgid "Deep check"
 msgstr "Σε βάθος έλεγχος"
@@ -214,3 +202,12 @@ msgstr "NTSC / ταινία (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Ταινία (24 fps)"
+
+msgid "Speed"
+msgstr "Ταχύτητα"
+
+msgid "Browse..."
+msgstr "Αναζήτηση..."
+
+msgid "Options"
+msgstr "Επιλογές"

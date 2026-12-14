@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Очистити"
-
 msgid "Audio or video"
 msgstr "Аудіо або відео"
 
@@ -95,9 +92,6 @@ msgstr "Один епізод"
 msgid "Folder"
 msgstr "Тека"
 
-msgid "Options"
-msgstr "Параметри"
-
 msgid "Reference"
 msgstr "Оригінал"
 
@@ -128,20 +122,17 @@ msgstr "Тека для результатів"
 msgid "Episodes at the same time"
 msgstr "Епізодів одночасно"
 
-msgid "Redo finished episodes"
-msgstr "Переробити готові епізоди"
-
 msgid "Pitch"
 msgstr "Висота тону"
 
 msgid "Automatic"
 msgstr "Автоматично"
 
-msgid "Keep the dub's pitch"
-msgstr "Зберегти висоту тону дубляжу"
+msgid "Keep"
+msgstr "Зберегти"
 
-msgid "Restore the original pitch"
-msgstr "Відновити початкову висоту тону"
+msgid "Restore"
+msgstr "Відновити"
 
 msgid "Engine"
 msgstr "Рушій"
@@ -169,9 +160,6 @@ msgstr "Формат"
 
 msgid "Match the reference's loudness"
 msgstr "Вирівняти гучність за оригіналом"
-
-msgid "Dub's own loudness"
-msgstr "Власна гучність дубляжу"
 
 msgid "Deep check"
 msgstr "Глибока перевірка"
@@ -214,3 +202,12 @@ msgstr "NTSC / кіно (23,976 к/с)"
 
 msgid "Film (24 fps)"
 msgstr "Кіно (24 к/с)"
+
+msgid "Speed"
+msgstr "Швидкість"
+
+msgid "Browse..."
+msgstr "Огляд..."
+
+msgid "Options"
+msgstr "Параметри"

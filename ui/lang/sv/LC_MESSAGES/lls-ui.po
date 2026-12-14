@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Rensa"
-
 msgid "Audio or video"
 msgstr "Ljud eller video"
 
@@ -95,9 +92,6 @@ msgstr "Ett avsnitt"
 msgid "Folder"
 msgstr "Mapp"
 
-msgid "Options"
-msgstr "Alternativ"
-
 msgid "Reference"
 msgstr "Referens"
 
@@ -128,20 +122,17 @@ msgstr "Mapp för resultaten"
 msgid "Episodes at the same time"
 msgstr "Avsnitt samtidigt"
 
-msgid "Redo finished episodes"
-msgstr "Gör om färdiga avsnitt"
-
 msgid "Pitch"
 msgstr "Tonhöjd"
 
 msgid "Automatic"
 msgstr "Automatiskt"
 
-msgid "Keep the dub's pitch"
-msgstr "Behåll dubbningens tonhöjd"
+msgid "Keep"
+msgstr "Behåll"
 
-msgid "Restore the original pitch"
-msgstr "Återställ den ursprungliga tonhöjden"
+msgid "Restore"
+msgstr "Återställ"
 
 msgid "Engine"
 msgstr "Motor"
@@ -169,9 +160,6 @@ msgstr "Format"
 
 msgid "Match the reference's loudness"
 msgstr "Anpassa ljudstyrkan till referensen"
-
-msgid "Dub's own loudness"
-msgstr "Dubbningens egen ljudstyrka"
 
 msgid "Deep check"
 msgstr "Djupkontroll"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Hastighet"
+
+msgid "Browse..."
+msgstr "Bläddra..."
+
+msgid "Options"
+msgstr "Alternativ"
