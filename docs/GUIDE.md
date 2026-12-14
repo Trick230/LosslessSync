@@ -55,9 +55,12 @@ with `librubberband` for Apple Silicon).
 else the Tk one (`lls gui --tk` forces it). The native window holds no sync logic: it turns
 its choices into an `lls sync` or `lls batch` command line with `--progress` and shows the
 `@progress FRACTION LABEL` lines it prints, the log, and the report at the end. It offers one
-episode or a folder, the pitch (automatic, keep the dub's, restore the original), the
-keep-pitch engine, speed, what fills the parts missing from the source, output format,
-loudness matching, an MKV with the reference's video, and the deep verify for stems.
+episode or a folder, the pitch (keep the dub's, or restore the original), the
+keep-pitch engine, the reference's and the dub's frame rate (Automatic, NTSC / film 23.976,
+24 or PAL 25 fps; the window turns the pair into one exact `--speed` ratio; with only one of the two set, the speed is detected automatically), what fills the
+parts missing from the source, the output format (FLAC or WAV), the bit depth (16, 24 or
+32-bit float, the last for WAV only), the sample rate (the dub's, 44.1, 48 or 96 kHz),
+loudness matching, and the deep verify for stems.
 Cancel stops the whole process tree and removes the run's temporary folder; the last choices are kept in `.lls/ui-settings.txt`.
 Measured on Windows: an 11.7 MB binary, ~86 MB of memory 2 s after opening, open in under 2 s through `lls gui`.
 Slint is used under its royalty-free license for desktop applications (the "..." button at the top right opens the settings with its AboutSlint notice).
@@ -115,6 +118,8 @@ one finishes on the CPU.
 | `--fill` | `silence` | What fills gaps: `silence`, `ref` (the reference), or `me` (the reference with its vocals separated out around the gaps; needs the separation model, falls back to silence). The fill cross-fades under the pieces' edge fades |
 | `--fade-ms` | `300` | Fade at the edges of gaps |
 | `--fade-opening` | off | Also fade into the opening titles |
+| `--bit-depth` | `24` | `16`, `24` or `32f` for FLAC and WAV (16 gets triangular dither; `32f`, float, is WAV only and refused for FLAC) |
+| `--sample-rate` | the dub's | Resample the output to this rate in Hz, for example `48000` |
 | `--codec` | from extension | Override the output codec |
 | `--bitrate` | | Bitrate for lossy codecs, for example `448k` |
 | `--language` | `por` | Language tag of the output track |

@@ -235,8 +235,34 @@ def loudness(path: str, stream: AudioStream, intervals: list[tuple[float, float]
     return float(i.group(1)), float(p.group(1)) if "inf" not in p.group(1) else -200.0
 
 
-def encode(in_wav: str, out_path: str, codec: str, bitrate: str | None, language: str = "por"):
-    cmd = [tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-i", in_wav, *CODECS[codec]]
+def encode_args(codec: str, bit_depth: str | None = None, sample_rate: int | None = None
+                ) -> tuple[list[str], list[str]]:
+    """(encoder arguments, ffmpeg -af filter) for a codec at a bit depth ("16", "24", "32f";
+    None: the codec's default) and sample rate (None: the input's). Only FLAC and WAV have a
+    bit depth; 16 bit gets triangular dither. Raises MediaError for what a codec cannot hold."""
+    if bit_depth not in (None, "16", "24", "32f"):
+        raise MediaError(f"bit depth must be 16, 24 or 32f, not {bit_depth!r}")
+    if bit_depth == "32f" and codec == "flac":
+        raise MediaError("32-bit float needs WAV: FLAC holds 16 or 24 bit")
+    if sample_rate is not None and sample_rate <= 0:
+        raise MediaError(f"sample rate must be positive, not {sample_rate!r}")
+    args = list(CODECS[codec])
+    flt = []
+    if sample_rate:
+        flt.append(f"aresample={int(sample_rate)}:resampler=soxr:precision=28")
+    if codec in ("flac", "wav") and bit_depth == "16":
+        args = (["-c:a", "flac", "-sample_fmt", "s16", "-compression_level", "8"] if codec == "flac"
+                else ["-c:a", "pcm_s16le", "-rf64", "auto"])
+        flt.append("aresample=osf=s16:dither_method=triangular")
+    elif codec == "wav" and bit_depth == "32f":
+        args = ["-c:a", "pcm_f32le", "-rf64", "auto"]
+    return args, ["-af", ",".join(flt)] if flt else []
+
+
+def encode(in_wav: str, out_path: str, codec: str, bitrate: str | None, language: str = "por",
+           bit_depth: str | None = None, sample_rate: int | None = None):
+    args, flt = encode_args(codec, bit_depth, sample_rate)
+    cmd = [tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-i", in_wav, *flt, *args]
     if bitrate and codec not in ("flac", "wav"):
         cmd += ["-b:a", bitrate]
     if not out_path.lower().endswith((".wav", ".w64", ".ac3", ".eac3", ".ec3", ".aac")):

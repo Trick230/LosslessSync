@@ -152,12 +152,6 @@ msgstr "Stem scheiden (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Stem scheiden: voer eerst “lls setup --stems” uit"
 
-msgid "Speed"
-msgstr "Snelheid"
-
-msgid "Unchanged"
-msgstr "Ongewijzigd"
-
 msgid "Missing parts"
 msgstr "Ontbrekende delen"
 
@@ -179,9 +173,6 @@ msgstr "Volume aanpassen aan de referentie"
 msgid "Dub's own loudness"
 msgstr "Eigen volume van de nasynchronisatie"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Ook een MKV maken: referentie + gesynchroniseerd spoor"
-
 msgid "Deep check"
 msgstr "Grondige controle"
 
@@ -199,3 +190,27 @@ msgstr "Synchroniseren"
 
 msgid "Cancel"
 msgstr "Annuleren"
+
+msgid "Bit depth"
+msgstr "Bitdiepte"
+
+msgid "Sample rate"
+msgstr "Samplefrequentie"
+
+msgid "Same as the dub"
+msgstr "Zoals de nasynchronisatie"
+
+msgid "32-bit float"
+msgstr "32-bit float"
+
+msgid "Reference speed"
+msgstr "Snelheid van de referentie"
+
+msgid "Dub speed"
+msgstr "Snelheid van de nasynchronisatie"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"

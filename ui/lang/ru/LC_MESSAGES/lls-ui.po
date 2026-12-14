@@ -152,12 +152,6 @@ msgstr "Отделить голос (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Для отделения голоса сначала нужен «lls setup --stems»"
 
-msgid "Speed"
-msgstr "Скорость"
-
-msgid "Unchanged"
-msgstr "Без изменений"
-
 msgid "Missing parts"
 msgstr "Недостающие части"
 
@@ -179,9 +173,6 @@ msgstr "Выровнять громкость по оригиналу"
 msgid "Dub's own loudness"
 msgstr "Собственная громкость дубляжа"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Также создать MKV: оригинал + синхронизированный дубляж"
-
 msgid "Deep check"
 msgstr "Глубокая проверка"
 
@@ -199,3 +190,27 @@ msgstr "Синхронизировать"
 
 msgid "Cancel"
 msgstr "Отмена"
+
+msgid "Bit depth"
+msgstr "Разрядность"
+
+msgid "Sample rate"
+msgstr "Частота дискретизации"
+
+msgid "Same as the dub"
+msgstr "Как у дубляжа"
+
+msgid "32-bit float"
+msgstr "32-бит с плавающей запятой"
+
+msgid "Reference speed"
+msgstr "Скорость референса"
+
+msgid "Dub speed"
+msgstr "Скорость дубляжа"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / кино (23,976 к/с)"
+
+msgid "Film (24 fps)"
+msgstr "Кино (24 к/с)"

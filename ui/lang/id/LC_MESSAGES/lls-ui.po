@@ -152,12 +152,6 @@ msgstr "Pisahkan suara (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Pemisahan suara memerlukan “lls setup --stems” terlebih dahulu"
 
-msgid "Speed"
-msgstr "Kecepatan"
-
-msgid "Unchanged"
-msgstr "Tidak berubah"
-
 msgid "Missing parts"
 msgstr "Bagian yang hilang"
 
@@ -179,9 +173,6 @@ msgstr "Samakan kenyaringan dengan referensi"
 msgid "Dub's own loudness"
 msgstr "Kenyaringan sulih suara itu sendiri"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Buat juga MKV: referensi + sulih suara tersinkron"
-
 msgid "Deep check"
 msgstr "Pemeriksaan mendalam"
 
@@ -199,3 +190,27 @@ msgstr "Sinkronkan"
 
 msgid "Cancel"
 msgstr "Batal"
+
+msgid "Bit depth"
+msgstr "Kedalaman bit"
+
+msgid "Sample rate"
+msgstr "Laju sampel"
+
+msgid "Same as the dub"
+msgstr "Sama dengan dubbing"
+
+msgid "32-bit float"
+msgstr "Floating point 32-bit"
+
+msgid "Reference speed"
+msgstr "Kecepatan referensi"
+
+msgid "Dub speed"
+msgstr "Kecepatan dubbing"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"

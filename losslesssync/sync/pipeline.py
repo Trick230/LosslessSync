@@ -52,6 +52,8 @@ class Options:
     verify_deep: bool = False    # stems: verify also on the reference without its vocals
     codec: str | None = None
     bitrate: str | None = None
+    bit_depth: str | None = None   # flac/wav: 16 | 24 | 32f (wav only); None: 24
+    sample_rate: int | None = None  # resample the output (soxr); None: the dub's
     language: str = "por"
     mux: str | None = None
     report: str | None = None
@@ -181,6 +183,9 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
     next episode's while this one finishes); it is killed when the sync ends."""
     log = Log(log_fn)
     prog = progress or (lambda stage, frac: None)
+    if out_path and not opt.analyze_only:   # refuse a bad format before the long work
+        media.encode_args(opt.codec or media.EXT_CODEC.get(os.path.splitext(out_path)[1].lower(), "flac"),
+                          opt.bit_depth, opt.sample_rate)
     ref_streams = media.audio_streams(ref_path)
     src_streams = media.audio_streams(src_path)
     ref_st = media.pick_stream(ref_streams, opt.ref_track, opt.ref_langs, avoid=("por",))
@@ -409,7 +414,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 futures_wait([ref_loud])
             raise
         codec = opt.codec or media.EXT_CODEC.get(os.path.splitext(out_path)[1].lower(), "flac")
-        gain = (match_loudness(ref_loud, inter_wav, info, pieces, extra, codec, log, report)
+        gain = (match_loudness(ref_loud, inter_wav, info, pieces, extra, codec, log, report,
+                resampled=bool(opt.sample_rate) and opt.bit_depth != "32f")
                 if ref_loud else 1.0)
         n_out = int(round(ref_dur * info.sr))
         out_pieces = pieces + extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log)
@@ -430,7 +436,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         render(info, out_pieces, n_out, out_wav, fill, fade_ms=opt.fade_ms, gain=gain)
         # the encoder runs on one core: it works while verify measures the same file
         enc_pool = ThreadPoolExecutor(1)
-        enc = enc_pool.submit(media.encode, out_wav, out_path, codec, opt.bitrate, opt.language)
+        enc = enc_pool.submit(media.encode, out_wav, out_path, codec, opt.bitrate,
+                             opt.language, opt.bit_depth, opt.sample_rate)
         enc_pool.shutdown(wait=False)
         try:
             log("verifying result against the reference...")
@@ -539,7 +546,8 @@ def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[
     return out
 
 
-def match_loudness(ref_loud, inter_wav: str, info, pieces, extra, codec: str, log, report) -> float:
+def match_loudness(ref_loud, inter_wav: str, info, pieces, extra, codec: str, log, report,
+                   resampled: bool = False) -> float:
     """The constant gain that gives the synced track the reference's integrated loudness,
     both measured over the synced pieces only (the parts at their own speed included). One
     multiplier for the whole track: no compression or limiting, so the dynamics and the
@@ -567,7 +575,7 @@ def match_loudness(ref_loud, inter_wav: str, info, pieces, extra, codec: str, lo
     (ref_i, _), (src_i, _) = ref_loud, src_loud
     src_peak = _peak_dbfs(info)
     want = ref_i - src_i
-    room = max(-HEADROOM_DB.get(codec, HEADROOM_LOSSY_DB) - src_peak, 0.0)
+    room = max(-(HEADROOM_LOSSY_DB if resampled else HEADROOM_DB.get(codec, HEADROOM_LOSSY_DB)) - src_peak, 0.0)
     gain_db = min(want, room)
     log(f"  loudness: reference {ref_i:.1f} LUFS, source {src_i:.1f} LUFS (peak {src_peak:.1f} "
         f"dBFS) -> gain {gain_db:+.2f} dB"

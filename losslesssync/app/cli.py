@@ -32,6 +32,7 @@ def make_options(args, **extra) -> Options:
         rest_interval_ms=args.rest_interval_ms, sep_model_dir=args.sep_model_dir, fill=args.fill, fade_ms=args.fade_ms,
         fade_opening=args.fade_opening, match_loudness=args.match_loudness,
         verify_deep=args.verify_deep, codec=args.codec, bitrate=args.bitrate,
+        bit_depth=args.bit_depth, sample_rate=args.sample_rate,
         language=args.language, tmp_dir=args.tmp, **extra)
 
 
@@ -123,6 +124,10 @@ def add_common(s):
                         "more of the windows its dialogue hides (about a minute of GPU)")
     s.add_argument("--codec", choices=list(media.CODECS), help="override output codec")
     s.add_argument("--bitrate", help="bitrate for lossy codecs, e.g. 448k")
+    s.add_argument("--bit-depth", choices=["16", "24", "32f"],
+                   help="FLAC/WAV bit depth (default 24; 16 is dithered; 32f, float, is WAV only)")
+    s.add_argument("--sample-rate", type=int,
+                   help="resample the output to this rate in Hz, e.g. 48000 (default: the dub's)")
     s.add_argument("--language", default="por", help="language tag of the output track")
     s.add_argument("--tmp", help="directory for temporary files (default: next to output)")
     s.add_argument("--progress", action="store_true",

@@ -152,12 +152,6 @@ msgstr "Separera rösten (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Röstseparering kräver först ”lls setup --stems”"
 
-msgid "Speed"
-msgstr "Hastighet"
-
-msgid "Unchanged"
-msgstr "Oförändrad"
-
 msgid "Missing parts"
 msgstr "Delar som saknas"
 
@@ -179,9 +173,6 @@ msgstr "Anpassa ljudstyrkan till referensen"
 msgid "Dub's own loudness"
 msgstr "Dubbningens egen ljudstyrka"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Skapa även en MKV: referens + synkad dubbning"
-
 msgid "Deep check"
 msgstr "Djupkontroll"
 
@@ -199,3 +190,27 @@ msgstr "Synka"
 
 msgid "Cancel"
 msgstr "Avbryt"
+
+msgid "Bit depth"
+msgstr "Bitdjup"
+
+msgid "Sample rate"
+msgstr "Samplingsfrekvens"
+
+msgid "Same as the dub"
+msgstr "Samma som dubbningen"
+
+msgid "32-bit float"
+msgstr "32-bitars flyttal"
+
+msgid "Reference speed"
+msgstr "Referensens hastighet"
+
+msgid "Dub speed"
+msgstr "Dubbningens hastighet"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"

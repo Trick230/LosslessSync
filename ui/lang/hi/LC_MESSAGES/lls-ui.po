@@ -152,12 +152,6 @@ msgstr "आवाज़ अलग करें (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "आवाज़ अलग करने के लिए पहले “lls setup --stems” चलाएँ"
 
-msgid "Speed"
-msgstr "गति"
-
-msgid "Unchanged"
-msgstr "अपरिवर्तित"
-
 msgid "Missing parts"
 msgstr "गायब हिस्से"
 
@@ -179,9 +173,6 @@ msgstr "आवाज़ का स्तर मूल के बराबर क
 msgid "Dub's own loudness"
 msgstr "डबिंग का अपना आवाज़ स्तर"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "MKV भी बनाएँ: मूल + सिंक की गई डबिंग"
-
 msgid "Deep check"
 msgstr "गहन जाँच"
 
@@ -199,3 +190,27 @@ msgstr "सिंक करें"
 
 msgid "Cancel"
 msgstr "रद्द करें"
+
+msgid "Bit depth"
+msgstr "बिट गहराई"
+
+msgid "Sample rate"
+msgstr "सैंपल दर"
+
+msgid "Same as the dub"
+msgstr "डब के समान"
+
+msgid "32-bit float"
+msgstr "32-बिट फ़्लोट"
+
+msgid "Reference speed"
+msgstr "संदर्भ की गति"
+
+msgid "Dub speed"
+msgstr "डब की गति"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / फ़िल्म (23.976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "फ़िल्म (24 fps)"

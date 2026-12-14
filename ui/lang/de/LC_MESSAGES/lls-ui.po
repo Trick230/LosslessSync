@@ -152,12 +152,6 @@ msgstr "Stimme trennen (Stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Die Stimmtrennung benötigt zuerst „lls setup --stems“"
 
-msgid "Speed"
-msgstr "Geschwindigkeit"
-
-msgid "Unchanged"
-msgstr "Unverändert"
-
 msgid "Missing parts"
 msgstr "Fehlende Teile"
 
@@ -179,9 +173,6 @@ msgstr "Lautstärke an die Referenz anpassen"
 msgid "Dub's own loudness"
 msgstr "Eigene Lautstärke der Synchronfassung"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Zusätzlich MKV erstellen: Referenz + abgeglichene Fassung"
-
 msgid "Deep check"
 msgstr "Gründliche Prüfung"
 
@@ -199,3 +190,27 @@ msgstr "Abgleichen"
 
 msgid "Cancel"
 msgstr "Abbrechen"
+
+msgid "Bit depth"
+msgstr "Bittiefe"
+
+msgid "Sample rate"
+msgstr "Abtastrate"
+
+msgid "Same as the dub"
+msgstr "Wie die Synchronspur"
+
+msgid "32-bit float"
+msgstr "32-Bit-Gleitkomma"
+
+msgid "Reference speed"
+msgstr "Geschwindigkeit der Referenz"
+
+msgid "Dub speed"
+msgstr "Geschwindigkeit der Synchronspur"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / Film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"

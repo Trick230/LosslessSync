@@ -14,12 +14,16 @@ use std::time::{Duration, Instant, SystemTime};
 
 slint::include_modules!();
 
-const PITCH: [&str; 3] = ["auto", "keep", "resample"];
+const PITCH: [&str; 2] = ["keep", "resample"];
 // "Automatic" is the CLI's auto: Signalsmith when lls-dsp has it, else WSOLA
 const ENGINE: [&str; 4] = ["auto", "stems", "wsola", "rubberband"];
-const SPEED: [&str; 5] = ["auto", "pal", "pal24", "ntsc", "1"];
+/// Frame rates of the speed choices as exact fractions; index 0 is 23.976 (the window's 0 is Automatic).
+const RATES: [(u64, u64); 3] = [(24000, 1001), (24, 1), (25, 1)];
+const BIT_DEPTH: [&str; 3] = ["16", "24", "32f"];
+/// Hz of the sample rate choices; index 0 keeps the dub's.
+const SAMPLE_RATE: [u32; 4] = [0, 44100, 48000, 96000];
 const FILL: [&str; 3] = ["silence", "ref", "me"];
-const FORMAT: [&str; 5] = ["flac", "wav", "ac3", "eac3", "m4a"];
+const FORMAT: [&str; 2] = ["flac", "wav"];
 /// The window's languages: the folder in lang/ ("en": the texts in app.slint) and its own name.
 /// English is the default whatever the system's language; the choice is saved.
 const LANGUAGES: [(&str, &str); 24] = [
@@ -223,13 +227,15 @@ fn save_settings(root: &Path, w: &AppWindow) {
         ("jobs", w.get_jobs().to_string()),
         ("pitch", w.get_pitch().to_string()),
         ("engine", w.get_engine().to_string()),
-        ("speed", w.get_speed().to_string()),
+        ("ref-speed", w.get_ref_speed().to_string()),
+        ("dub-speed", w.get_dub_speed().to_string()),
         ("fill", w.get_fill().to_string()),
         ("format", w.get_format().to_string()),
-        ("mux", w.get_mux().to_string()),
+        ("bit-depth", w.get_bit_depth().to_string()),
+        ("sample-rate", w.get_sample_rate().to_string()),
         ("loudness", w.get_loudness().to_string()),
         ("verify-deep", w.get_verify_deep().to_string()),
-        ("settings", "2".to_string()),
+        ("settings", "3".to_string()),
     ];
     let text: String = s.iter().map(|(k, v)| format!("{k}={}\n", v.replace('\n', " "))).collect();
     let _ = std::fs::create_dir_all(root.join(".lls"));
@@ -251,12 +257,41 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     if let Some(v) = text("out-dir") { w.set_out_dir(v) }
     if let Some(v) = boolean("overwrite") { w.set_overwrite(v) }
     if let Some(v) = int("jobs", 9).filter(|v| *v >= 1) { w.set_jobs(v) }
-    if let Some(v) = int("pitch", PITCH.len() as i32) { w.set_pitch(v) }
+    // before `settings=3`: more formats, a speed list, an automatic pitch and an MKV switch
+    if s.get("settings").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0) < 3 {
+        let old = |k: &str| s.get(k).and_then(|v| v.parse::<i32>().ok());
+        if let Some(f) = old("format") {
+            w.set_format(if f >= 2 { 0 } else { f.max(0) });
+            let o = w.get_out_file().to_string();
+            if f >= 2 && !o.trim().is_empty() {
+                w.set_out_file(Path::new(&o).with_extension(ext(&w)).to_string_lossy().into_owned().into());
+            }
+        }
+        if let Some(p) = old("pitch") {
+            w.set_pitch(i32::from(p != 1));
+        }
+        // old speeds: auto, pal, pal24, ntsc, 1 -> (reference, dub); 1 is the first rate, 2 the second...
+        let (r, d) = match old("speed") {
+            Some(1) => (1, 3),
+            Some(2) => (2, 3),
+            Some(3) => (3, 1),
+            Some(4) => (3, 3),
+            _ => (0, 0),
+        };
+        if old("speed").is_some() {
+            w.set_ref_speed(r);
+            w.set_dub_speed(d);
+        }
+    } else {
+        if let Some(v) = int("pitch", PITCH.len() as i32) { w.set_pitch(v) }
+        if let Some(v) = int("format", FORMAT.len() as i32) { w.set_format(v) }
+    }
     if let Some(v) = int("engine", ENGINE.len() as i32) { w.set_engine(v) }
-    if let Some(v) = int("speed", SPEED.len() as i32) { w.set_speed(v) }
+    if let Some(v) = int("ref-speed", RATES.len() as i32 + 1) { w.set_ref_speed(v) }
+    if let Some(v) = int("dub-speed", RATES.len() as i32 + 1) { w.set_dub_speed(v) }
     if let Some(v) = int("fill", FILL.len() as i32) { w.set_fill(v) }
-    if let Some(v) = int("format", FORMAT.len() as i32) { w.set_format(v) }
-    if let Some(v) = boolean("mux") { w.set_mux(v) }
+    if let Some(v) = int("bit-depth", BIT_DEPTH.len() as i32) { w.set_bit_depth(v) }
+    if let Some(v) = int("sample-rate", SAMPLE_RATE.len() as i32) { w.set_sample_rate(v) }
     if let Some(v) = boolean("loudness") { w.set_loudness(v) }
     if let Some(v) = boolean("verify-deep") { w.set_verify_deep(v) }
     // settings from before `settings=2` stored the default output path (of a dub that may be
@@ -279,10 +314,16 @@ fn apply_language(w: &AppWindow) {
     if let Err(e) = slint::select_bundled_translation(pick_language(w.get_language())) {
         eprintln!("language: {e}");
     }
-    // one family for the whole window (elsewhere the system default); Segoe UI has no
+    // one family for the whole window (elsewhere the system default); Segoe UI (Variable Text when installed) has no
     // Chinese, and the fallback would pick a Japanese font that lacks simplified characters
     #[cfg(windows)]
-    w.set_ui_font(if pick_language(w.get_language()) == "zh_CN" { "Microsoft YaHei UI" } else { "Segoe UI" }.into());
+    w.set_ui_font(if pick_language(w.get_language()) == "zh_CN" {
+        "Microsoft YaHei UI"
+    } else if Path::new(&std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into())).join("Fonts").join("SegUIVar.ttf").exists() {
+        "Segoe UI Variable Text"
+    } else {
+        "Segoe UI"
+    }.into());
 }
 
 fn modified(p: &Path) -> Option<SystemTime> {
@@ -352,30 +393,38 @@ fn same_path(a: &str, b: &str) -> bool {
     }
 }
 
-/// What a one-episode run writes, from the absolute reference, dub and output: the output, the
-/// MKV (`--mux`) and the report. None may be the reference or the dub: an MKV that would be
-/// gets `_synced` in its name; an output or report that would be one is refused (Err: the state
-/// that says so).
-fn plan_outputs(r: &str, s: &str, o: &str, mux_on: bool) -> Result<(String, String, PathBuf), &'static str> {
+/// What a one-episode run writes, from the absolute reference, dub and output: the output and
+/// the report. Neither may be the reference or the dub (Err: the state that says so).
+fn plan_outputs(r: &str, s: &str, o: &str) -> Result<(String, PathBuf), &'static str> {
     let input = |p: &str| same_path(p, r) || same_path(p, s);
     if input(o) {
         return Err("same-file");
     }
-    let base = Path::new(o).with_extension("");
-    let report = format!("{}.html", base.display());
+    let report = format!("{}.html", Path::new(o).with_extension("").display());
     if input(&report) || same_path(&report, o) {
         return Err("same-file");
     }
-    let mut mux = format!("{}.mkv", base.display());
-    if mux_on {
-        if input(&mux) || same_path(&mux, o) {
-            mux = format!("{}_synced.mkv", base.display());
-        }
-        if input(&mux) || same_path(&mux, o) {
-            return Err("same-file");
-        }
+    Ok((o.to_string(), PathBuf::from(report)))
+}
+
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// `--speed` from the reference's and the dub's frame rate (0: Automatic, then 1..=3 index
+/// RATES): auto, 1 when equal, else the exact reduced fraction dub / reference.
+fn speed_arg(r: i32, d: i32) -> String {
+    if r <= 0 || d <= 0 {
+        return "auto".into();
     }
-    Ok((o.to_string(), mux, PathBuf::from(report)))
+    if r == d {
+        return "1".into();
+    }
+    let (rn, rd) = RATES[(r as usize - 1).min(RATES.len() - 1)];
+    let (dn, dd) = RATES[(d as usize - 1).min(RATES.len() - 1)];
+    let (n, m) = (dn * rd, dd * rn);
+    let g = gcd(n, m);
+    format!("{}/{}", n / g, m / g)
 }
 
 /// The lls arguments for the window's state, the report it will write and the output folder;
@@ -383,6 +432,7 @@ fn plan_outputs(r: &str, s: &str, o: &str, mux_on: bool) -> Result<(String, Stri
 fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static str> {
     let mut a: Vec<String> = vec![];
     let (report, out_dir);
+    let flac;
     if w.get_mode() == 0 {
         let (r, s, o) = (w.get_ref_file().to_string(), w.get_src_file().to_string(), w.get_out_file().to_string());
         if r.trim().is_empty() || s.trim().is_empty() {
@@ -390,14 +440,12 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static
         }
         let (r, s) = (abs(&r), abs(&s));
         let o = if o.trim().is_empty() { default_output(&s, ext(w)) } else { abs(&o) };
-        let (o, mux, rep) = plan_outputs(&r, &s, &o, w.get_mux())?;
+        let (o, rep) = plan_outputs(&r, &s, &o)?;
         report = rep;
         out_dir = Path::new(&o).parent().map(Path::to_path_buf).unwrap_or_default();
+        flac = Path::new(&o).extension().is_some_and(|e| e.eq_ignore_ascii_case("flac") || e.eq_ignore_ascii_case("mka"));
         a.extend(["sync".into(), "--ref".into(), r, "--src".into(), s, "-o".into(), o]);
         a.extend(["--report".into(), report.to_string_lossy().into_owned()]);
-        if w.get_mux() {
-            a.extend(["--mux".into(), mux]);
-        }
     } else {
         let (r, s, o) = (w.get_ref_dir().to_string(), w.get_src_dir().to_string(), w.get_out_dir().to_string());
         if r.trim().is_empty() || o.trim().is_empty() {
@@ -407,6 +455,7 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static
         let s = if s.trim().is_empty() { s } else { abs(&s) };
         out_dir = PathBuf::from(&o);
         report = out_dir.join("index.html");
+        flac = w.get_format() == 0;
         a.extend(["batch".into(), "--ref-dir".into(), r]);
         if !s.trim().is_empty() {
             a.extend(["--src-dir".into(), s]);
@@ -415,17 +464,22 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static
         if w.get_overwrite() {
             a.push("--overwrite".into());
         }
-        if w.get_mux() {
-            a.push("--mux".into());
-        }
     }
     a.extend(["--progress".into(), "--pitch".into(), pick(&PITCH, w.get_pitch()).into()]);
-    let keep = w.get_pitch() == 1; // the engine only matters when the pitch is kept
+    let keep = w.get_pitch() == 0; // the engine only matters when the pitch is kept
     let engine = pick(&ENGINE, w.get_engine());
     if keep {
         a.extend(["--keep-engine".into(), engine.into()]);
     }
-    a.extend(["--speed".into(), pick(&SPEED, w.get_speed()).into()]);
+    a.extend(["--speed".into(), speed_arg(w.get_ref_speed(), w.get_dub_speed())]);
+    // 32-bit float is WAV only: FLAC gets 24
+    let depth = if flac && w.get_bit_depth() > 1 { 1 } else { w.get_bit_depth() };
+    if depth != 1 {
+        a.extend(["--bit-depth".into(), pick(&BIT_DEPTH, depth).into()]);
+    }
+    if w.get_sample_rate() > 0 {
+        a.extend(["--sample-rate".into(), SAMPLE_RATE[(w.get_sample_rate() as usize).min(SAMPLE_RATE.len() - 1)].to_string()]);
+    }
     a.extend(["--fill".into(), pick(&FILL, w.get_fill()).into()]);
     if !w.get_loudness() {
         a.push("--no-match-loudness".into());
@@ -860,26 +914,31 @@ mod tests {
     }
 
     #[test]
-    fn mux_never_replaces_an_input() {
+    fn report_sits_next_to_the_output() {
         let (r, s) = (p("ref.mka"), p("ep1.mkv"));
-        let (out, mux, rep) = plan_outputs(&r, &s, &p("ep1.flac"), true).unwrap();
+        let (out, rep) = plan_outputs(&r, &s, &p("ep1.flac")).unwrap();
         assert_eq!(out, p("ep1.flac"));
-        assert_eq!(mux, p("ep1_synced.mkv"));
         assert_eq!(rep, PathBuf::from(p("ep1.html")));
-        assert_eq!(plan_outputs(&p("ep1.mkv"), &p("dub.ts"), &p("ep1.wav"), true).unwrap().1, p("ep1_synced.mkv"));
-        assert_eq!(plan_outputs(&r, &s, &p("ep1_synced.flac"), true).unwrap().1, p("ep1_synced.mkv"));
-        // MKV off: its name is not checked
-        assert!(plan_outputs(&r, &s, &p("ep1.flac"), false).is_ok());
+    }
+
+    #[test]
+    fn speed_arg_fractions() {
+        assert_eq!(speed_arg(1, 3), "1001/960");
+        assert_eq!(speed_arg(2, 3), "25/24");
+        assert_eq!(speed_arg(3, 1), "960/1001");
+        assert_eq!(speed_arg(2, 2), "1");
+        assert_eq!(speed_arg(0, 3), "auto");
+        assert_eq!(speed_arg(3, 0), "auto");
     }
 
     #[test]
     fn output_equal_to_an_input_is_refused() {
         let (r, s) = (p("ref.flac"), p("ep1.flac"));
-        assert_eq!(plan_outputs(&r, &s, &s, false), Err("same-file"));
-        assert_eq!(plan_outputs(&r, &s, &r, true), Err("same-file"));
-        assert_eq!(plan_outputs(&p("ep1.html"), &s, &p("ep1.wav"), false), Err("same-file"));
+        assert_eq!(plan_outputs(&r, &s, &s), Err("same-file"));
+        assert_eq!(plan_outputs(&r, &s, &r), Err("same-file"));
+        assert_eq!(plan_outputs(&p("ep1.html"), &s, &p("ep1.wav")), Err("same-file"));
         // the output is the report
-        assert_eq!(plan_outputs(&r, &p("dub.ts"), &p("x.html"), false), Err("same-file"));
+        assert_eq!(plan_outputs(&r, &p("dub.ts"), &p("x.html")), Err("same-file"));
     }
 
     #[test]
@@ -891,13 +950,10 @@ mod tests {
         let odd = dir.join("sub").join("..").join("ep1.mkv").to_string_lossy().into_owned();
         let plain = f.to_string_lossy().into_owned();
         assert!(same_path(&odd, &plain));
-        assert_eq!(plan_outputs("/nope/ref.mka", &plain, &odd, false), Err("same-file"));
+        assert_eq!(plan_outputs("/nope/ref.mka", &plain, &odd), Err("same-file"));
         // an output that does not exist yet, spelled with `..`
         let new_odd = dir.join("sub").join("..").join("new.flac").to_string_lossy().into_owned();
         assert!(same_path(&new_odd, &dir.join("new.flac").to_string_lossy()));
-        // the MKV that would overwrite the dub, spelled differently
-        let (_, mux, _) = plan_outputs("/nope/ref.mka", &plain, &dir.join("sub").join("..").join("ep1.flac").to_string_lossy(), true).unwrap();
-        assert!(mux.ends_with("ep1_synced.mkv"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -905,6 +961,6 @@ mod tests {
     #[test]
     fn windows_paths_compare_without_case() {
         assert!(same_path("C:\\A\\Ep1.FLAC", "c:/a/ep1.flac"));
-        assert_eq!(plan_outputs(&p("ref.mka"), &p("Ep1.flac"), &p("ep1.FLAC"), false), Err("same-file"));
+        assert_eq!(plan_outputs(&p("ref.mka"), &p("Ep1.flac"), &p("ep1.FLAC")), Err("same-file"));
     }
 }
