@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Обзор…"
+msgid "Clear"
+msgstr "Очистить"
 
 msgid "Audio or video"
 msgstr "Аудио или видео"
@@ -50,9 +50,6 @@ msgstr "Готово"
 msgid "Failed"
 msgstr "Ошибка"
 
-msgid "Ready"
-msgstr "Готово к работе"
-
 msgid "Cancelled"
 msgstr "Отменено"
 
@@ -67,6 +64,9 @@ msgstr "Выберите оригинал и дубляж"
 
 msgid "Choose the reference and output folders"
 msgstr "Выберите папку с оригиналом и папку вывода"
+
+msgid "The output cannot be one of the input files"
+msgstr "Результат не может совпадать с одним из входных файлов"
 
 msgid "Cannot write to the output folder"
 msgstr "Не удаётся записать в папку вывода"
@@ -86,14 +86,17 @@ msgstr "Лицензия MIT"
 msgid "Language"
 msgstr "Язык"
 
-msgid "About"
-msgstr "О программе"
+msgid "Settings"
+msgstr "Настройки"
 
 msgid "One episode"
 msgstr "Один эпизод"
 
 msgid "Folder"
 msgstr "Папка"
+
+msgid "Options"
+msgstr "Параметры"
 
 msgid "Reference"
 msgstr "Оригинал"
@@ -110,14 +113,14 @@ msgstr "Запись для синхронизации"
 msgid "Output"
 msgstr "Вывод"
 
-msgid "Empty: next to the dub"
-msgstr "Пусто: рядом с дубляжом"
+msgid "Next to the dub"
+msgstr "Рядом с дубляжом"
 
 msgid "Folder with the original episodes"
 msgstr "Папка с оригинальными эпизодами"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Пусто: та же папка (EN/PT в именах)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Та же папка (EN/PT в именах)"
 
 msgid "Folder for the results"
 msgstr "Папка для результатов"
@@ -173,11 +176,14 @@ msgstr "Формат"
 msgid "Match the reference's loudness"
 msgstr "Выровнять громкость по оригиналу"
 
+msgid "Dub's own loudness"
+msgstr "Собственная громкость дубляжа"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Также создать MKV: оригинал + синхронизированный дубляж"
 
-msgid "Deep check (stems only)"
-msgstr "Глубокая проверка (только со stems)"
+msgid "Deep check"
+msgstr "Глубокая проверка"
 
 msgid "Show log"
 msgstr "Показать журнал"

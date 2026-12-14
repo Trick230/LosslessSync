@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "استعراض…"
+msgid "Clear"
+msgstr "مسح"
 
 msgid "Audio or video"
 msgstr "صوت أو فيديو"
@@ -50,9 +50,6 @@ msgstr "تم"
 msgid "Failed"
 msgstr "فشل"
 
-msgid "Ready"
-msgstr "جاهز"
-
 msgid "Cancelled"
 msgstr "أُلغي"
 
@@ -67,6 +64,9 @@ msgstr "اختر المرجع والدبلجة"
 
 msgid "Choose the reference and output folders"
 msgstr "اختر مجلد المرجع ومجلد الإخراج"
+
+msgid "The output cannot be one of the input files"
+msgstr "لا يمكن أن يكون الملف الناتج أحد ملفات الإدخال"
 
 msgid "Cannot write to the output folder"
 msgstr "تتعذر الكتابة في مجلد الإخراج"
@@ -86,14 +86,17 @@ msgstr "رخصة MIT"
 msgid "Language"
 msgstr "اللغة"
 
-msgid "About"
-msgstr "حول"
+msgid "Settings"
+msgstr "الإعدادات"
 
 msgid "One episode"
 msgstr "حلقة واحدة"
 
 msgid "Folder"
 msgstr "مجلد"
+
+msgid "Options"
+msgstr "خيارات"
 
 msgid "Reference"
 msgstr "المرجع"
@@ -110,14 +113,14 @@ msgstr "التسجيل المطلوب مزامنته"
 msgid "Output"
 msgstr "الإخراج"
 
-msgid "Empty: next to the dub"
-msgstr "فارغ: بجانب الدبلجة"
+msgid "Next to the dub"
+msgstr "بجانب الدبلجة"
 
 msgid "Folder with the original episodes"
 msgstr "مجلد الحلقات الأصلية"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "فارغ: المجلد نفسه (EN/PT في الأسماء)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "المجلد نفسه (EN/PT في الأسماء)"
 
 msgid "Folder for the results"
 msgstr "مجلد النتائج"
@@ -173,11 +176,14 @@ msgstr "التنسيق"
 msgid "Match the reference's loudness"
 msgstr "مطابقة مستوى الصوت مع المرجع"
 
+msgid "Dub's own loudness"
+msgstr "مستوى صوت الدبلجة نفسها"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "إنشاء ملف MKV أيضاً: المرجع + الدبلجة المتزامنة"
 
-msgid "Deep check (stems only)"
-msgstr "فحص معمّق (مع stems فقط)"
+msgid "Deep check"
+msgstr "فحص معمّق"
 
 msgid "Show log"
 msgstr "إظهار السجل"

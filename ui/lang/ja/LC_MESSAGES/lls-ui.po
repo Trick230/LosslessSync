@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "参照…"
+msgid "Clear"
+msgstr "クリア"
 
 msgid "Audio or video"
 msgstr "音声または動画"
@@ -50,9 +50,6 @@ msgstr "完了"
 msgid "Failed"
 msgstr "失敗"
 
-msgid "Ready"
-msgstr "準備完了"
-
 msgid "Cancelled"
 msgstr "キャンセルしました"
 
@@ -67,6 +64,9 @@ msgstr "リファレンスと吹き替えを選択してください"
 
 msgid "Choose the reference and output folders"
 msgstr "リファレンスと出力のフォルダーを選択してください"
+
+msgid "The output cannot be one of the input files"
+msgstr "出力先を入力ファイルのいずれかにすることはできません"
 
 msgid "Cannot write to the output folder"
 msgstr "出力フォルダーに書き込めません"
@@ -86,14 +86,17 @@ msgstr "MIT ライセンス"
 msgid "Language"
 msgstr "言語"
 
-msgid "About"
-msgstr "このアプリについて"
+msgid "Settings"
+msgstr "設定"
 
 msgid "One episode"
 msgstr "1 エピソード"
 
 msgid "Folder"
 msgstr "フォルダー"
+
+msgid "Options"
+msgstr "オプション"
 
 msgid "Reference"
 msgstr "リファレンス"
@@ -110,14 +113,14 @@ msgstr "同期する録音"
 msgid "Output"
 msgstr "出力"
 
-msgid "Empty: next to the dub"
-msgstr "空欄：吹き替えと同じ場所"
+msgid "Next to the dub"
+msgstr "吹き替えと同じ場所"
 
 msgid "Folder with the original episodes"
 msgstr "オリジナルのエピソードのフォルダー"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "空欄：同じフォルダー（名前に EN/PT）"
+msgid "Same folder (EN/PT in the names)"
+msgstr "同じフォルダー（名前に EN/PT）"
 
 msgid "Folder for the results"
 msgstr "結果を保存するフォルダー"
@@ -173,11 +176,14 @@ msgstr "形式"
 msgid "Match the reference's loudness"
 msgstr "音量をリファレンスに合わせる"
 
+msgid "Dub's own loudness"
+msgstr "吹き替え自身の音量"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "MKV も作成：リファレンス＋同期した吹き替え"
 
-msgid "Deep check (stems only)"
-msgstr "詳細チェック（stems のみ）"
+msgid "Deep check"
+msgstr "詳細チェック"
 
 msgid "Show log"
 msgstr "ログを表示"

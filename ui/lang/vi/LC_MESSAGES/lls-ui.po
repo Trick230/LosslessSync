@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Duyệt…"
+msgid "Clear"
+msgstr "Xóa"
 
 msgid "Audio or video"
 msgstr "Âm thanh hoặc video"
@@ -50,9 +50,6 @@ msgstr "Xong"
 msgid "Failed"
 msgstr "Thất bại"
 
-msgid "Ready"
-msgstr "Sẵn sàng"
-
 msgid "Cancelled"
 msgstr "Đã hủy"
 
@@ -67,6 +64,9 @@ msgstr "Chọn bản gốc và bản lồng tiếng"
 
 msgid "Choose the reference and output folders"
 msgstr "Chọn thư mục bản gốc và thư mục đầu ra"
+
+msgid "The output cannot be one of the input files"
+msgstr "Tệp đầu ra không thể là một trong các tệp đầu vào"
 
 msgid "Cannot write to the output folder"
 msgstr "Không thể ghi vào thư mục đầu ra"
@@ -86,14 +86,17 @@ msgstr "Giấy phép MIT"
 msgid "Language"
 msgstr "Ngôn ngữ"
 
-msgid "About"
-msgstr "Giới thiệu"
+msgid "Settings"
+msgstr "Cài đặt"
 
 msgid "One episode"
 msgstr "Một tập"
 
 msgid "Folder"
 msgstr "Thư mục"
+
+msgid "Options"
+msgstr "Tùy chọn"
 
 msgid "Reference"
 msgstr "Bản gốc"
@@ -110,14 +113,14 @@ msgstr "Bản ghi cần đồng bộ"
 msgid "Output"
 msgstr "Đầu ra"
 
-msgid "Empty: next to the dub"
-msgstr "Để trống: cạnh bản lồng tiếng"
+msgid "Next to the dub"
+msgstr "Cạnh bản lồng tiếng"
 
 msgid "Folder with the original episodes"
 msgstr "Thư mục chứa các tập gốc"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Để trống: cùng thư mục (EN/PT trong tên)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Cùng thư mục (EN/PT trong tên)"
 
 msgid "Folder for the results"
 msgstr "Thư mục chứa kết quả"
@@ -173,11 +176,14 @@ msgstr "Định dạng"
 msgid "Match the reference's loudness"
 msgstr "Khớp độ lớn âm thanh với bản gốc"
 
+msgid "Dub's own loudness"
+msgstr "Độ lớn riêng của bản lồng tiếng"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Tạo thêm MKV: bản gốc + bản lồng tiếng đã đồng bộ"
 
-msgid "Deep check (stems only)"
-msgstr "Kiểm tra kỹ (chỉ với stems)"
+msgid "Deep check"
+msgstr "Kiểm tra kỹ"
 
 msgid "Show log"
 msgstr "Hiện nhật ký"

@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Bladeren…"
+msgid "Clear"
+msgstr "Wissen"
 
 msgid "Audio or video"
 msgstr "Audio of video"
@@ -50,9 +50,6 @@ msgstr "Klaar"
 msgid "Failed"
 msgstr "Mislukt"
 
-msgid "Ready"
-msgstr "Gereed"
-
 msgid "Cancelled"
 msgstr "Geannuleerd"
 
@@ -67,6 +64,9 @@ msgstr "Kies de referentie en de nasynchronisatie"
 
 msgid "Choose the reference and output folders"
 msgstr "Kies de referentie- en uitvoermap"
+
+msgid "The output cannot be one of the input files"
+msgstr "De uitvoer mag niet een van de invoerbestanden zijn"
 
 msgid "Cannot write to the output folder"
 msgstr "Kan niet naar de uitvoermap schrijven"
@@ -86,14 +86,17 @@ msgstr "MIT-licentie"
 msgid "Language"
 msgstr "Taal"
 
-msgid "About"
-msgstr "Info"
+msgid "Settings"
+msgstr "Instellingen"
 
 msgid "One episode"
 msgstr "Eén aflevering"
 
 msgid "Folder"
 msgstr "Map"
+
+msgid "Options"
+msgstr "Opties"
 
 msgid "Reference"
 msgstr "Referentie"
@@ -110,14 +113,14 @@ msgstr "De te synchroniseren opname"
 msgid "Output"
 msgstr "Uitvoer"
 
-msgid "Empty: next to the dub"
-msgstr "Leeg: naast de nasynchronisatie"
+msgid "Next to the dub"
+msgstr "Naast de nasynchronisatie"
 
 msgid "Folder with the original episodes"
 msgstr "Map met de originele afleveringen"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Leeg: dezelfde map (EN/PT in de namen)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Dezelfde map (EN/PT in de namen)"
 
 msgid "Folder for the results"
 msgstr "Map voor de resultaten"
@@ -173,11 +176,14 @@ msgstr "Formaat"
 msgid "Match the reference's loudness"
 msgstr "Volume aanpassen aan de referentie"
 
+msgid "Dub's own loudness"
+msgstr "Eigen volume van de nasynchronisatie"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Ook een MKV maken: referentie + gesynchroniseerd spoor"
 
-msgid "Deep check (stems only)"
-msgstr "Grondige controle (alleen met stems)"
+msgid "Deep check"
+msgstr "Grondige controle"
 
 msgid "Show log"
 msgstr "Logboek tonen"

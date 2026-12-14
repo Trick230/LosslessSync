@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Examinar…"
+msgid "Clear"
+msgstr "Borrar"
 
 msgid "Audio or video"
 msgstr "Audio o vídeo"
@@ -50,9 +50,6 @@ msgstr "Listo"
 msgid "Failed"
 msgstr "Error"
 
-msgid "Ready"
-msgstr "Preparado"
-
 msgid "Cancelled"
 msgstr "Cancelado"
 
@@ -67,6 +64,9 @@ msgstr "Elige la referencia y el doblaje"
 
 msgid "Choose the reference and output folders"
 msgstr "Elige las carpetas de referencia y de salida"
+
+msgid "The output cannot be one of the input files"
+msgstr "La salida no puede ser uno de los archivos de entrada"
 
 msgid "Cannot write to the output folder"
 msgstr "No se puede escribir en la carpeta de salida"
@@ -86,14 +86,17 @@ msgstr "Licencia MIT"
 msgid "Language"
 msgstr "Idioma"
 
-msgid "About"
-msgstr "Acerca de"
+msgid "Settings"
+msgstr "Ajustes"
 
 msgid "One episode"
 msgstr "Un episodio"
 
 msgid "Folder"
 msgstr "Carpeta"
+
+msgid "Options"
+msgstr "Opciones"
 
 msgid "Reference"
 msgstr "Referencia"
@@ -110,14 +113,14 @@ msgstr "La grabación que se sincroniza"
 msgid "Output"
 msgstr "Salida"
 
-msgid "Empty: next to the dub"
-msgstr "Vacío: junto al doblaje"
+msgid "Next to the dub"
+msgstr "Junto al doblaje"
 
 msgid "Folder with the original episodes"
 msgstr "Carpeta con los episodios originales"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Vacío: la misma carpeta (EN/PT en los nombres)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "La misma carpeta (EN/PT en los nombres)"
 
 msgid "Folder for the results"
 msgstr "Carpeta para los resultados"
@@ -173,11 +176,14 @@ msgstr "Formato"
 msgid "Match the reference's loudness"
 msgstr "Igualar el volumen al de la referencia"
 
+msgid "Dub's own loudness"
+msgstr "Volumen propio del doblaje"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Crear también un MKV: referencia + doblaje sincronizado"
 
-msgid "Deep check (stems only)"
-msgstr "Comprobación profunda (solo con stems)"
+msgid "Deep check"
+msgstr "Comprobación profunda"
 
 msgid "Show log"
 msgstr "Mostrar registro"

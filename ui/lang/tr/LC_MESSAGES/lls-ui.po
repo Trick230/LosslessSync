@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Gözat…"
+msgid "Clear"
+msgstr "Temizle"
 
 msgid "Audio or video"
 msgstr "Ses veya video"
@@ -50,9 +50,6 @@ msgstr "Tamamlandı"
 msgid "Failed"
 msgstr "Başarısız"
 
-msgid "Ready"
-msgstr "Hazır"
-
 msgid "Cancelled"
 msgstr "İptal edildi"
 
@@ -67,6 +64,9 @@ msgstr "Referansı ve dublajı seçin"
 
 msgid "Choose the reference and output folders"
 msgstr "Referans ve çıktı klasörlerini seçin"
+
+msgid "The output cannot be one of the input files"
+msgstr "Çıktı, girdi dosyalarından biri olamaz"
 
 msgid "Cannot write to the output folder"
 msgstr "Çıktı klasörüne yazılamıyor"
@@ -86,14 +86,17 @@ msgstr "MIT lisansı"
 msgid "Language"
 msgstr "Dil"
 
-msgid "About"
-msgstr "Hakkında"
+msgid "Settings"
+msgstr "Ayarlar"
 
 msgid "One episode"
 msgstr "Tek bölüm"
 
 msgid "Folder"
 msgstr "Klasör"
+
+msgid "Options"
+msgstr "Seçenekler"
 
 msgid "Reference"
 msgstr "Referans"
@@ -110,14 +113,14 @@ msgstr "Eşitlenecek kayıt"
 msgid "Output"
 msgstr "Çıktı"
 
-msgid "Empty: next to the dub"
-msgstr "Boş: dublajın yanına"
+msgid "Next to the dub"
+msgstr "Dublajın yanına"
 
 msgid "Folder with the original episodes"
 msgstr "Özgün bölümlerin klasörü"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Boş: aynı klasör (adlarda EN/PT)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Aynı klasör (adlarda EN/PT)"
 
 msgid "Folder for the results"
 msgstr "Sonuçların klasörü"
@@ -173,11 +176,14 @@ msgstr "Biçim"
 msgid "Match the reference's loudness"
 msgstr "Ses yüksekliğini referansa uydur"
 
+msgid "Dub's own loudness"
+msgstr "Dublajın kendi ses düzeyi"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "MKV de oluştur: referans + eşitlenmiş dublaj"
 
-msgid "Deep check (stems only)"
-msgstr "Ayrıntılı denetim (yalnızca stems)"
+msgid "Deep check"
+msgstr "Ayrıntılı denetim"
 
 msgid "Show log"
 msgstr "Günlüğü göster"

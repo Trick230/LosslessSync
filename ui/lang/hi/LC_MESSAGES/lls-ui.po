@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "ब्राउज़ करें…"
+msgid "Clear"
+msgstr "साफ़ करें"
 
 msgid "Audio or video"
 msgstr "ऑडियो या वीडियो"
@@ -50,9 +50,6 @@ msgstr "पूरा हुआ"
 msgid "Failed"
 msgstr "विफल"
 
-msgid "Ready"
-msgstr "तैयार"
-
 msgid "Cancelled"
 msgstr "रद्द किया गया"
 
@@ -67,6 +64,9 @@ msgstr "मूल और डबिंग चुनें"
 
 msgid "Choose the reference and output folders"
 msgstr "मूल और आउटपुट फ़ोल्डर चुनें"
+
+msgid "The output cannot be one of the input files"
+msgstr "आउटपुट इनपुट फ़ाइलों में से कोई एक नहीं हो सकता"
 
 msgid "Cannot write to the output folder"
 msgstr "आउटपुट फ़ोल्डर में लिखा नहीं जा सकता"
@@ -86,14 +86,17 @@ msgstr "MIT लाइसेंस"
 msgid "Language"
 msgstr "भाषा"
 
-msgid "About"
-msgstr "परिचय"
+msgid "Settings"
+msgstr "सेटिंग"
 
 msgid "One episode"
 msgstr "एक एपिसोड"
 
 msgid "Folder"
 msgstr "फ़ोल्डर"
+
+msgid "Options"
+msgstr "विकल्प"
 
 msgid "Reference"
 msgstr "मूल"
@@ -110,14 +113,14 @@ msgstr "सिंक की जाने वाली रिकॉर्डि�
 msgid "Output"
 msgstr "आउटपुट"
 
-msgid "Empty: next to the dub"
-msgstr "खाली: डबिंग के पास"
+msgid "Next to the dub"
+msgstr "डबिंग के पास"
 
 msgid "Folder with the original episodes"
 msgstr "मूल एपिसोड का फ़ोल्डर"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "खाली: वही फ़ोल्डर (नामों में EN/PT)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "वही फ़ोल्डर (नामों में EN/PT)"
 
 msgid "Folder for the results"
 msgstr "परिणामों का फ़ोल्डर"
@@ -173,11 +176,14 @@ msgstr "फ़ॉर्मैट"
 msgid "Match the reference's loudness"
 msgstr "आवाज़ का स्तर मूल के बराबर करें"
 
+msgid "Dub's own loudness"
+msgstr "डबिंग का अपना आवाज़ स्तर"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "MKV भी बनाएँ: मूल + सिंक की गई डबिंग"
 
-msgid "Deep check (stems only)"
-msgstr "गहन जाँच (केवल stems के साथ)"
+msgid "Deep check"
+msgstr "गहन जाँच"
 
 msgid "Show log"
 msgstr "लॉग दिखाएँ"

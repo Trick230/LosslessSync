@@ -60,10 +60,9 @@ keep-pitch engine, speed, what fills the parts missing from the source, output f
 loudness matching, an MKV with the reference's video, and the deep verify for stems.
 Cancel stops the whole process tree and removes the run's temporary folder; the last choices are kept in `.lls/ui-settings.txt`.
 Measured on Windows: an 11.7 MB binary, ~86 MB of memory 2 s after opening, open in under 2 s through `lls gui`.
-Slint is used under its royalty-free license for desktop applications (the About button shows its AboutSlint notice).
+Slint is used under its royalty-free license for desktop applications (the "..." button at the top right opens the settings with its AboutSlint notice).
 
-It uses Slint's macOS-like (Cupertino) style and follows the system's light or dark scheme and
-accent colour. It opens in English whatever the system's language; the list at the top has 23
+It draws its own flat controls with a fixed accent colour and follows the system's light or dark scheme. It opens in English whatever the system's language; the language list in the settings has 23
 more, and the choice is kept. The translations have not been reviewed by native speakers, the
 Arabic one does not mirror the layout, and the engine's log and summary lines stay in English.
 Chinese, Japanese, Korean, Arabic and Hindi need a system font that covers them. To add a

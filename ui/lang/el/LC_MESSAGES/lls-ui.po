@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Αναζήτηση…"
+msgid "Clear"
+msgstr "Εκκαθάριση"
 
 msgid "Audio or video"
 msgstr "Ήχος ή βίντεο"
@@ -50,9 +50,6 @@ msgstr "Ολοκληρώθηκε"
 msgid "Failed"
 msgstr "Απέτυχε"
 
-msgid "Ready"
-msgstr "Έτοιμο"
-
 msgid "Cancelled"
 msgstr "Ακυρώθηκε"
 
@@ -67,6 +64,9 @@ msgstr "Επιλέξτε την αναφορά και τη μεταγλώττι�
 
 msgid "Choose the reference and output folders"
 msgstr "Επιλέξτε τους φακέλους αναφοράς και εξόδου"
+
+msgid "The output cannot be one of the input files"
+msgstr "Η έξοδος δεν μπορεί να είναι ένα από τα αρχεία εισόδου"
 
 msgid "Cannot write to the output folder"
 msgstr "Δεν είναι δυνατή η εγγραφή στον φάκελο εξόδου"
@@ -86,14 +86,17 @@ msgstr "Άδεια MIT"
 msgid "Language"
 msgstr "Γλώσσα"
 
-msgid "About"
-msgstr "Σχετικά"
+msgid "Settings"
+msgstr "Ρυθμίσεις"
 
 msgid "One episode"
 msgstr "Ένα επεισόδιο"
 
 msgid "Folder"
 msgstr "Φάκελος"
+
+msgid "Options"
+msgstr "Επιλογές"
 
 msgid "Reference"
 msgstr "Αναφορά"
@@ -110,14 +113,14 @@ msgstr "Η εγγραφή προς συγχρονισμό"
 msgid "Output"
 msgstr "Έξοδος"
 
-msgid "Empty: next to the dub"
-msgstr "Κενό: δίπλα στη μεταγλώττιση"
+msgid "Next to the dub"
+msgstr "Δίπλα στη μεταγλώττιση"
 
 msgid "Folder with the original episodes"
 msgstr "Φάκελος με τα αρχικά επεισόδια"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Κενό: ίδιος φάκελος (EN/PT στα ονόματα)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Ίδιος φάκελος (EN/PT στα ονόματα)"
 
 msgid "Folder for the results"
 msgstr "Φάκελος για τα αποτελέσματα"
@@ -173,11 +176,14 @@ msgstr "Μορφή"
 msgid "Match the reference's loudness"
 msgstr "Προσαρμογή έντασης στην αναφορά"
 
+msgid "Dub's own loudness"
+msgstr "Ένταση της ίδιας της μεταγλώττισης"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Δημιουργία και MKV: αναφορά + συγχρονισμένη μεταγλώττιση"
 
-msgid "Deep check (stems only)"
-msgstr "Σε βάθος έλεγχος (μόνο με stems)"
+msgid "Deep check"
+msgstr "Σε βάθος έλεγχος"
 
 msgid "Show log"
 msgstr "Εμφάνιση καταγραφής"

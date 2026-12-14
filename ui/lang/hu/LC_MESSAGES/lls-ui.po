@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Tallózás…"
+msgid "Clear"
+msgstr "Törlés"
 
 msgid "Audio or video"
 msgstr "Hang vagy videó"
@@ -50,9 +50,6 @@ msgstr "Kész"
 msgid "Failed"
 msgstr "Sikertelen"
 
-msgid "Ready"
-msgstr "Készen áll"
-
 msgid "Cancelled"
 msgstr "Megszakítva"
 
@@ -67,6 +64,9 @@ msgstr "Válaszd ki a referenciát és a szinkront"
 
 msgid "Choose the reference and output folders"
 msgstr "Válaszd ki a referencia és a kimenet mappáját"
+
+msgid "The output cannot be one of the input files"
+msgstr "A kimenet nem lehet azonos egyik bemeneti fájllal sem"
 
 msgid "Cannot write to the output folder"
 msgstr "Nem lehet írni a kimeneti mappába"
@@ -86,14 +86,17 @@ msgstr "MIT-licenc"
 msgid "Language"
 msgstr "Nyelv"
 
-msgid "About"
-msgstr "Névjegy"
+msgid "Settings"
+msgstr "Beállítások"
 
 msgid "One episode"
 msgstr "Egy epizód"
 
 msgid "Folder"
 msgstr "Mappa"
+
+msgid "Options"
+msgstr "Opciók"
 
 msgid "Reference"
 msgstr "Referencia"
@@ -110,14 +113,14 @@ msgstr "Az igazítandó felvétel"
 msgid "Output"
 msgstr "Kimenet"
 
-msgid "Empty: next to the dub"
-msgstr "Üres: a szinkron mellé"
+msgid "Next to the dub"
+msgstr "A szinkron mellé"
 
 msgid "Folder with the original episodes"
 msgstr "Az eredeti epizódok mappája"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Üres: ugyanaz a mappa (EN/PT a nevekben)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Ugyanaz a mappa (EN/PT a nevekben)"
 
 msgid "Folder for the results"
 msgstr "Az eredmények mappája"
@@ -173,11 +176,14 @@ msgstr "Formátum"
 msgid "Match the reference's loudness"
 msgstr "Hangerő igazítása a referenciához"
 
+msgid "Dub's own loudness"
+msgstr "A szinkron saját hangereje"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "MKV készítése is: referencia + igazított szinkron"
 
-msgid "Deep check (stems only)"
-msgstr "Alapos ellenőrzés (csak stems esetén)"
+msgid "Deep check"
+msgstr "Alapos ellenőrzés"
 
 msgid "Show log"
 msgstr "Napló megjelenítése"

@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "浏览…"
+msgid "Clear"
+msgstr "清除"
 
 msgid "Audio or video"
 msgstr "音频或视频"
@@ -50,9 +50,6 @@ msgstr "完成"
 msgid "Failed"
 msgstr "失败"
 
-msgid "Ready"
-msgstr "就绪"
-
 msgid "Cancelled"
 msgstr "已取消"
 
@@ -67,6 +64,9 @@ msgstr "请选择参考和配音"
 
 msgid "Choose the reference and output folders"
 msgstr "请选择参考文件夹和输出文件夹"
+
+msgid "The output cannot be one of the input files"
+msgstr "输出不能是输入文件之一"
 
 msgid "Cannot write to the output folder"
 msgstr "无法写入输出文件夹"
@@ -86,14 +86,17 @@ msgstr "MIT 许可证"
 msgid "Language"
 msgstr "语言"
 
-msgid "About"
-msgstr "关于"
+msgid "Settings"
+msgstr "设置"
 
 msgid "One episode"
 msgstr "单集"
 
 msgid "Folder"
 msgstr "文件夹"
+
+msgid "Options"
+msgstr "选项"
 
 msgid "Reference"
 msgstr "参考"
@@ -110,14 +113,14 @@ msgstr "要同步的录音"
 msgid "Output"
 msgstr "输出"
 
-msgid "Empty: next to the dub"
-msgstr "留空：与配音放在一起"
+msgid "Next to the dub"
+msgstr "与配音放在一起"
 
 msgid "Folder with the original episodes"
 msgstr "原版剧集所在文件夹"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "留空：同一文件夹（名称含 EN/PT）"
+msgid "Same folder (EN/PT in the names)"
+msgstr "同一文件夹（名称含 EN/PT）"
 
 msgid "Folder for the results"
 msgstr "存放结果的文件夹"
@@ -173,11 +176,14 @@ msgstr "格式"
 msgid "Match the reference's loudness"
 msgstr "使响度与参考一致"
 
+msgid "Dub's own loudness"
+msgstr "配音自身的响度"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "同时创建 MKV：参考 + 同步后的配音"
 
-msgid "Deep check (stems only)"
-msgstr "深度检查（仅限 stems）"
+msgid "Deep check"
+msgstr "深度检查"
 
 msgid "Show log"
 msgstr "显示日志"

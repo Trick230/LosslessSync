@@ -3,10 +3,12 @@
 // `@progress FRACTION LABEL` lines and the log. Cancel kills the whole process tree.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::rc::Rc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -227,6 +229,7 @@ fn save_settings(root: &Path, w: &AppWindow) {
         ("mux", w.get_mux().to_string()),
         ("loudness", w.get_loudness().to_string()),
         ("verify-deep", w.get_verify_deep().to_string()),
+        ("settings", "2".to_string()),
     ];
     let text: String = s.iter().map(|(k, v)| format!("{k}={}\n", v.replace('\n', " "))).collect();
     let _ = std::fs::create_dir_all(root.join(".lls"));
@@ -256,6 +259,15 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     if let Some(v) = boolean("mux") { w.set_mux(v) }
     if let Some(v) = boolean("loudness") { w.set_loudness(v) }
     if let Some(v) = boolean("verify-deep") { w.set_verify_deep(v) }
+    // settings from before `settings=2` stored the default output path (of a dub that may be
+    // gone since); empty now means "next to the dub": clear a "_synced" one, once
+    if !s.contains_key("settings") {
+        let o = w.get_out_file().to_string();
+        let stem = Path::new(o.trim()).file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+        if stem.ends_with("_synced") {
+            w.set_out_file("".into());
+        }
+    }
 }
 
 fn pick_language(i: i32) -> &'static str {
@@ -267,6 +279,10 @@ fn apply_language(w: &AppWindow) {
     if let Err(e) = slint::select_bundled_translation(pick_language(w.get_language())) {
         eprintln!("language: {e}");
     }
+    // one family for the whole window (elsewhere the system default); Segoe UI has no
+    // Chinese, and the fallback would pick a Japanese font that lacks simplified characters
+    #[cfg(windows)]
+    w.set_ui_font(if pick_language(w.get_language()) == "zh_CN" { "Microsoft YaHei UI" } else { "Segoe UI" }.into());
 }
 
 fn modified(p: &Path) -> Option<SystemTime> {
@@ -293,6 +309,75 @@ fn default_output(src: &str, ext: &str) -> String {
     p.with_file_name(format!("{stem}_synced.{ext}")).to_string_lossy().into_owned()
 }
 
+/// `..` and `.` folded away without touching the disk.
+fn lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    out.push(c);
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A path as the disk spells it: canonical when it exists, else its parent canonical plus the
+/// file name, else folded lexically.
+fn resolved(p: &str) -> PathBuf {
+    let path = Path::new(p);
+    if let Ok(c) = std::fs::canonicalize(path) {
+        return c;
+    }
+    let l = lexical(path);
+    if let (Some(parent), Some(name)) = (l.parent(), l.file_name()) {
+        if let Ok(c) = std::fs::canonicalize(parent) {
+            return c.join(name);
+        }
+    }
+    l
+}
+
+/// Two paths name the same file (on Windows without regard to case or slash direction).
+fn same_path(a: &str, b: &str) -> bool {
+    let (a, b) = (resolved(a).to_string_lossy().into_owned(), resolved(b).to_string_lossy().into_owned());
+    if cfg!(windows) {
+        a.replace('/', "\\").to_lowercase() == b.replace('/', "\\").to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+/// What a one-episode run writes, from the absolute reference, dub and output: the output, the
+/// MKV (`--mux`) and the report. None may be the reference or the dub: an MKV that would be
+/// gets `_synced` in its name; an output or report that would be one is refused (Err: the state
+/// that says so).
+fn plan_outputs(r: &str, s: &str, o: &str, mux_on: bool) -> Result<(String, String, PathBuf), &'static str> {
+    let input = |p: &str| same_path(p, r) || same_path(p, s);
+    if input(o) {
+        return Err("same-file");
+    }
+    let base = Path::new(o).with_extension("");
+    let report = format!("{}.html", base.display());
+    if input(&report) || same_path(&report, o) {
+        return Err("same-file");
+    }
+    let mut mux = format!("{}.mkv", base.display());
+    if mux_on {
+        if input(&mux) || same_path(&mux, o) {
+            mux = format!("{}_synced.mkv", base.display());
+        }
+        if input(&mux) || same_path(&mux, o) {
+            return Err("same-file");
+        }
+    }
+    Ok((o.to_string(), mux, PathBuf::from(report)))
+}
+
 /// The lls arguments for the window's state, the report it will write and the output folder;
 /// Err: the state that says what is missing.
 fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static str> {
@@ -305,14 +390,13 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static
         }
         let (r, s) = (abs(&r), abs(&s));
         let o = if o.trim().is_empty() { default_output(&s, ext(w)) } else { abs(&o) };
-        w.set_out_file(o.clone().into());
-        let base = Path::new(&o).with_extension("");
-        report = PathBuf::from(format!("{}.html", base.display()));
+        let (o, mux, rep) = plan_outputs(&r, &s, &o, w.get_mux())?;
+        report = rep;
         out_dir = Path::new(&o).parent().map(Path::to_path_buf).unwrap_or_default();
         a.extend(["sync".into(), "--ref".into(), r, "--src".into(), s, "-o".into(), o]);
         a.extend(["--report".into(), report.to_string_lossy().into_owned()]);
         if w.get_mux() {
-            a.extend(["--mux".into(), format!("{}.mkv", base.display())]);
+            a.extend(["--mux".into(), mux]);
         }
     } else {
         let (r, s, o) = (w.get_ref_dir().to_string(), w.get_src_dir().to_string(), w.get_out_dir().to_string());
@@ -465,6 +549,7 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
         let status = child.map(|mut c| c.wait());
         let (tmp, secs) = {
             let mut r = run2.lock().unwrap();
+            r.pid = None;
             (r.tmp.take(), r.started.map(|s| s.elapsed().as_secs() as i32).unwrap_or(0))
         };
         if let Some(tmp) = tmp {
@@ -477,7 +562,8 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
             }
         }
         let mut r = run2.lock().unwrap();
-        let ok = matches!(status, Some(Ok(s)) if s.success()) && !r.cancelled;
+        // a cancel that came after the process had already succeeded still counts as done
+        let ok = matches!(status, Some(Ok(s)) if s.success());
         // written by this run: one an earlier run left there does not count
         let report_now = r.report.as_deref().and_then(modified);
         let report_exists = report_now.is_some() && report_now != r.report_before;
@@ -486,10 +572,10 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
             let l = r.log.lines().rev().find(|l| wanted(l)).unwrap_or("").trim();
             l.strip_prefix('[').and_then(|x| x.split_once("s]")).map_or(l, |(_, x)| x.trim()).to_string()
         };
-        let (state, detail) = if r.cancelled {
-            ("cancelled", String::new())
-        } else if ok {
+        let (state, detail) = if ok {
             ("done", line(&|l| l.contains(" ok,") || l.contains("windows measured")))
+        } else if r.cancelled {
+            ("cancelled", String::new())
         } else if r.batch && report_exists {
             ("errors", line(&|l| l.contains(" ok,")))
         } else {
@@ -505,7 +591,51 @@ fn start(w: &AppWindow, root: &Path, run: &Arc<Mutex<Run>>) {
         r.log_dirty = true;
     });
     set_state(w, "running", "");
+    w.set_run_batch(w.get_mode() != 0);
     w.set_running(true);
+}
+
+/// Resizes the window's height to what its content needs (wanted-height), unless the user chose
+/// another height, and keeps it above the bottom of the screen. While maximized, minimized or
+/// fullscreen it only notes that a fit is pending: the timer in main() retries.
+fn fit_window(w: &AppWindow, fitted: &Cell<(f32, f32)>, pending: &Cell<bool>) {
+    let win = w.window();
+    if win.is_maximized() || win.is_minimized() || win.is_fullscreen() {
+        pending.set(true);
+        return;
+    }
+    pending.set(false);
+    let scale = win.scale_factor();
+    let size = win.size();
+    let (width, height) = (size.width as f32 / scale, size.height as f32 / scale);
+    let (last, before) = fitted.get();
+    // the size may not have caught up with the last fit yet: both heights count as ours
+    if last > 0.0 && (height - last).abs() > 1.5 && (height - before).abs() > 1.5 {
+        return;
+    }
+    let mut target = w.get_wanted_height();
+    // the screen's bottom (the monitor's, less a taskbar's worth): move the window up, then shrink
+    use slint::winit_030::WinitWindowAccessor;
+    let screen = win.with_winit_window(|ww| {
+        let m = ww.current_monitor()?;
+        let top = ww.outer_position().ok()?.y;
+        let deco = ww.outer_size().height as i32 - ww.inner_size().height as i32;
+        Some((m.position().y, m.position().y + m.size().height as i32 - (48.0 * scale) as i32, top, deco))
+    });
+    if let Some(Some((screen_top, bottom, top, deco))) = screen {
+        let need = top + deco + (target * scale) as i32;
+        if need > bottom {
+            let new_top = (top - (need - bottom)).max(screen_top);
+            if new_top != top {
+                let x = win.position().x;
+                win.set_position(slint::PhysicalPosition::new(x, new_top));
+            }
+            let room = (bottom - new_top - deco) as f32 / scale;
+            target = target.min(room).max(300.0);
+        }
+    }
+    fitted.set((target, height));
+    win.set_size(slint::LogicalSize::new(width, target));
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -531,6 +661,12 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         .to_string();
         let mut d = rfd::FileDialog::new();
+        // an empty output starts where the default one would go: next to the dub
+        let current = if which.as_str() == "out-file" && current.trim().is_empty() && !w.get_src_file().trim().is_empty() {
+            default_output(&abs(&w.get_src_file()), ext(&w))
+        } else {
+            current
+        };
         let cur = Path::new(&current);
         let start_dir = if cur.is_dir() { Some(cur) } else { cur.parent().filter(|p| p.is_dir()) };
         if let Some(sd) = start_dir {
@@ -544,7 +680,8 @@ fn main() -> Result<(), slint::PlatformError> {
                 .pick_file(),
             "out-file" => {
                 let e = ext(&w);
-                d.add_filter(e.to_uppercase(), &[e]).set_file_name(format!("synced.{e}")).save_file()
+                let name = cur.file_name().map_or_else(|| format!("synced.{e}"), |n| n.to_string_lossy().into_owned());
+                d.add_filter(e.to_uppercase(), &[e]).set_file_name(name).save_file()
             }
             _ => d.pick_folder(),
         };
@@ -553,12 +690,22 @@ fn main() -> Result<(), slint::PlatformError> {
         match which.as_str() {
             "ref-file" => w.set_ref_file(p.into()),
             "src-file" => {
-                if w.get_out_file().trim().is_empty() {
-                    w.set_out_file(default_output(&p, ext(&w)).into());
+                // another dub: its output is not the previous one's
+                let old = w.get_src_file().to_string();
+                if !old.trim().is_empty() && !same_path(&abs(&old), &abs(&p)) {
+                    w.set_out_file("".into());
                 }
                 w.set_src_file(p.into());
             }
-            "out-file" => w.set_out_file(p.into()),
+            "out-file" => {
+                // the default name stays "next to the dub": nothing stored
+                let src = w.get_src_file().to_string();
+                if !src.trim().is_empty() && same_path(&abs(&p), &default_output(&abs(&src), ext(&w))) {
+                    w.set_out_file("".into());
+                } else {
+                    w.set_out_file(p.into());
+                }
+            }
             "ref-dir" => w.set_ref_dir(p.into()),
             "src-dir" => w.set_src_dir(p.into()),
             _ => w.set_out_dir(p.into()),
@@ -571,6 +718,21 @@ fn main() -> Result<(), slint::PlatformError> {
         let o = w.get_out_file().to_string();
         if !o.trim().is_empty() {
             w.set_out_file(Path::new(&o).with_extension(ext(&w)).to_string_lossy().into_owned().into());
+        }
+    });
+
+    w.global::<Util>().on_file_name(|p| {
+        let p = p.trim();
+        Path::new(p).file_name().map_or_else(|| p.into(), |n| n.to_string_lossy().as_ref().into())
+    });
+
+    // heights fit() set last (now, before): a height the user chose is left alone
+    let fitted = Rc::new(Cell::new((0.0f32, 0.0f32)));
+    let pending = Rc::new(Cell::new(true)); // a fit waits (the first one; or while maximized)
+    let (ww, f, pend) = (w.as_weak(), fitted.clone(), pending.clone());
+    w.on_fit(move || {
+        if let Some(w) = ww.upgrade() {
+            fit_window(&w, &f, &pend);
         }
     });
 
@@ -594,14 +756,9 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    let (ww, run2) = (w.as_weak(), run.clone());
+    let run2 = run.clone();
     w.on_open_folder(move || {
-        let w = ww.unwrap();
-        let dir = run2.lock().unwrap().out_dir.clone().or_else(|| {
-            let o = if w.get_mode() == 0 { w.get_out_file().to_string() } else { w.get_out_dir().to_string() };
-            let p = PathBuf::from(o);
-            if p.is_dir() { Some(p) } else { p.parent().map(Path::to_path_buf) }
-        });
+        let dir = run2.lock().unwrap().out_dir.clone();
         if let Some(d) = dir.filter(|d| d.is_dir()) {
             open_path(&d);
         }
@@ -613,6 +770,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut log_shown = false;
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
         let Some(w) = ww.upgrade() else { return };
+        if pending.get() {
+            fit_window(&w, &fitted, &pending); // waits again while maximized
+        }
         let mut r = run2.lock().unwrap();
         // the log (up to 400k characters, word-wrapped) only when it is visible and changed
         let show = w.get_show_log();
@@ -651,9 +811,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let autostart = slint::Timer::default();
     if std::env::var_os("LLS_UI_AUTOSTART").is_some() {
         let (ww, rr, run2) = (w.as_weak(), root.clone(), run.clone());
-        w.set_show_log(true);
         autostart.start(slint::TimerMode::SingleShot, Duration::from_millis(500), move || {
             if let Some(w) = ww.upgrade() {
+                w.set_show_log(true);
                 start(&w, &rr, &run2);
             }
         });
@@ -689,4 +849,62 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn p(name: &str) -> String {
+        std::env::temp_dir().join("lls_ui_test").join(name).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn mux_never_replaces_an_input() {
+        let (r, s) = (p("ref.mka"), p("ep1.mkv"));
+        let (out, mux, rep) = plan_outputs(&r, &s, &p("ep1.flac"), true).unwrap();
+        assert_eq!(out, p("ep1.flac"));
+        assert_eq!(mux, p("ep1_synced.mkv"));
+        assert_eq!(rep, PathBuf::from(p("ep1.html")));
+        assert_eq!(plan_outputs(&p("ep1.mkv"), &p("dub.ts"), &p("ep1.wav"), true).unwrap().1, p("ep1_synced.mkv"));
+        assert_eq!(plan_outputs(&r, &s, &p("ep1_synced.flac"), true).unwrap().1, p("ep1_synced.mkv"));
+        // MKV off: its name is not checked
+        assert!(plan_outputs(&r, &s, &p("ep1.flac"), false).is_ok());
+    }
+
+    #[test]
+    fn output_equal_to_an_input_is_refused() {
+        let (r, s) = (p("ref.flac"), p("ep1.flac"));
+        assert_eq!(plan_outputs(&r, &s, &s, false), Err("same-file"));
+        assert_eq!(plan_outputs(&r, &s, &r, true), Err("same-file"));
+        assert_eq!(plan_outputs(&p("ep1.html"), &s, &p("ep1.wav"), false), Err("same-file"));
+        // the output is the report
+        assert_eq!(plan_outputs(&r, &p("dub.ts"), &p("x.html"), false), Err("same-file"));
+    }
+
+    #[test]
+    fn differently_spelled_paths_are_the_same_file() {
+        let dir = std::env::temp_dir().join("lls_ui_test_canon");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let f = dir.join("ep1.mkv");
+        std::fs::write(&f, b"x").unwrap();
+        let odd = dir.join("sub").join("..").join("ep1.mkv").to_string_lossy().into_owned();
+        let plain = f.to_string_lossy().into_owned();
+        assert!(same_path(&odd, &plain));
+        assert_eq!(plan_outputs("/nope/ref.mka", &plain, &odd, false), Err("same-file"));
+        // an output that does not exist yet, spelled with `..`
+        let new_odd = dir.join("sub").join("..").join("new.flac").to_string_lossy().into_owned();
+        assert!(same_path(&new_odd, &dir.join("new.flac").to_string_lossy()));
+        // the MKV that would overwrite the dub, spelled differently
+        let (_, mux, _) = plan_outputs("/nope/ref.mka", &plain, &dir.join("sub").join("..").join("ep1.flac").to_string_lossy(), true).unwrap();
+        assert!(mux.ends_with("ep1_synced.mkv"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_compare_without_case() {
+        assert!(same_path("C:\\A\\Ep1.FLAC", "c:/a/ep1.flac"));
+        assert_eq!(plan_outputs(&p("ref.mka"), &p("Ep1.flac"), &p("ep1.FLAC"), false), Err("same-file"));
+    }
 }

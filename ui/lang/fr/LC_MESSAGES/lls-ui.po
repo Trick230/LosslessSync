@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Parcourir…"
+msgid "Clear"
+msgstr "Effacer"
 
 msgid "Audio or video"
 msgstr "Audio ou vidéo"
@@ -50,9 +50,6 @@ msgstr "Terminé"
 msgid "Failed"
 msgstr "Échec"
 
-msgid "Ready"
-msgstr "Prêt"
-
 msgid "Cancelled"
 msgstr "Annulé"
 
@@ -67,6 +64,9 @@ msgstr "Choisissez la référence et le doublage"
 
 msgid "Choose the reference and output folders"
 msgstr "Choisissez les dossiers de référence et de sortie"
+
+msgid "The output cannot be one of the input files"
+msgstr "La sortie ne peut pas être l’un des fichiers d’entrée"
 
 msgid "Cannot write to the output folder"
 msgstr "Impossible d'écrire dans le dossier de sortie"
@@ -86,14 +86,17 @@ msgstr "Licence MIT"
 msgid "Language"
 msgstr "Langue"
 
-msgid "About"
-msgstr "À propos"
+msgid "Settings"
+msgstr "Paramètres"
 
 msgid "One episode"
 msgstr "Un épisode"
 
 msgid "Folder"
 msgstr "Dossier"
+
+msgid "Options"
+msgstr "Options"
 
 msgid "Reference"
 msgstr "Référence"
@@ -110,14 +113,14 @@ msgstr "L'enregistrement à synchroniser"
 msgid "Output"
 msgstr "Sortie"
 
-msgid "Empty: next to the dub"
-msgstr "Vide : à côté du doublage"
+msgid "Next to the dub"
+msgstr "À côté du doublage"
 
 msgid "Folder with the original episodes"
 msgstr "Dossier des épisodes originaux"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Vide : même dossier (EN/PT dans les noms)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "Même dossier (EN/PT dans les noms)"
 
 msgid "Folder for the results"
 msgstr "Dossier des résultats"
@@ -173,11 +176,14 @@ msgstr "Format"
 msgid "Match the reference's loudness"
 msgstr "Ajuster le volume à celui de la référence"
 
+msgid "Dub's own loudness"
+msgstr "Volume propre du doublage"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Créer aussi un MKV : référence + doublage synchronisé"
 
-msgid "Deep check (stems only)"
-msgstr "Vérification approfondie (stems uniquement)"
+msgid "Deep check"
+msgstr "Vérification approfondie"
 
 msgid "Show log"
 msgstr "Afficher le journal"

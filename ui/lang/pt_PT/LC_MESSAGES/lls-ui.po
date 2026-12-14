@@ -5,8 +5,8 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Browse…"
-msgstr "Procurar…"
+msgid "Clear"
+msgstr "Limpar"
 
 msgid "Audio or video"
 msgstr "Áudio ou vídeo"
@@ -50,9 +50,6 @@ msgstr "Concluído"
 msgid "Failed"
 msgstr "Falhou"
 
-msgid "Ready"
-msgstr "Pronto"
-
 msgid "Cancelled"
 msgstr "Cancelado"
 
@@ -67,6 +64,9 @@ msgstr "Escolhe a referência e a dobragem"
 
 msgid "Choose the reference and output folders"
 msgstr "Escolhe as pastas da referência e de saída"
+
+msgid "The output cannot be one of the input files"
+msgstr "A saída não pode ser um dos ficheiros de entrada"
 
 msgid "Cannot write to the output folder"
 msgstr "Não é possível escrever na pasta de saída"
@@ -86,14 +86,17 @@ msgstr "Licença MIT"
 msgid "Language"
 msgstr "Idioma"
 
-msgid "About"
-msgstr "Acerca"
+msgid "Settings"
+msgstr "Definições"
 
 msgid "One episode"
 msgstr "Um episódio"
 
 msgid "Folder"
 msgstr "Pasta"
+
+msgid "Options"
+msgstr "Opções"
 
 msgid "Reference"
 msgstr "Referência"
@@ -110,14 +113,14 @@ msgstr "A gravação a sincronizar"
 msgid "Output"
 msgstr "Saída"
 
-msgid "Empty: next to the dub"
-msgstr "Vazio: ao lado da dobragem"
+msgid "Next to the dub"
+msgstr "Ao lado da dobragem"
 
 msgid "Folder with the original episodes"
 msgstr "Pasta com os episódios originais"
 
-msgid "Empty: same folder (EN/PT in the names)"
-msgstr "Vazio: a mesma pasta (EN/PT nos nomes)"
+msgid "Same folder (EN/PT in the names)"
+msgstr "A mesma pasta (EN/PT nos nomes)"
 
 msgid "Folder for the results"
 msgstr "Pasta para os resultados"
@@ -173,11 +176,14 @@ msgstr "Formato"
 msgid "Match the reference's loudness"
 msgstr "Igualar o volume ao da referência"
 
+msgid "Dub's own loudness"
+msgstr "Volume próprio da dobragem"
+
 msgid "Also create an MKV: reference + synced dub"
 msgstr "Criar também um MKV: referência + dobragem sincronizada"
 
-msgid "Deep check (stems only)"
-msgstr "Verificação profunda (só com stems)"
+msgid "Deep check"
+msgstr "Verificação profunda"
 
 msgid "Show log"
 msgstr "Mostrar registo"
