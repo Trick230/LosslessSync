@@ -15,8 +15,8 @@ use std::time::{Duration, Instant, SystemTime};
 slint::include_modules!();
 
 const PITCH: [&str; 2] = ["keep", "resample"];
-// "Automatic" is the CLI's auto: Signalsmith when lls-dsp has it, else WSOLA
-const ENGINE: [&str; 4] = ["auto", "stems", "wsola", "rubberband"];
+// index 0 asks for Signalsmith by name (no silent WSOLA fallback), so the window says what runs
+const ENGINE: [&str; 4] = ["signalsmith", "stems", "wsola", "rubberband"];
 /// Frame rates of the speed choices as exact fractions; index 0 is 23.976 (the window's 0 is Automatic).
 const RATES: [(u64, u64); 3] = [(24000, 1001), (24, 1), (25, 1)];
 const BIT_DEPTH: [&str; 3] = ["16", "24", "32f"];
@@ -223,7 +223,6 @@ fn save_settings(root: &Path, w: &AppWindow) {
         ("ref-dir", w.get_ref_dir().to_string()),
         ("src-dir", w.get_src_dir().to_string()),
         ("out-dir", w.get_out_dir().to_string()),
-        ("overwrite", w.get_overwrite().to_string()),
         ("jobs", w.get_jobs().to_string()),
         ("pitch", w.get_pitch().to_string()),
         ("engine", w.get_engine().to_string()),
@@ -255,7 +254,6 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     if let Some(v) = text("ref-dir") { w.set_ref_dir(v) }
     if let Some(v) = text("src-dir") { w.set_src_dir(v) }
     if let Some(v) = text("out-dir") { w.set_out_dir(v) }
-    if let Some(v) = boolean("overwrite") { w.set_overwrite(v) }
     if let Some(v) = int("jobs", 9).filter(|v| *v >= 1) { w.set_jobs(v) }
     // before `settings=3`: more formats, a speed list, an automatic pitch and an MKV switch
     if s.get("settings").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0) < 3 {
@@ -341,6 +339,16 @@ fn ext(w: &AppWindow) -> &'static str {
 
 fn pick(table: &[&'static str], i: i32) -> &'static str {
     table[i.clamp(0, table.len() as i32 - 1) as usize]
+}
+
+/// A pasted "Copy as path" value without its quotes; anything else unchanged.
+fn clean_path(p: &str) -> &str {
+    let t = p.trim();
+    if t.chars().count() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        t[1..t.len() - 1].trim()
+    } else {
+        p
+    }
 }
 
 /// `name_synced.EXT` next to the source.
@@ -461,9 +469,6 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static
             a.extend(["--src-dir".into(), s]);
         }
         a.extend(["--out-dir".into(), o, "--format".into(), ext(w).into(), "-j".into(), w.get_jobs().max(1).to_string()]);
-        if w.get_overwrite() {
-            a.push("--overwrite".into());
-        }
     }
     a.extend(["--progress".into(), "--pitch".into(), pick(&PITCH, w.get_pitch()).into()]);
     let keep = w.get_pitch() == 0; // the engine only matters when the pitch is kept
@@ -694,6 +699,11 @@ fn fit_window(w: &AppWindow, fitted: &Cell<(f32, f32)>, pending: &Cell<bool>) {
 
 fn main() -> Result<(), slint::PlatformError> {
     let root = repo_root();
+    // the software renderer: OpenGL (femtovg) showed broken frames while fit() resizes the
+    // window; SLINT_BACKEND still picks another one
+    if std::env::var_os("SLINT_BACKEND").is_none() {
+        slint::BackendSelector::new().backend_name("winit".into()).renderer_name("software".into()).select()?;
+    }
     let w = AppWindow::new()?;
     let names: Vec<slint::SharedString> = LANGUAGES.iter().map(|(_, n)| (*n).into()).collect();
     w.set_languages(slint::ModelRc::new(slint::VecModel::from(names)));
@@ -775,10 +785,7 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
-    w.global::<Util>().on_file_name(|p| {
-        let p = p.trim();
-        Path::new(p).file_name().map_or_else(|| p.into(), |n| n.to_string_lossy().as_ref().into())
-    });
+    w.global::<Util>().on_clean_path(|p| clean_path(p.as_str()).into());
 
     // heights fit() set last (now, before): a height the user chose is left alone
     let fitted = Rc::new(Cell::new((0.0f32, 0.0f32)));
@@ -911,6 +918,15 @@ mod tests {
 
     fn p(name: &str) -> String {
         std::env::temp_dir().join("lls_ui_test").join(name).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn clean_path_strips_quotes_only() {
+        assert_eq!(clean_path("\"C:\\a b\\x.mkv\""), "C:\\a b\\x.mkv");
+        assert_eq!(clean_path("  \" x \"  "), "x");
+        assert_eq!(clean_path(" C:\\x.mkv "), " C:\\x.mkv ");
+        assert_eq!(clean_path("\""), "\"");
+        assert_eq!(clean_path("\"x"), "\"x");
     }
 
     #[test]

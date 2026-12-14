@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "クリア"
-
 msgid "Audio or video"
 msgstr "音声または動画"
 
@@ -95,9 +92,6 @@ msgstr "1 エピソード"
 msgid "Folder"
 msgstr "フォルダー"
 
-msgid "Options"
-msgstr "オプション"
-
 msgid "Reference"
 msgstr "リファレンス"
 
@@ -128,20 +122,17 @@ msgstr "結果を保存するフォルダー"
 msgid "Episodes at the same time"
 msgstr "同時に処理するエピソード数"
 
-msgid "Redo finished episodes"
-msgstr "完了したエピソードをやり直す"
-
 msgid "Pitch"
 msgstr "ピッチ"
 
 msgid "Automatic"
 msgstr "自動"
 
-msgid "Keep the dub's pitch"
-msgstr "吹き替えのピッチを維持"
+msgid "Keep"
+msgstr "維持"
 
-msgid "Restore the original pitch"
-msgstr "元のピッチに戻す"
+msgid "Restore"
+msgstr "戻す"
 
 msgid "Engine"
 msgstr "エンジン"
@@ -169,9 +160,6 @@ msgstr "形式"
 
 msgid "Match the reference's loudness"
 msgstr "音量をリファレンスに合わせる"
-
-msgid "Dub's own loudness"
-msgstr "吹き替え自身の音量"
 
 msgid "Deep check"
 msgstr "詳細チェック"
@@ -214,3 +202,12 @@ msgstr "NTSC / フィルム (23.976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "フィルム (24 fps)"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Browse..."
+msgstr "参照..."
+
+msgid "Options"
+msgstr "オプション"

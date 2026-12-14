@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Xóa"
-
 msgid "Audio or video"
 msgstr "Âm thanh hoặc video"
 
@@ -95,9 +92,6 @@ msgstr "Một tập"
 msgid "Folder"
 msgstr "Thư mục"
 
-msgid "Options"
-msgstr "Tùy chọn"
-
 msgid "Reference"
 msgstr "Bản gốc"
 
@@ -128,20 +122,17 @@ msgstr "Thư mục chứa kết quả"
 msgid "Episodes at the same time"
 msgstr "Số tập xử lý cùng lúc"
 
-msgid "Redo finished episodes"
-msgstr "Làm lại các tập đã xong"
-
 msgid "Pitch"
 msgstr "Cao độ"
 
 msgid "Automatic"
 msgstr "Tự động"
 
-msgid "Keep the dub's pitch"
-msgstr "Giữ cao độ của bản lồng tiếng"
+msgid "Keep"
+msgstr "Giữ"
 
-msgid "Restore the original pitch"
-msgstr "Khôi phục cao độ gốc"
+msgid "Restore"
+msgstr "Khôi phục"
 
 msgid "Engine"
 msgstr "Bộ xử lý"
@@ -169,9 +160,6 @@ msgstr "Định dạng"
 
 msgid "Match the reference's loudness"
 msgstr "Khớp độ lớn âm thanh với bản gốc"
-
-msgid "Dub's own loudness"
-msgstr "Độ lớn riêng của bản lồng tiếng"
 
 msgid "Deep check"
 msgstr "Kiểm tra kỹ"
@@ -214,3 +202,12 @@ msgstr "NTSC / phim (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Phim (24 fps)"
+
+msgid "Speed"
+msgstr "Tốc độ"
+
+msgid "Browse..."
+msgstr "Duyệt..."
+
+msgid "Options"
+msgstr "Tùy chọn"

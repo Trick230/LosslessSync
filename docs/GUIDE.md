@@ -54,18 +54,20 @@ with `librubberband` for Apple Silicon).
 `lls ui-build` (needs `lls setup --dev`; the binary goes to `.lls/<platform>/bin/lls-ui`),
 else the Tk one (`lls gui --tk` forces it). The native window holds no sync logic: it turns
 its choices into an `lls sync` or `lls batch` command line with `--progress` and shows the
-`@progress FRACTION LABEL` lines it prints, the log, and the report at the end. It offers one
-episode or a folder, the pitch (keep the dub's, or restore the original), the
-keep-pitch engine, the reference's and the dub's frame rate (Automatic, NTSC / film 23.976,
-24 or PAL 25 fps; the window turns the pair into one exact `--speed` ratio; with only one of the two set, the speed is detected automatically), what fills the
-parts missing from the source, the output format (FLAC or WAV), the bit depth (16, 24 or
-32-bit float, the last for WAV only), the sample rate (the dub's, 44.1, 48 or 96 kHz),
-loudness matching, and the deep verify for stems.
+`@progress FRACTION LABEL` lines it prints, the log, and the report at the end. The window looks like a classic Windows 11
+program (plain controls, quick colour fades, a fixed accent colour; light or dark as the system asks)
+and uses Slint's software renderer by default (`SLINT_BACKEND` picks another). A pair of radio
+buttons picks one episode or a folder. The choices sit in four always-visible sections, each a
+thin bordered panel: Reference (a path box you can type or paste into, Browse..., its frame
+rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window turns the pair into one exact `--speed` ratio, and with only one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio buttons, Restore or Keep, and the Engine, Signalsmith, voice separation (stems), WSOLA or Rubber Band, which is
+enabled only when the pitch is kept), Output (the path box, empty = next to the dub; format, bit
+depth, 16, 24 or 32-bit float, the last for WAV only; sample rate, the dub's, 44.1, 48 or 96 kHz) and Options (loudness matching, the deep verify, enabled only with the
+stems engine, the missing parts: silence or the reference's audio or its music and effects; and, for a folder, the number of episodes at the same time). The progress bar and status are at the bottom left, with Show log; Open folder and Open report (once there is one) sit next to Sync at
+the bottom right, and Sync becomes Cancel while a run goes. Dropping files onto the window is not supported.
 Cancel stops the whole process tree and removes the run's temporary folder; the last choices are kept in `.lls/ui-settings.txt`.
-Measured on Windows: an 11.7 MB binary, ~86 MB of memory 2 s after opening, open in under 2 s through `lls gui`.
 Slint is used under its royalty-free license for desktop applications (the "..." button at the top right opens the settings with its AboutSlint notice).
 
-It draws its own flat controls with a fixed accent colour and follows the system's light or dark scheme. It opens in English whatever the system's language; the language list in the settings has 23
+It opens in English whatever the system's language; the language list in the settings has 23
 more, and the choice is kept. The translations have not been reviewed by native speakers, the
 Arabic one does not mirror the layout, and the engine's log and summary lines stay in English.
 Chinese, Japanese, Korean, Arabic and Hindi need a system font that covers them. To add a

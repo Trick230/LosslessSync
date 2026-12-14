@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "مسح"
-
 msgid "Audio or video"
 msgstr "صوت أو فيديو"
 
@@ -95,9 +92,6 @@ msgstr "حلقة واحدة"
 msgid "Folder"
 msgstr "مجلد"
 
-msgid "Options"
-msgstr "خيارات"
-
 msgid "Reference"
 msgstr "المرجع"
 
@@ -128,20 +122,17 @@ msgstr "مجلد النتائج"
 msgid "Episodes at the same time"
 msgstr "عدد الحلقات المعالجة في الوقت نفسه"
 
-msgid "Redo finished episodes"
-msgstr "إعادة الحلقات المكتملة"
-
 msgid "Pitch"
 msgstr "طبقة الصوت"
 
 msgid "Automatic"
 msgstr "تلقائي"
 
-msgid "Keep the dub's pitch"
-msgstr "الحفاظ على طبقة صوت الدبلجة"
+msgid "Keep"
+msgstr "إبقاء"
 
-msgid "Restore the original pitch"
-msgstr "استعادة طبقة الصوت الأصلية"
+msgid "Restore"
+msgstr "استعادة"
 
 msgid "Engine"
 msgstr "المحرّك"
@@ -169,9 +160,6 @@ msgstr "التنسيق"
 
 msgid "Match the reference's loudness"
 msgstr "مطابقة مستوى الصوت مع المرجع"
-
-msgid "Dub's own loudness"
-msgstr "مستوى صوت الدبلجة نفسها"
 
 msgid "Deep check"
 msgstr "فحص معمّق"
@@ -214,3 +202,12 @@ msgstr "NTSC / فيلم (23.976 إطارًا/ث)"
 
 msgid "Film (24 fps)"
 msgstr "فيلم (24 إطارًا/ث)"
+
+msgid "Speed"
+msgstr "السرعة"
+
+msgid "Browse..."
+msgstr "استعراض..."
+
+msgid "Options"
+msgstr "خيارات"

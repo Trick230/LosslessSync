@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "清除"
-
 msgid "Audio or video"
 msgstr "音频或视频"
 
@@ -95,9 +92,6 @@ msgstr "单集"
 msgid "Folder"
 msgstr "文件夹"
 
-msgid "Options"
-msgstr "选项"
-
 msgid "Reference"
 msgstr "参考"
 
@@ -128,20 +122,17 @@ msgstr "存放结果的文件夹"
 msgid "Episodes at the same time"
 msgstr "同时处理的集数"
 
-msgid "Redo finished episodes"
-msgstr "重新处理已完成的剧集"
-
 msgid "Pitch"
 msgstr "音高"
 
 msgid "Automatic"
 msgstr "自动"
 
-msgid "Keep the dub's pitch"
-msgstr "保留配音的音高"
+msgid "Keep"
+msgstr "保留"
 
-msgid "Restore the original pitch"
-msgstr "恢复原始音高"
+msgid "Restore"
+msgstr "恢复"
 
 msgid "Engine"
 msgstr "引擎"
@@ -169,9 +160,6 @@ msgstr "格式"
 
 msgid "Match the reference's loudness"
 msgstr "使响度与参考一致"
-
-msgid "Dub's own loudness"
-msgstr "配音自身的响度"
 
 msgid "Deep check"
 msgstr "深度检查"
@@ -214,3 +202,12 @@ msgstr "NTSC / 电影 (23.976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "电影 (24 fps)"
+
+msgid "Speed"
+msgstr "速度"
+
+msgid "Browse..."
+msgstr "浏览..."
+
+msgid "Options"
+msgstr "选项"

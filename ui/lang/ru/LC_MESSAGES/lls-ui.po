@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Очистить"
-
 msgid "Audio or video"
 msgstr "Аудио или видео"
 
@@ -95,9 +92,6 @@ msgstr "Один эпизод"
 msgid "Folder"
 msgstr "Папка"
 
-msgid "Options"
-msgstr "Параметры"
-
 msgid "Reference"
 msgstr "Оригинал"
 
@@ -128,20 +122,17 @@ msgstr "Папка для результатов"
 msgid "Episodes at the same time"
 msgstr "Эпизодов одновременно"
 
-msgid "Redo finished episodes"
-msgstr "Переделать готовые эпизоды"
-
 msgid "Pitch"
 msgstr "Высота тона"
 
 msgid "Automatic"
 msgstr "Автоматически"
 
-msgid "Keep the dub's pitch"
-msgstr "Сохранить высоту тона дубляжа"
+msgid "Keep"
+msgstr "Сохранить"
 
-msgid "Restore the original pitch"
-msgstr "Восстановить исходную высоту тона"
+msgid "Restore"
+msgstr "Восстановить"
 
 msgid "Engine"
 msgstr "Движок"
@@ -169,9 +160,6 @@ msgstr "Формат"
 
 msgid "Match the reference's loudness"
 msgstr "Выровнять громкость по оригиналу"
-
-msgid "Dub's own loudness"
-msgstr "Собственная громкость дубляжа"
 
 msgid "Deep check"
 msgstr "Глубокая проверка"
@@ -214,3 +202,12 @@ msgstr "NTSC / кино (23,976 к/с)"
 
 msgid "Film (24 fps)"
 msgstr "Кино (24 к/с)"
+
+msgid "Speed"
+msgstr "Скорость"
+
+msgid "Browse..."
+msgstr "Обзор..."
+
+msgid "Options"
+msgstr "Параметры"

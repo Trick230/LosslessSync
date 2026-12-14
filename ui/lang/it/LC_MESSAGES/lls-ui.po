@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Cancella"
-
 msgid "Audio or video"
 msgstr "Audio o video"
 
@@ -95,9 +92,6 @@ msgstr "Un episodio"
 msgid "Folder"
 msgstr "Cartella"
 
-msgid "Options"
-msgstr "Opzioni"
-
 msgid "Reference"
 msgstr "Riferimento"
 
@@ -128,20 +122,17 @@ msgstr "Cartella per i risultati"
 msgid "Episodes at the same time"
 msgstr "Episodi in parallelo"
 
-msgid "Redo finished episodes"
-msgstr "Rifai gli episodi completati"
-
 msgid "Pitch"
 msgstr "Intonazione"
 
 msgid "Automatic"
 msgstr "Auto"
 
-msgid "Keep the dub's pitch"
-msgstr "Mantieni l'intonazione del doppiaggio"
+msgid "Keep"
+msgstr "Mantieni"
 
-msgid "Restore the original pitch"
-msgstr "Ripristina l'intonazione originale"
+msgid "Restore"
+msgstr "Ripristina"
 
 msgid "Engine"
 msgstr "Motore"
@@ -169,9 +160,6 @@ msgstr "Formato"
 
 msgid "Match the reference's loudness"
 msgstr "Adegua il volume a quello del riferimento"
-
-msgid "Dub's own loudness"
-msgstr "Volume proprio del doppiaggio"
 
 msgid "Deep check"
 msgstr "Verifica approfondita"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Velocità"
+
+msgid "Browse..."
+msgstr "Sfoglia..."
+
+msgid "Options"
+msgstr "Opzioni"

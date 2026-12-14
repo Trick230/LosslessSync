@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "Temizle"
-
 msgid "Audio or video"
 msgstr "Ses veya video"
 
@@ -95,9 +92,6 @@ msgstr "Tek bölüm"
 msgid "Folder"
 msgstr "Klasör"
 
-msgid "Options"
-msgstr "Seçenekler"
-
 msgid "Reference"
 msgstr "Referans"
 
@@ -128,20 +122,17 @@ msgstr "Sonuçların klasörü"
 msgid "Episodes at the same time"
 msgstr "Aynı anda işlenen bölümler"
 
-msgid "Redo finished episodes"
-msgstr "Tamamlanan bölümleri yeniden yap"
-
 msgid "Pitch"
 msgstr "Ses perdesi"
 
 msgid "Automatic"
 msgstr "Otomatik"
 
-msgid "Keep the dub's pitch"
-msgstr "Dublajın ses perdesini koru"
+msgid "Keep"
+msgstr "Koru"
 
-msgid "Restore the original pitch"
-msgstr "Özgün ses perdesini geri yükle"
+msgid "Restore"
+msgstr "Geri yükle"
 
 msgid "Engine"
 msgstr "Motor"
@@ -169,9 +160,6 @@ msgstr "Biçim"
 
 msgid "Match the reference's loudness"
 msgstr "Ses yüksekliğini referansa uydur"
-
-msgid "Dub's own loudness"
-msgstr "Dublajın kendi ses düzeyi"
 
 msgid "Deep check"
 msgstr "Ayrıntılı denetim"
@@ -214,3 +202,12 @@ msgstr "NTSC / film (23,976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
+
+msgid "Speed"
+msgstr "Hız"
+
+msgid "Browse..."
+msgstr "Gözat..."
+
+msgid "Options"
+msgstr "Seçenekler"

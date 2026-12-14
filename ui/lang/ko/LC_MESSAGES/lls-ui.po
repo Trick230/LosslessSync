@@ -5,9 +5,6 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Clear"
-msgstr "지우기"
-
 msgid "Audio or video"
 msgstr "오디오 또는 비디오"
 
@@ -95,9 +92,6 @@ msgstr "에피소드 하나"
 msgid "Folder"
 msgstr "폴더"
 
-msgid "Options"
-msgstr "옵션"
-
 msgid "Reference"
 msgstr "원본"
 
@@ -128,20 +122,17 @@ msgstr "결과를 저장할 폴더"
 msgid "Episodes at the same time"
 msgstr "동시에 처리할 에피소드"
 
-msgid "Redo finished episodes"
-msgstr "완료된 에피소드 다시 처리"
-
 msgid "Pitch"
 msgstr "음높이"
 
 msgid "Automatic"
 msgstr "자동"
 
-msgid "Keep the dub's pitch"
-msgstr "더빙의 음높이 유지"
+msgid "Keep"
+msgstr "유지"
 
-msgid "Restore the original pitch"
-msgstr "원래 음높이로 복원"
+msgid "Restore"
+msgstr "복원"
 
 msgid "Engine"
 msgstr "엔진"
@@ -169,9 +160,6 @@ msgstr "형식"
 
 msgid "Match the reference's loudness"
 msgstr "음량을 원본에 맞추기"
-
-msgid "Dub's own loudness"
-msgstr "더빙 자체의 음량"
 
 msgid "Deep check"
 msgstr "정밀 검사"
@@ -214,3 +202,12 @@ msgstr "NTSC / 필름 (23.976 fps)"
 
 msgid "Film (24 fps)"
 msgstr "필름 (24 fps)"
+
+msgid "Speed"
+msgstr "속도"
+
+msgid "Browse..."
+msgstr "찾아보기..."
+
+msgid "Options"
+msgstr "옵션"
