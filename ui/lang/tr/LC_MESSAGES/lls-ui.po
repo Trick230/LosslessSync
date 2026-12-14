@@ -152,12 +152,6 @@ msgstr "Sesi ayır (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Sesi ayırmak için önce “lls setup --stems” gerekir"
 
-msgid "Speed"
-msgstr "Hız"
-
-msgid "Unchanged"
-msgstr "Değişmeden"
-
 msgid "Missing parts"
 msgstr "Eksik kısımlar"
 
@@ -179,9 +173,6 @@ msgstr "Ses yüksekliğini referansa uydur"
 msgid "Dub's own loudness"
 msgstr "Dublajın kendi ses düzeyi"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "MKV de oluştur: referans + eşitlenmiş dublaj"
-
 msgid "Deep check"
 msgstr "Ayrıntılı denetim"
 
@@ -199,3 +190,27 @@ msgstr "Eşitle"
 
 msgid "Cancel"
 msgstr "İptal"
+
+msgid "Bit depth"
+msgstr "Bit derinliği"
+
+msgid "Sample rate"
+msgstr "Örnekleme hızı"
+
+msgid "Same as the dub"
+msgstr "Dublajla aynı"
+
+msgid "32-bit float"
+msgstr "32 bit kayan nokta"
+
+msgid "Reference speed"
+msgstr "Referansın hızı"
+
+msgid "Dub speed"
+msgstr "Dublajın hızı"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"

@@ -152,12 +152,6 @@ msgstr "声を分離（stems）"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "声の分離には先に「lls setup --stems」が必要です"
 
-msgid "Speed"
-msgstr "速度"
-
-msgid "Unchanged"
-msgstr "変更なし"
-
 msgid "Missing parts"
 msgstr "欠けている部分"
 
@@ -179,9 +173,6 @@ msgstr "音量をリファレンスに合わせる"
 msgid "Dub's own loudness"
 msgstr "吹き替え自身の音量"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "MKV も作成：リファレンス＋同期した吹き替え"
-
 msgid "Deep check"
 msgstr "詳細チェック"
 
@@ -199,3 +190,27 @@ msgstr "同期"
 
 msgid "Cancel"
 msgstr "キャンセル"
+
+msgid "Bit depth"
+msgstr "ビット深度"
+
+msgid "Sample rate"
+msgstr "サンプルレート"
+
+msgid "Same as the dub"
+msgstr "吹き替えと同じ"
+
+msgid "32-bit float"
+msgstr "32ビット浮動小数点"
+
+msgid "Reference speed"
+msgstr "リファレンスの速度"
+
+msgid "Dub speed"
+msgstr "吹き替えの速度"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / フィルム (23.976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "フィルム (24 fps)"

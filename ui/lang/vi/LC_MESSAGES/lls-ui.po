@@ -152,12 +152,6 @@ msgstr "Tách giọng nói (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Để tách giọng nói, cần chạy “lls setup --stems” trước"
 
-msgid "Speed"
-msgstr "Tốc độ"
-
-msgid "Unchanged"
-msgstr "Không đổi"
-
 msgid "Missing parts"
 msgstr "Phần bị thiếu"
 
@@ -179,9 +173,6 @@ msgstr "Khớp độ lớn âm thanh với bản gốc"
 msgid "Dub's own loudness"
 msgstr "Độ lớn riêng của bản lồng tiếng"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Tạo thêm MKV: bản gốc + bản lồng tiếng đã đồng bộ"
-
 msgid "Deep check"
 msgstr "Kiểm tra kỹ"
 
@@ -199,3 +190,27 @@ msgstr "Đồng bộ"
 
 msgid "Cancel"
 msgstr "Hủy"
+
+msgid "Bit depth"
+msgstr "Độ sâu bit"
+
+msgid "Sample rate"
+msgstr "Tần số lấy mẫu"
+
+msgid "Same as the dub"
+msgstr "Giống bản lồng tiếng"
+
+msgid "32-bit float"
+msgstr "Dấu phẩy động 32 bit"
+
+msgid "Reference speed"
+msgstr "Tốc độ của bản tham chiếu"
+
+msgid "Dub speed"
+msgstr "Tốc độ của bản lồng tiếng"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / phim (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Phim (24 fps)"

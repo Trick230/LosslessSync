@@ -152,12 +152,6 @@ msgstr "分离人声（stems）"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "分离人声需要先运行“lls setup --stems”"
 
-msgid "Speed"
-msgstr "速度"
-
-msgid "Unchanged"
-msgstr "不变"
-
 msgid "Missing parts"
 msgstr "缺失部分"
 
@@ -179,9 +173,6 @@ msgstr "使响度与参考一致"
 msgid "Dub's own loudness"
 msgstr "配音自身的响度"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "同时创建 MKV：参考 + 同步后的配音"
-
 msgid "Deep check"
 msgstr "深度检查"
 
@@ -199,3 +190,27 @@ msgstr "同步"
 
 msgid "Cancel"
 msgstr "取消"
+
+msgid "Bit depth"
+msgstr "位深度"
+
+msgid "Sample rate"
+msgstr "采样率"
+
+msgid "Same as the dub"
+msgstr "与配音相同"
+
+msgid "32-bit float"
+msgstr "32 位浮点"
+
+msgid "Reference speed"
+msgstr "参考音频速度"
+
+msgid "Dub speed"
+msgstr "配音速度"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / 电影 (23.976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "电影 (24 fps)"

@@ -152,12 +152,6 @@ msgstr "Διαχωρισμός φωνής (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Ο διαχωρισμός φωνής χρειάζεται πρώτα «lls setup --stems»"
 
-msgid "Speed"
-msgstr "Ταχύτητα"
-
-msgid "Unchanged"
-msgstr "Χωρίς αλλαγή"
-
 msgid "Missing parts"
 msgstr "Τμήματα που λείπουν"
 
@@ -179,9 +173,6 @@ msgstr "Προσαρμογή έντασης στην αναφορά"
 msgid "Dub's own loudness"
 msgstr "Ένταση της ίδιας της μεταγλώττισης"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Δημιουργία και MKV: αναφορά + συγχρονισμένη μεταγλώττιση"
-
 msgid "Deep check"
 msgstr "Σε βάθος έλεγχος"
 
@@ -199,3 +190,27 @@ msgstr "Συγχρονισμός"
 
 msgid "Cancel"
 msgstr "Ακύρωση"
+
+msgid "Bit depth"
+msgstr "Βάθος bit"
+
+msgid "Sample rate"
+msgstr "Ρυθμός δειγματοληψίας"
+
+msgid "Same as the dub"
+msgstr "Όπως του ντουμπλαρίσματος"
+
+msgid "32-bit float"
+msgstr "32-bit κινητής υποδιαστολής"
+
+msgid "Reference speed"
+msgstr "Ταχύτητα αναφοράς"
+
+msgid "Dub speed"
+msgstr "Ταχύτητα ντουμπλαρίσματος"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / ταινία (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Ταινία (24 fps)"

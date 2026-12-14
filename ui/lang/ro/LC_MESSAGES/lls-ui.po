@@ -152,12 +152,6 @@ msgstr "Separă vocea (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Separarea vocii necesită mai întâi „lls setup --stems”"
 
-msgid "Speed"
-msgstr "Viteză"
-
-msgid "Unchanged"
-msgstr "Neschimbată"
-
 msgid "Missing parts"
 msgstr "Părți lipsă"
 
@@ -179,9 +173,6 @@ msgstr "Potrivește volumul cu cel al referinței"
 msgid "Dub's own loudness"
 msgstr "Volumul propriu al dublajului"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Creează și un MKV: referință + dublaj sincronizat"
-
 msgid "Deep check"
 msgstr "Verificare detaliată"
 
@@ -199,3 +190,27 @@ msgstr "Sincronizează"
 
 msgid "Cancel"
 msgstr "Anulează"
+
+msgid "Bit depth"
+msgstr "Adâncime de biți"
+
+msgid "Sample rate"
+msgstr "Frecvență de eșantionare"
+
+msgid "Same as the dub"
+msgstr "La fel ca dublajul"
+
+msgid "32-bit float"
+msgstr "Virgulă mobilă pe 32 de biți"
+
+msgid "Reference speed"
+msgstr "Viteza referinței"
+
+msgid "Dub speed"
+msgstr "Viteza dublajului"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"

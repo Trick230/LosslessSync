@@ -152,12 +152,6 @@ msgstr "فصل الصوت البشري (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "يتطلب فصل الصوت البشري أولاً «lls setup --stems»"
 
-msgid "Speed"
-msgstr "السرعة"
-
-msgid "Unchanged"
-msgstr "دون تغيير"
-
 msgid "Missing parts"
 msgstr "الأجزاء الناقصة"
 
@@ -179,9 +173,6 @@ msgstr "مطابقة مستوى الصوت مع المرجع"
 msgid "Dub's own loudness"
 msgstr "مستوى صوت الدبلجة نفسها"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "إنشاء ملف MKV أيضاً: المرجع + الدبلجة المتزامنة"
-
 msgid "Deep check"
 msgstr "فحص معمّق"
 
@@ -199,3 +190,27 @@ msgstr "مزامنة"
 
 msgid "Cancel"
 msgstr "إلغاء"
+
+msgid "Bit depth"
+msgstr "عمق البت"
+
+msgid "Sample rate"
+msgstr "معدل العيّنات"
+
+msgid "Same as the dub"
+msgstr "مثل الدبلجة"
+
+msgid "32-bit float"
+msgstr "عشري 32 بت"
+
+msgid "Reference speed"
+msgstr "سرعة المرجع"
+
+msgid "Dub speed"
+msgstr "سرعة الدبلجة"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / فيلم (23.976 إطارًا/ث)"
+
+msgid "Film (24 fps)"
+msgstr "فيلم (24 إطارًا/ث)"

@@ -12,6 +12,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from losslesssync.app.batch import _lang, episode_key, needs_check, summarize  # noqa: E402
+from losslesssync.audio.media import MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
@@ -212,6 +213,35 @@ class FineFlux(unittest.TestCase):
         self.assertIsNotNone(res)
         self.assertEqual(res[2], "flux")
         self.assertAlmostEqual(res[0], D, delta=0.0005)
+
+
+class EncodeArgs(unittest.TestCase):
+    def test_defaults_unchanged(self):
+        self.assertEqual(encode_args("flac"), (
+            ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24",
+             "-compression_level", "8"], []))
+        self.assertEqual(encode_args("wav"), (["-c:a", "pcm_s24le", "-rf64", "auto"], []))
+        self.assertEqual(encode_args("flac", "24"), encode_args("flac"))
+
+    def test_16_bit_is_dithered(self):
+        args, flt = encode_args("flac", "16")
+        self.assertIn("s16", args)
+        self.assertEqual(flt, ["-af", "aresample=osf=s16:dither_method=triangular"])
+        args, flt = encode_args("wav", "16")
+        self.assertEqual(args, ["-c:a", "pcm_s16le", "-rf64", "auto"])
+        self.assertEqual(len(flt), 2)
+
+    def test_float_wav_only(self):
+        self.assertEqual(encode_args("wav", "32f")[0], ["-c:a", "pcm_f32le", "-rf64", "auto"])
+        with self.assertRaises(MediaError):
+            encode_args("flac", "32f")
+
+    def test_sample_rate(self):
+        _, flt = encode_args("ac3", None, 48000)
+        self.assertEqual(flt, ["-af", "aresample=48000:resampler=soxr:precision=28"])
+        _, flt = encode_args("flac", "16", 44100)
+        self.assertEqual(flt[1], "aresample=44100:resampler=soxr:precision=28,"
+                                 "aresample=osf=s16:dither_method=triangular")
 
 
 class Translations(unittest.TestCase):

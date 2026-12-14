@@ -152,12 +152,6 @@ msgstr "Beszédhang leválasztása (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "A beszédhang leválasztásához előbb „lls setup --stems” szükséges"
 
-msgid "Speed"
-msgstr "Sebesség"
-
-msgid "Unchanged"
-msgstr "Változatlan"
-
 msgid "Missing parts"
 msgstr "Hiányzó részek"
 
@@ -179,9 +173,6 @@ msgstr "Hangerő igazítása a referenciához"
 msgid "Dub's own loudness"
 msgstr "A szinkron saját hangereje"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "MKV készítése is: referencia + igazított szinkron"
-
 msgid "Deep check"
 msgstr "Alapos ellenőrzés"
 
@@ -199,3 +190,27 @@ msgstr "Igazítás"
 
 msgid "Cancel"
 msgstr "Mégse"
+
+msgid "Bit depth"
+msgstr "Bitmélység"
+
+msgid "Sample rate"
+msgstr "Mintavételi frekvencia"
+
+msgid "Same as the dub"
+msgstr "Mint a szinkron"
+
+msgid "32-bit float"
+msgstr "32 bites lebegőpontos"
+
+msgid "Reference speed"
+msgstr "A referencia sebessége"
+
+msgid "Dub speed"
+msgstr "A szinkron sebessége"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"

@@ -16,24 +16,26 @@ global Theme {
     out property <length> body: 13px;
     out property <length> small: 12px;
     out property <int> bold: 600;
-    out property <color> window: dark ? #17181b : #eceef2;
-    out property <color> card: dark ? #25272b : #ffffff;
-    out property <color> line: dark ? #43464d : #cdd0d8;
-    out property <color> seg: dark ? #32353b : #dcdfe6;
-    out property <color> thumb: dark ? #6a6e78 : #ffffff;
-    out property <color> track: dark ? #5a5e68 : #8e95a3;
-    out property <color> text: dark ? #f5f6f8 : #14161a;
-    out property <color> dim: dark ? #a6abb5 : #565b66;
+    out property <color> window: dark ? #202020 : #f3f3f3;
+    out property <color> card: dark ? #2b2b2b : #ffffff;
+    out property <color> line: dark ? #ffffff14 : #00000014;
+    out property <color> seg: dark ? #2b2b2b : #e6e6e6;
+    out property <color> thumb: dark ? #474747 : #ffffff;
+    out property <color> track: dark ? #7a7a7a : #8a8a8a;
+    out property <color> text: dark ? #ffffff : #1b1b1b;
+    out property <color> dim: dark ? #c5c5c5 : #5c5c5c;
     out property <color> warn: dark ? #ffb340 : #9a5200;
-    out property <color> hover: dark ? #ffffff1a : #0000000d;
-    out property <color> accent: dark ? #2670e8 : #0a66e0;
-    out property <color> accent-hover: dark ? #1f64d6 : #0956c0;
-    out property <color> accent-press: dark ? #1a58c0 : #0848a0;
-    out property <color> on-accent: #ffffff;
-    out property <color> ctl: dark ? #34373d : #f7f8fa;
-    out property <color> ctl-hover: dark ? #3e4248 : #eceef3;
-    out property <color> ctl-press: dark ? #2c2f34 : #e0e3ea;
-    out property <color> ctl-border: dark ? #5a5f69 : #adb3bf;
+    out property <color> hover: dark ? #ffffff14 : #0000000d;
+    out property <color> accent: dark ? #60cdff : #0067c0;
+    out property <color> accent-hover: dark ? #53b9ea : #005aa8;
+    out property <color> accent-press: dark ? #47a7d4 : #004d90;
+    out property <color> on-accent: dark ? #000000 : #ffffff;
+    out property <color> ctl: dark ? #ffffff0f : #fbfbfb;
+    out property <color> ctl-hover: dark ? #ffffff17 : #f3f3f3;
+    out property <color> ctl-press: dark ? #ffffff0a : #ececec;
+    out property <color> ctl-border: dark ? #ffffff18 : #0000002e;
+    out property <color> pick: dark ? #ffffff17 : #0000000f;   // the highlighted list item
+    out property <duration> fade: 100ms;
 }
 
 // Implemented in main.rs
@@ -45,6 +47,7 @@ export global Util {
 global Env {
     in-out property <length> win-height;
     in-out property <bool> modal;     // the settings overlay is open: nothing behind it can be reached
+    in-out property <bool> keyboard;  // the last input was a key: only then do focus rings show
 }
 
 component Label inherits Text {
@@ -52,6 +55,13 @@ component Label inherits Text {
     font-size: Theme.body;
     vertical-alignment: center;
     overflow: elide;
+}
+
+// A FocusScope that turns the focus rings on when the focus arrives by Tab
+component KFocus inherits FocusScope {
+    focus-changed-event(reason) => {
+        if (reason == FocusReason.tab-navigation) { Env.keyboard = true; }
+    }
 }
 
 component Card inherits Rectangle {
@@ -79,7 +89,8 @@ component IconButton inherits Rectangle {
     height: 28px;
     border-radius: root.width / 2;
     background: ta.has-hover && root.enabled ? Theme.hover : transparent;
-    border-width: fs.has-focus ? 2px : 0px;
+    animate background { duration: Theme.fade; easing: ease-out; }
+    border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
     border-color: Theme.accent;
     opacity: root.enabled ? 1 : 0.5;
     accessible-role: button;
@@ -89,14 +100,16 @@ component IconButton inherits Rectangle {
         if (root.live) { root.clicked(); }
     }
     public function focus-it() { fs.focus(); }
-    fs := FocusScope {
+    fs := KFocus {
         enabled: root.live;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (root.live && (e.text == Key.Return || e.text == " ")) { root.clicked(); return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         enabled: root.live;
         clicked => { root.clicked(); }
     }
@@ -116,8 +129,9 @@ component Btn inherits Rectangle {
     background: root.primary
         ? (ta.pressed ? Theme.accent-press : ta.has-hover ? Theme.accent-hover : Theme.accent)
         : (ta.pressed ? Theme.ctl-press : ta.has-hover ? Theme.ctl-hover : Theme.ctl);
-    border-width: fs.has-focus ? 2px : root.primary ? 0px : 1px;
-    border-color: fs.has-focus ? (root.primary ? Theme.text : Theme.accent) : Theme.ctl-border;
+    animate background { duration: Theme.fade; easing: ease-out; }
+    border-width: fs.has-focus && Env.keyboard ? 2px : root.primary ? 0px : 1px;
+    border-color: fs.has-focus && Env.keyboard ? (root.primary ? Theme.text : Theme.accent) : Theme.ctl-border;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: button;
     accessible-label: root.text;
@@ -125,14 +139,16 @@ component Btn inherits Rectangle {
     accessible-action-default => {
         if (root.live) { root.clicked(); }
     }
-    fs := FocusScope {
+    fs := KFocus {
         enabled: root.live;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (root.live && (e.text == Key.Return || e.text == " ")) { root.clicked(); return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         enabled: root.live;
         clicked => { root.clicked(); }
     }
@@ -158,6 +174,7 @@ component Toggle inherits Rectangle {
     height: 22px;
     border-radius: 11px;
     background: root.checked ? (ta.has-hover ? Theme.accent-hover : Theme.accent) : (ta.has-hover ? Theme.dim : Theme.track);
+    animate background { duration: Theme.fade; easing: ease-out; }
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: switch;
     accessible-label: root.label;
@@ -167,7 +184,7 @@ component Toggle inherits Rectangle {
     accessible-action-default => {
         if (root.live) { root.checked = !root.checked; }
     }
-    if fs.has-focus: Rectangle {
+    if fs.has-focus && Env.keyboard: Rectangle {
         x: -3px;
         y: -3px;
         width: parent.width + 6px;
@@ -176,14 +193,16 @@ component Toggle inherits Rectangle {
         border-width: 2px;
         border-color: Theme.accent;
     }
-    fs := FocusScope {
+    fs := KFocus {
         enabled: root.live;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (root.live && (e.text == " " || e.text == Key.Return)) { root.checked = !root.checked; return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         enabled: root.live;
         clicked => { root.checked = !root.checked; }
     }
@@ -193,8 +212,7 @@ component Toggle inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: 8px;
-        background: #ffffff;
-        animate x { duration: 120ms; easing: ease-out; }
+        background: Theme.dark && root.checked ? Theme.on-accent : #ffffff;
     }
 }
 
@@ -223,8 +241,9 @@ component Dropdown inherits Rectangle {
     height: 32px;
     border-radius: 8px;
     background: ta.pressed ? Theme.ctl-press : ta.has-hover ? Theme.ctl-hover : Theme.ctl;
-    border-width: fs.has-focus ? 2px : 1px;
-    border-color: fs.has-focus ? Theme.accent : Theme.ctl-border;
+    animate background { duration: Theme.fade; easing: ease-out; }
+    border-width: fs.has-focus && Env.keyboard ? 2px : 1px;
+    border-color: fs.has-focus && Env.keyboard ? Theme.accent : Theme.ctl-border;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: combobox;
     accessible-label: root.label;
@@ -254,14 +273,16 @@ component Dropdown inherits Rectangle {
         fs.focus();
     }
 
-    fs := FocusScope {
+    fs := KFocus {
         enabled: root.live;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (root.live && (e.text == Key.Return || e.text == " " || e.text == Key.DownArrow)) { root.open(); return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         enabled: root.live;
         clicked => { root.open(); }
     }
@@ -300,6 +321,7 @@ component Dropdown inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 key-pressed(e) => {
+                    Env.keyboard = true;
                     if (e.text == Key.DownArrow) { root.hi = min(root.hi + 1, root.model.length - 1); root.reveal(); return accept; }
                     if (e.text == Key.UpArrow) { root.hi = max(root.hi - 1, 0); root.reveal(); return accept; }
                     if (e.text == Key.Home) { root.hi = 0; root.reveal(); return accept; }
@@ -320,12 +342,13 @@ component Dropdown inherits Rectangle {
                         width: list.visible-width - 8px;
                         height: root.row-h;
                         border-radius: 6px;
-                        background: root.hi == i ? Theme.accent : transparent;
+                        background: root.hi == i ? Theme.pick : transparent;
                         accessible-role: list-item;
                         accessible-label: t;
                         accessible-item-selected: root.index == i;
                         accessible-action-default => { root.choose(i); }
                         TouchArea {
+                            pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
                             moved => { root.hi = i; }
                             clicked => { root.choose(i); }
                         }
@@ -338,7 +361,7 @@ component Dropdown inherits Rectangle {
                             viewbox-height: 10;
                             commands: "M 1 5 L 4.5 8.5 L 11 1.5";
                             fill: transparent;
-                            stroke: root.hi == i ? Theme.on-accent : Theme.accent;
+                            stroke: Theme.accent;
                             stroke-width: 1.8px;
                             stroke-line-cap: round;
                             stroke-line-join: round;
@@ -350,7 +373,6 @@ component Dropdown inherits Rectangle {
                             text: t;
                             // each language's own name in a font that has its script
                             font-family: t == "简体中文" ? "Microsoft YaHei UI" : "";
-                            color: root.hi == i ? Theme.on-accent : Theme.text;
                         }
                     }
                 }
@@ -371,8 +393,8 @@ component Stepper inherits Rectangle {
     height: 32px;
     border-radius: 8px;
     background: Theme.ctl;
-    border-width: fs.has-focus ? 2px : 1px;
-    border-color: fs.has-focus ? Theme.accent : Theme.ctl-border;
+    border-width: fs.has-focus && Env.keyboard ? 2px : 1px;
+    border-color: fs.has-focus && Env.keyboard ? Theme.accent : Theme.ctl-border;
     opacity: root.enabled ? 1 : 0.45;
     accessible-role: spinbox;
     accessible-label: root.label;
@@ -391,9 +413,10 @@ component Stepper inherits Rectangle {
         if (root.live) { root.value = clamp(Math.round(v.to-float()), root.minimum, root.maximum); }
     }
 
-    fs := FocusScope {
+    fs := KFocus {
         enabled: root.live;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (!root.live) { return reject; }
             if (e.text == Key.UpArrow || e.text == Key.RightArrow) { root.value = min(root.value + 1, root.maximum); return accept; }
             if (e.text == Key.DownArrow || e.text == Key.LeftArrow) { root.value = max(root.value - 1, root.minimum); return accept; }
@@ -407,6 +430,7 @@ component Stepper inherits Rectangle {
         height: root.height;
         property <bool> usable: root.live && (k == 0 ? root.value > root.minimum : root.value < root.maximum);
         background: step.pressed && self.usable ? Theme.ctl-press : step.has-hover && self.usable ? Theme.ctl-hover : transparent;
+        animate background { duration: Theme.fade; easing: ease-out; }
         accessible-role: button;
         accessible-label: k == 0 ? "−" : "+";
         accessible-enabled: self.usable;
@@ -414,6 +438,7 @@ component Stepper inherits Rectangle {
             if (self.usable) { root.value += sign; }
         }
         step := TouchArea {
+            pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
             enabled: parent.usable;
             clicked => { fs.focus(); root.value += sign; }
         }
@@ -476,6 +501,7 @@ component Row inherits Rectangle {
             color: root.label-color;
             TouchArea {
                 enabled: !Env.modal;
+                pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
                 clicked => { root.label-clicked(); }
             }
         }
@@ -510,17 +536,20 @@ component FileRow inherits Rectangle {
         height: parent.height - 6px;
         border-radius: 6px;
         background: ta.has-hover && root.enabled ? Theme.hover : transparent;
-        border-width: fs.has-focus ? 2px : 0px;
+        animate background { duration: Theme.fade; easing: ease-out; }
+        border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
         border-color: Theme.accent;
     }
-    fs := FocusScope {
+    fs := KFocus {
         enabled: root.live;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (root.live && (e.text == Key.Return || e.text == " ")) { root.browse(); return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         enabled: root.live;
         clicked => { root.browse(); }
     }
@@ -610,17 +639,20 @@ component Expander inherits Rectangle {
         height: parent.height - 6px;
         border-radius: 6px;
         background: ta.has-hover ? Theme.hover : transparent;
-        border-width: fs.has-focus ? 2px : 0px;
+        animate background { duration: Theme.fade; easing: ease-out; }
+        border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
         border-color: Theme.accent;
     }
-    fs := FocusScope {
+    fs := KFocus {
         enabled: !Env.modal;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (e.text == Key.Return || e.text == " ") { root.open = !root.open; return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         enabled: !Env.modal;
         clicked => { root.open = !root.open; }
     }
@@ -646,7 +678,8 @@ component TextToggle inherits Rectangle {
     height: 28px;
     border-radius: 6px;
     background: ta.has-hover ? Theme.hover : transparent;
-    border-width: fs.has-focus ? 2px : 0px;
+    animate background { duration: Theme.fade; easing: ease-out; }
+    border-width: fs.has-focus && Env.keyboard ? 2px : 0px;
     border-color: Theme.accent;
     accessible-role: button;
     accessible-label: root.text;
@@ -656,14 +689,16 @@ component TextToggle inherits Rectangle {
     accessible-action-default => {
         if (!Env.modal) { root.toggled(); }
     }
-    fs := FocusScope {
+    fs := KFocus {
         enabled: !Env.modal;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (e.text == Key.Return || e.text == " ") { root.toggled(); return accept; }
             return reject;
         }
     }
     ta := TouchArea {
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         enabled: !Env.modal;
         clicked => { root.toggled(); }
     }
@@ -690,13 +725,14 @@ component Segmented inherits Rectangle {
     border-radius: 8px;
     background: Theme.seg;
     opacity: root.enabled ? 1 : 0.5;
-    border-width: focus.has-focus ? 2px : 0px;
+    border-width: focus.has-focus && Env.keyboard ? 2px : 0px;
     border-color: Theme.accent;
     accessible-role: tab-list;
 
-    focus := FocusScope {
+    focus := KFocus {
         enabled: root.live;
         key-pressed(e) => {
+            Env.keyboard = true;
             if (!root.live) { return reject; }
             if (e.text == Key.LeftArrow) { root.index = 0; return accept; }
             if (e.text == Key.RightArrow) { root.index = 1; return accept; }
@@ -713,13 +749,13 @@ component Segmented inherits Rectangle {
         drop-shadow-blur: 3px;
         drop-shadow-offset-y: 1px;
         drop-shadow-color: #00000030;
-        animate x { duration: 180ms; easing: ease-out; }
     }
     for t[i] in [root.left, root.right]: TouchArea {
         x: i * root.width / 2;
         width: root.width / 2;
         height: root.height;
         enabled: root.live;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
         accessible-role: tab;
         accessible-label: t;
         accessible-item-selected: root.index == i;
@@ -761,12 +797,14 @@ export component AppWindow inherits Window {
     in-out property <int> jobs: 1;
 
     // indices into the combo boxes; main.rs maps them to CLI values
-    in-out property <int> pitch;      // auto, keep, resample
+    in-out property <int> pitch: 1;       // keep, resample
     in-out property <int> engine;     // auto, stems, wsola, rubberband
-    in-out property <int> speed;      // auto, pal, pal24, ntsc, none
+    in-out property <int> ref-speed;  // auto, NTSC / film, 24 fps, PAL
+    in-out property <int> dub-speed;  // the same
     in-out property <int> fill;       // silence, ref, me
-    in-out property <int> format;     // flac, wav, ac3, eac3, m4a
-    in-out property <bool> mux;
+    in-out property <int> format;     // flac, wav
+    in-out property <int> bit-depth: 1;   // 16, 24, 32-bit float (WAV only)
+    in-out property <int> sample-rate;    // as the dub, 44.1, 48, 96 kHz
     in-out property <bool> loudness: true;
     in-out property <bool> verify-deep;
     in property <bool> stems-ready;   // lls setup --stems was run
@@ -797,25 +835,29 @@ export component AppWindow inherits Window {
     init => { Env.win-height = root.height; }
     changed height => { Env.win-height = root.height; }
 
-    property <bool> stems: root.pitch == 1 && root.engine == 1;   // only "keep" uses the engine
+    property <bool> stems: root.pitch == 0 && root.engine == 1;   // only "keep" uses the engine
     property <bool> options-open;
     property <bool> settings-open <=> Env.modal;
 
-    property <[string]> pitch-names: [@tr("Automatic"), @tr("Keep the dub's pitch"), @tr("Restore the original pitch")];
+    property <[string]> pitch-names: [@tr("Keep the dub's pitch"), @tr("Restore the original pitch")];
     property <[string]> engine-names: [@tr("Automatic"), @tr("Separate the voice (stems)"), "WSOLA", "Rubber Band"];
-    property <[string]> speed-names: [@tr("Automatic"), "PAL (25 ← 23.976 fps)", "PAL (25 ← 24 fps)", "NTSC (23.976 ← 25 fps)", @tr("Unchanged")];
+    property <[string]> speed-names: [@tr("Automatic"), @tr("NTSC / film (23.976 fps)"), @tr("Film (24 fps)"), "PAL (25 fps)"];
+    property <[string]> speed-short: ["?", "NTSC", "24 fps", "PAL"];
     property <[string]> fill-names: [@tr("Silence"), @tr("Reference audio, with dialogue"), @tr("Reference music and effects")];
-    property <[string]> format-names: ["FLAC", "WAV", "AC3 (Dolby Digital)", "E-AC3 (Dolby Digital Plus)", "AAC (M4A)"];
-    property <[string]> format-short: ["FLAC", "WAV", "AC3", "E-AC3", "AAC"];
+    property <[string]> format-names: ["FLAC", "WAV"];
+    property <[string]> bit-names: root.format == 0 ? ["16 bit", "24 bit"] : ["16 bit", "24 bit", @tr("32-bit float")];
+    property <[string]> rate-names: [@tr("Same as the dub"), "44.1 kHz", "48 kHz", "96 kHz"];
+    property <[string]> rate-short: ["", "44.1 kHz", "48 kHz", "96 kHz"];
 
     // what the collapsed options card says: the format, then every choice that is not the default
-    property <string> options-summary: root.format-short[root.format]
-        + (root.pitch != 0 ? " · " + root.pitch-names[root.pitch] : "")
-        + (root.pitch == 1 && root.engine != 0 ? " · " + root.engine-names[root.engine] : "")
-        + (root.speed != 0 ? " · " + root.speed-names[root.speed] : "")
+    property <string> options-summary: root.format-names[root.format]
+        + (root.bit-depth != 1 ? " · " + root.bit-names[root.bit-depth] : "")
+        + (root.sample-rate != 0 ? " · " + root.rate-short[root.sample-rate] : "")
+        + (root.pitch != 1 ? " · " + root.pitch-names[root.pitch] : "")
+        + (root.pitch == 0 && root.engine != 0 ? " · " + root.engine-names[root.engine] : "")
+        + (root.ref-speed != 0 || root.dub-speed != 0 ? " · " + root.speed-short[root.ref-speed] + " → " + root.speed-short[root.dub-speed] : "")
         + (root.fill != 0 ? " · " + root.fill-names[root.fill] : "")
         + (root.stems && root.verify-deep ? " · " + @tr("Deep check") : "")
-        + (root.mux ? " · MKV" : "")
         + (root.mode == 1 && root.jobs != 1 ? " · " + root.jobs + "×" : "")
         + (!root.loudness ? " · " + @tr("Dub's own loudness") : "")
         + (root.mode == 1 && root.overwrite ? " · " + @tr("Redo finished episodes") : "");
@@ -965,22 +1007,40 @@ export component AppWindow inherits Window {
                             label: @tr("Format");
                             model: root.format-names;
                             index <=> root.format; enabled: !root.running;
-                            selected => { root.format-changed(); }
+                            selected => {
+                                if (root.format == 0 && root.bit-depth > 1) { root.bit-depth = 1; }
+                                root.format-changed();
+                            }
+                        }
+                        if root.options-open: ChoiceRow {
+                            label: @tr("Bit depth");
+                            model: root.bit-names;
+                            index <=> root.bit-depth; enabled: !root.running;
+                        }
+                        if root.options-open: ChoiceRow {
+                            label: @tr("Sample rate");
+                            model: root.rate-names;
+                            index <=> root.sample-rate; enabled: !root.running;
                         }
                         if root.options-open: ChoiceRow {
                             label: @tr("Pitch");
                             model: root.pitch-names;
                             index <=> root.pitch; enabled: !root.running;
                         }
-                        if root.options-open && root.pitch == 1: ChoiceRow {
+                        if root.options-open && root.pitch == 0: ChoiceRow {
                             label: @tr("Engine");
                             model: root.engine-names;
                             index <=> root.engine; enabled: !root.running;
                         }
                         if root.options-open: ChoiceRow {
-                            label: @tr("Speed");
+                            label: @tr("Reference speed");
                             model: root.speed-names;
-                            index <=> root.speed; enabled: !root.running;
+                            index <=> root.ref-speed; enabled: !root.running;
+                        }
+                        if root.options-open: ChoiceRow {
+                            label: @tr("Dub speed");
+                            model: root.speed-names;
+                            index <=> root.dub-speed; enabled: !root.running;
                         }
                         if root.options-open: ChoiceRow {
                             label: @tr("Missing parts");
@@ -990,10 +1050,6 @@ export component AppWindow inherits Window {
                         if root.options-open: SwitchRow {
                             label: @tr("Match the reference's loudness");
                             checked <=> root.loudness; enabled: !root.running;
-                        }
-                        if root.options-open: SwitchRow {
-                            label: @tr("Also create an MKV: reference + synced dub");
-                            checked <=> root.mux; enabled: !root.running;
                         }
                         if root.options-open && root.stems: SwitchRow {
                             label: @tr("Deep check");
@@ -1112,6 +1168,7 @@ export component AppWindow inherits Window {
         height: root.height;
         init => { lang-dd.focus-it(); }
         key-pressed(e) => {
+            Env.keyboard = true;
             if (e.text == Key.Escape) { root.close-settings(); return accept; }
             // the focus stays in the overlay: its one control is the language list
             if (e.text == Key.Tab || e.text == Key.Backtab) { lang-dd.focus-it(); return accept; }
@@ -1119,7 +1176,10 @@ export component AppWindow inherits Window {
         }
         Rectangle {
             background: #00000070;
-            TouchArea { clicked => { root.close-settings(); } }
+            TouchArea {
+                pointer-event(e) => { if (e.kind == PointerEventKind.down) { Env.keyboard = false; } }
+                clicked => { root.close-settings(); }
+            }
         }
         Rectangle {
             width: min(400px, root.width - 40px);

@@ -152,12 +152,6 @@ msgstr "Oddělit hlas (stems)"
 msgid "Separating the voice needs “lls setup --stems” first"
 msgstr "Oddělení hlasu nejprve vyžaduje „lls setup --stems“"
 
-msgid "Speed"
-msgstr "Rychlost"
-
-msgid "Unchanged"
-msgstr "Beze změny"
-
 msgid "Missing parts"
 msgstr "Chybějící části"
 
@@ -179,9 +173,6 @@ msgstr "Přizpůsobit hlasitost referenci"
 msgid "Dub's own loudness"
 msgstr "Vlastní hlasitost dabingu"
 
-msgid "Also create an MKV: reference + synced dub"
-msgstr "Vytvořit také MKV: reference + synchronizovaný dabing"
-
 msgid "Deep check"
 msgstr "Důkladná kontrola"
 
@@ -199,3 +190,27 @@ msgstr "Synchronizovat"
 
 msgid "Cancel"
 msgstr "Zrušit"
+
+msgid "Bit depth"
+msgstr "Bitová hloubka"
+
+msgid "Sample rate"
+msgstr "Vzorkovací frekvence"
+
+msgid "Same as the dub"
+msgstr "Stejná jako dabing"
+
+msgid "32-bit float"
+msgstr "32bitový float"
+
+msgid "Reference speed"
+msgstr "Rychlost reference"
+
+msgid "Dub speed"
+msgstr "Rychlost dabingu"
+
+msgid "NTSC / film (23.976 fps)"
+msgstr "NTSC / film (23,976 fps)"
+
+msgid "Film (24 fps)"
+msgstr "Film (24 fps)"
