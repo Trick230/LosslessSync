@@ -5,6 +5,7 @@ import re
 import struct
 import sys
 import tempfile
+import types
 import unittest
 
 import numpy as np
@@ -15,9 +16,12 @@ from losslesssync.app.batch import _lang, episode_key, needs_check, summarize  #
 from losslesssync.audio.media import MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
+from losslesssync.stretch import stems  # noqa: E402
+from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
 from losslesssync.sync.features import frame_positions, mel_filterbank, pool  # noqa: E402
 from losslesssync.sync.gaps import offset_runs  # noqa: E402
+from losslesssync.sync.pipeline import apply_fill_match, fill_match, flux_lag, split_point  # noqa: E402
 from losslesssync.sync.segments import FLUX_BLOCK, FLUX_HOP, Segment, _flux_bands, fine_measure, flux_slice  # noqa: E402
 from losslesssync.sync.speed import Anchor  # noqa: E402
 
@@ -294,6 +298,281 @@ class Batch(unittest.TestCase):
                        "verify": {"median_abs_ms": 0.01, "p95_abs_ms": 0.5}})
         self.assertEqual((r["coverage_pct"], r["gaps"], r["dropouts"], r["median_ms"], r["p95_ms"]),
                          (99.5, 2, 0, 0.01, 0.5))
+
+
+class FakeJob:
+    """A separator that returns its input as the vocals."""
+    def __init__(self, raw, voc):
+        self.raw, self.voc = raw, voc
+
+    def expect(self, line):
+        import shutil
+        shutil.copyfile(self.raw, self.voc)
+
+    def wait(self):
+        pass
+
+    def kill(self):
+        pass
+
+
+class SeparateSpans(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.old = stems._job
+        stems._job = lambda opt, tmp, name, cmd, raw, voc, *a: FakeJob(raw, voc)
+        self.opt = types.SimpleNamespace(keep_temp=False, sep_model="m", sep_model_dir="d")
+        self.rng = np.random.default_rng(3)
+
+    def tearDown(self):
+        stems._job = self.old
+        self.dir.cleanup()
+
+    def chunk(self, n):
+        return self.rng.standard_normal((n, 2)).astype(np.float32)
+
+    def test_split(self):
+        for pad in (False, True):
+            chunks = []
+            for n in (1000, 2500, 700):
+                if pad:
+                    chunks.append(np.zeros((300, 2), np.float32))
+                chunks.append(self.chunk(n))
+            out = stems.separate_spans(chunks, 1000, 3, self.dir.name, self.opt, "t")
+            self.assertEqual(len(out), len(chunks))
+            for a, b in zip(chunks, out):
+                np.testing.assert_array_equal(a, b)
+
+    def test_remove_vocals_with_extra(self):
+        info_path = os.path.join(self.dir.name, "fill.wav")
+        x = self.chunk(20000)
+        w = WavWriter(info_path, len(x), 2, 1000, 3)
+        w.write(x)
+        w.close()
+        extra = [self.chunk(1500), self.chunk(900)]
+        got: list = []
+        self.assertTrue(stems.remove_vocals(info_path, [(100, 3000), (8000, 9000)],
+                                            self.dir.name, self.opt, lambda m: None, extra, got))
+        self.assertEqual(len(got), 2)
+        for a, b in zip(extra, got):
+            np.testing.assert_array_equal(a, b)
+        y = read_info(info_path).memmap()
+        np.testing.assert_array_equal(y[100:3000], 0)
+        np.testing.assert_array_equal(y[8000:9000], 0)
+        np.testing.assert_array_equal(y[3000:8000], x[3000:8000])
+
+
+class FillMatch(unittest.TestCase):
+    SR = 48000
+
+    def wavs(self, dub, ref):
+        d = tempfile.mkdtemp()
+        for name, x in (("d.wav", dub), ("r.wav", ref)):
+            w = WavWriter(os.path.join(d, name), len(x), 1, self.SR, 4)
+            w.write(x.astype(np.float32))
+            w.close()
+        return os.path.join(d, "d.wav"), os.path.join(d, "r.wav")
+
+    def music(self, n, seed=0):
+        """Noise with a rhythm of bursts."""
+        rng = np.random.default_rng(seed)
+        env = np.zeros(n)
+        for a in range(0, n - 4800, 7000 + int(rng.integers(0, 3000))):
+            env[a:a + 2400] = 1.0
+        return (env * rng.standard_normal(n))[:, None]
+
+    def test_lag(self):
+        x = self.music(3 * self.SR)
+        late = np.roll(x, int(0.015 * self.SR), axis=0)           # the dub 15 ms later
+        self.assertAlmostEqual(flux_lag(late, x, self.SR) / self.SR, 0.015, delta=0.003)
+        self.assertAlmostEqual(flux_lag(x, late, self.SR) / self.SR, -0.015, delta=0.003)
+        self.assertEqual(flux_lag(self.music(3 * self.SR, 1), x, self.SR), 0)     # no peak
+
+    def pieces(self):
+        return [{"start": 0.0, "end": 8.0, "offset": 0.0}, {"start": 11.0, "end": 19.0, "offset": 0.0}]
+
+    def run_match(self, dub_p, dub_q, ref_p, ref_q, pieces=None):
+        n = 20 * self.SR
+        dub, ref = np.zeros((n, 1)), np.zeros((n, 1))
+        dub[:8 * self.SR], dub[11 * self.SR:19 * self.SR] = dub_p, dub_q
+        ref[:8 * self.SR], ref[11 * self.SR:19 * self.SR] = ref_p, ref_q
+        d, r = self.wavs(dub, ref)
+        return fill_match(pieces or self.pieces(), n, read_info(d), r, 1.0, 300)
+
+    def test_per_side_gain(self):
+        a, b = self.music(8 * self.SR, 1), self.music(8 * self.SR, 2)
+        m = self.run_match(a * 0.5, b * 2.0, a, b)
+        self.assertEqual(len(m), 2)                      # the gap, and the end after the last piece
+        self.assertAlmostEqual(20 * np.log10(m[0]["gp"]), -6.0, places=3)     # clamped
+        self.assertAlmostEqual(20 * np.log10(m[0]["gq"]), 6.0, places=3)
+        self.assertEqual((m[0]["lag_p"], m[0]["lag_q"]), (0, 0))
+        m = self.run_match(a * 0.7, b * 1.4, a, b)
+        self.assertAlmostEqual(20 * np.log10(m[0]["gp"]), -3.10, places=1)
+        self.assertAlmostEqual(20 * np.log10(m[0]["gq"]), 2.92, places=1)
+
+    def test_spread_side_rejected(self):
+        a, b = self.music(8 * self.SR, 1), self.music(8 * self.SR, 2)
+        wild = a.copy()
+        wild[int(6.5 * self.SR):] *= 4.0               # 0 dB then +12 dB over the window
+        m = self.run_match(wild, b * 0.7, a, b)
+        self.assertAlmostEqual(20 * np.log10(m[0]["gp"]), -3.10, places=1)    # takes q's
+
+    def test_clamp_one_side_missing(self):
+        a, b = self.music(8 * self.SR, 1), self.music(8 * self.SR, 2)
+        m = self.run_match(a * 0.5, np.zeros_like(b), a, b)           # silent dub after the gap
+        self.assertAlmostEqual(20 * np.log10(m[0]["gq"]), -6.0, places=3)    # takes p's
+        m = self.run_match(a * 8, b, a * 0.05, b)
+        self.assertAlmostEqual(20 * np.log10(m[0]["gp"]), 6.0, places=3)
+        n = 20 * self.SR
+        d, r = self.wavs(np.ones((n, 1)), np.ones((n, 1)))
+        m = fill_match([{"start": 0.0, "end": 0.6, "offset": 0.0}], n, read_info(d), r, 1.0, 300)
+        self.assertEqual((m[0]["gp"], m[0]["gq"]), (1.0, 1.0))
+
+    def test_lag_per_side(self):
+        a, b = self.music(8 * self.SR, 1), self.music(8 * self.SR, 2)
+        k = int(0.015 * self.SR)
+        m = self.run_match(a, np.roll(b, k, axis=0), a, b)
+        self.assertEqual(m[0]["lag_p"], 0)
+        self.assertAlmostEqual(m[0]["lag_q"] / self.SR, 0.015, delta=0.003)
+
+    def test_small_lag_is_zero(self):
+        x = self.music(3 * self.SR)
+        self.assertEqual(flux_lag(np.roll(x, int(0.004 * self.SR), axis=0), x, self.SR), 0)
+
+    def test_split_and_apply(self):
+        sr = self.SR
+        seg = np.ones((sr, 1), np.float32)
+        self.assertIsNone(split_point(seg, sr))
+        seg[10000:30000] = 0                                   # 417 ms of silence
+        self.assertAlmostEqual(split_point(seg, sr), 20000, delta=500)
+        # apply: no silence -> one version, the gain ramping from gp to gq over the gap
+        n = 2 * sr
+        mt = self.apply(np.ones((n, 1), np.float32), 1.0, 0.5, sr)
+        y, m = mt
+        self.assertIsNone(m["split"])
+        self.assertAlmostEqual(float(y[sr // 2 - 100]), 1.0, places=5)
+        self.assertAlmostEqual(float(y[3 * sr // 2 + 100]), 0.5, places=5)
+        self.assertAlmostEqual(float(y[sr]), 0.75, delta=0.01)
+        self.assertEqual(float(y[0]), 1.0)
+        # with a silence: a step at its middle, cross-faded
+        x = np.ones((n, 1), np.float32)
+        x[sr - 6000:sr + 6000] = 0
+        y, m = self.apply(x, 1.0, 0.5, sr)
+        self.assertAlmostEqual(m["split"], sr, delta=500)
+        self.assertAlmostEqual(float(y[sr - 8000]), 1.0, places=5)
+        self.assertAlmostEqual(float(y[sr + 8000]), 0.5, places=5)
+
+    def apply(self, x, gp, gq, sr):
+        f = os.path.join(tempfile.mkdtemp(), "f.wav")
+        w = WavWriter(f, len(x), 1, sr, 4)
+        w.write(x)
+        w.close()
+        mt = [{"a": sr // 2, "b": 3 * sr // 2, "gp": gp, "gq": gq, "lag_p": 0, "lag_q": 0}]
+        apply_fill_match(f, mt, sr, 100)
+        return np.array(read_info(f).memmap()[:, 0]), mt[0]
+
+
+class Bridge(unittest.TestCase):
+    SR = 1000
+
+    def piece(self, a, b, off, **kw):
+        return {"start": a, "end": b, "offset": off, **kw}
+
+    def test_candidate(self):
+        ps = [self.piece(0, 100, 4.185), self.piece(105, 200, 7.128)]
+        c = candidates(ps, 200 * self.SR, self.SR, 300)
+        self.assertEqual(len(c), 1)
+        self.assertAlmostEqual(c[0]["unused_s"], 2.057, places=3)
+        self.assertEqual(c[0]["p_end_inter"], 100000 - 4185)
+        self.assertEqual(c[0]["q_start_inter"], 105000 - 7128)
+
+    def test_no_candidate(self):
+        n = 200 * self.SR
+        extra = [self.piece(0, 100, 4.0), self.piece(105, 200, 9.5)]       # inserted material
+        self.assertEqual(candidates(extra, n, self.SR, 300), [])
+        small = [self.piece(0, 100, 4.0), self.piece(105, 200, 4.2)]
+        self.assertEqual(candidates(small, n, self.SR, 300), [])
+        own = [self.piece(0, 100, 4.0), self.piece(105, 200, 7.0, src=object())]
+        self.assertEqual(candidates(own, n, self.SR, 300), [])
+
+    def case(self, dub_voice, ref_voice=None, ref_db=0.0, gain=1.0, q_len=100000):
+        sr = self.SR
+        c = {"dub_a0": 0, "p_end_inter": 1000, "q_start_inter": 3000,
+             "p_end_out": 10000, "q_start_out": 15000, "q_len": q_len}
+        rng = np.random.default_rng(1)
+        dub, ref = np.zeros((6300, 1), np.float32), np.zeros((3300, 1), np.float32)
+        for a, b in dub_voice:
+            dub[int(a * sr):int(b * sr)] = 0.1 * rng.standard_normal((int((b - a) * sr), 1))
+        for a, b in ref_voice or []:
+            ref[int(a * sr):int(b * sr)] = 0.1 * 10 ** (ref_db / 20) * rng.standard_normal((int((b - a) * sr), 1))
+        return decide(c, dub, ref, sr, 300, gain)
+
+    def test_accept(self):
+        got, why, had = self.case([(0.8, 4.0)])
+        self.assertTrue(had)
+        self.assertIsNotNone(got, why)
+        self.assertAlmostEqual(got["tail_s"], 1.0, delta=0.03)
+
+    def test_no_tail(self):
+        got, why, had = self.case([(0.8, 2.6)])
+        self.assertIsNotNone(got, why)
+        self.assertEqual(got["tail"], 0)
+
+    def test_long_tail(self):
+        got, why, had = self.case([(0.8, 6.2)])
+        self.assertIsNone(got)
+        self.assertTrue(had and why)
+
+    def test_ref_voiced(self):
+        got, why, had = self.case([(0.8, 4.0)], [(0.5, 1.0)])
+        self.assertIsNone(got)
+        self.assertTrue(had and why)
+
+    def test_ref_voice_far_below(self):
+        got, why, had = self.case([(0.8, 4.0)], [(0.5, 1.0)], ref_db=-24)
+        self.assertIsNotNone(got, why)
+
+    def test_ref_voice_10db_below(self):
+        got, why, had = self.case([(0.8, 4.0)], [(0.5, 1.0)], ref_db=-10)
+        self.assertIsNone(got)
+        self.assertTrue(had and why)
+
+    def test_line_envelope(self):
+        sr = 1000
+        voc = np.zeros((4000, 1), np.float32)
+        rng = np.random.default_rng(2)
+        voc[1000:2000] = 0.1 * rng.standard_normal((1000, 1))
+        voc[3000:3500] = 0.0005 * rng.standard_normal((500, 1))          # leaked music
+        env = line_envelope(voc, sr, 500, 3600, 300)
+        self.assertEqual(float(env[3000 - 500:3500 - 500].max()), 0.0)
+        self.assertEqual(float(env[:400].max()), 0.0)
+        self.assertGreater(float(env[1200 - 500:1800 - 500].min()), 0.99)
+        self.assertLess(float(env[1000 - 500, 0]), 0.01)                    # 30 ms edge
+        self.assertLess(float(env[-1, 0]), 0.01)
+
+    def test_ref_threshold_follows_gain(self):
+        got, why, had = self.case([(0.8, 4.0)], [(0.5, 1.0)], ref_db=-24, gain=0.1)
+        self.assertIsNone(got)
+        self.assertTrue(had and why)
+
+    def test_j_cut_not_moved(self):
+        got, why, had = self.case([(1.5, 4.0)])          # starts 0.5 s inside the cut
+        self.assertIsNone(got)
+        self.assertTrue(had and why)
+        got, why, had = self.case([(1.2, 4.0)])          # a pause under 250 ms is allowed
+        self.assertIsNotNone(got, why)
+        got, why, had = self.case([(0.5, 1.05), (1.6, 4.0)])  # a tail past u0, then the next line
+        self.assertIsNone(got)
+        self.assertTrue(had and why)
+
+    def test_next_part_too_short(self):
+        got, why, had = self.case([(0.8, 4.0)], q_len=1000)
+        self.assertIsNone(got)
+        self.assertTrue(had and why)
+
+    def test_no_voice(self):
+        got, why, had = self.case([(3.5, 4.0)])
+        self.assertEqual((got, why, had), (None, "", False))
 
 
 if __name__ == "__main__":

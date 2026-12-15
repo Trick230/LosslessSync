@@ -311,42 +311,76 @@ def separate_vocals(path, st, tmp, opt, name: str, started=None) -> tuple[str, s
     return raw, voc
 
 
-def remove_vocals(fill_wav: str, regions: list[tuple[int, int]], tmp: str, opt, log) -> bool:
+def remove_vocals(fill_wav: str, regions: list[tuple[int, int]], tmp: str, opt, log,
+                  extra: list[np.ndarray] | None = None, extra_out: list | None = None) -> bool:
     """--fill me: subtracts the vocals from fill_wav (in place) over regions, frame ranges
     that hold every gap and the fades into it. Only those stretches are separated: one
     short job, however long the track. False (fill_wav untouched) when the layout cannot be
-    separated."""
+    separated. extra: more chunks (same layout) for the same job; their vocals are appended
+    to extra_out."""
     info = read_info(fill_wav)
     if info.channels > 2 or not regions:
         return False
     total = sum(b - a for a, b in regions)
     log(f"separating the reference's vocals around the gaps ({total / info.sr:.0f} s)...")
-    raw, voc = os.path.join(tmp, "fill_raw.wav"), os.path.join(tmp, "fill_vocals.wav")
     x = np.memmap(fill_wav, dtype="<f4", mode="r+", offset=info.offset,
                   shape=(info.frames, info.channels))
-    w = WavWriter(raw, total, info.channels, info.sr, info.mask)
-    for a, b in regions:
-        w.write(x[a:b])
-    w.close()
-    job = _job(opt, tmp, "fill_sep", "separate", raw, voc, "-", opt.sep_model,
-                 opt.sep_model_dir)
-    try:
-        job.expect("vocals")
-        job.wait()
-    except BaseException:
-        job.kill()
-        raise
-    v = read_info(voc).memmap()
-    pos = 0
-    for a, b in regions:
-        x[a:b] -= v[pos:pos + b - a]
-        pos += b - a
-    x.flush()
-    del x, v
-    if not opt.keep_temp:
-        os.remove(raw)
-        os.remove(voc)
+
+    def subtract(vs):
+        for (a, b), v in zip(regions, vs):
+            x[a:b] -= v
+        x.flush()
+        if extra_out is not None:
+            extra_out.extend(np.array(v) for v in vs[len(regions):len(regions) + len(extra or [])])
+
+    separate_spans([x[a:b] for a, b in regions] + list(extra or []), info.sr, info.mask, tmp,
+                   opt, "fill", then=subtract)
     return True
+
+
+MIN_JOB_S = 11.0       # the model streams (does not normalise) inputs of about 10 s and more
+
+
+def separate_spans(chunks: list[np.ndarray], sr: int, mask: int, tmp: str, opt, name: str,
+                   then=None):
+    """Separates the vocals of chunks (frames x channels arrays, written back to back to one
+    WAV: one job). Returns the vocals of each chunk as arrays, or then(views) when given (the
+    views are memory-mapped from the temp file, gone after it returns). A short input is
+    padded with silence (not returned): under about 10 s the model takes another path, which
+    normalises the stem."""
+    raw, voc = os.path.join(tmp, name + "_raw.wav"), os.path.join(tmp, name + "_vocals.wav")
+    total = sum(len(c) for c in chunks)
+    pad = max(0, int(MIN_JOB_S * sr) - total)
+    try:
+        w = WavWriter(raw, total + pad, chunks[0].shape[1], sr, mask)
+        for c in chunks:
+            w.write(c)
+        w.write_silence(pad)
+        w.close()
+        job = _job(opt, tmp, name + "_sep", "separate", raw, voc, "-", opt.sep_model,
+                   opt.sep_model_dir)
+        try:
+            job.expect("vocals")
+            job.wait()
+        except BaseException:
+            job.kill()
+            raise
+        v = read_info(voc).memmap()
+        views, pos = [], 0
+        for c in chunks:
+            views.append(v[pos:pos + len(c)])
+            pos += len(c)
+        try:
+            return then(views) if then else [np.array(s) for s in views]
+        finally:
+            del v, views
+    finally:
+        if not opt.keep_temp:
+            for f in (raw, voc):
+                try:              # still mapped while an error unwinds (Windows): keep it,
+                    os.remove(f)  # the error itself is what the log must show
+                except OSError:
+                    pass
 
 
 class RefSeparation:
