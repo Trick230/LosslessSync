@@ -235,7 +235,8 @@ def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
 
 
 def _stdin_line() -> str:
-    return sys.stdin.readline().strip()
+    # polled, not a pending readline: that would hold the job's first imports (Windows)
+    return next(_stdin_lines(), "").strip()
 
 
 def _say(word: str) -> None:
