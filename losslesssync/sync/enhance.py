@@ -14,6 +14,8 @@ they share, so each part shrinks to nothing where the reference does not support
 Two passes over blocks on one STFT grid: measure the whole track (band levels only), then
 apply block by block; a block's padding covers every smoothing, so there are no seams."""
 import os
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import numpy as np
@@ -37,6 +39,7 @@ MAX_REF_HIGHS_DB = 6.0         # the reference's highs: most they are raised
 MAX_DYN_DB = 6.0
 DYN_FRAME_S = 0.05
 FULL_BAND_HZ = 16000.0         # a cut-off at or above this: nothing to extend
+WORKERS = 3                    # blocks in flight at once (~0.4 GB each); results kept in order
 
 
 def _bands(sr: int):
@@ -100,6 +103,22 @@ def _to_bins(g_band: np.ndarray, f, centers) -> np.ndarray:
     return (W @ g_band).astype(np.float32)
 
 
+def _ordered(fn, items, workers: int = WORKERS):
+    """fn over items in up to `workers` threads (numpy and the FFT release the GIL), the
+    results yielded in the items' order, at most workers + 1 of them pending."""
+    if workers <= 1:
+        yield from map(fn, items)
+        return
+    with ThreadPoolExecutor(workers) as ex:
+        q: deque = deque()
+        for it in items:
+            q.append(ex.submit(fn, it))
+            if len(q) > workers:
+                yield q.popleft().result()
+        while q:
+            yield q.popleft().result()
+
+
 def _blocks(n: int, block: int):
     """(a, b, lo, hi): core samples a..b (a on the frame grid), padded lo..hi."""
     for a in range(0, n, block):
@@ -134,14 +153,23 @@ def measure(d, r, dv, rv, sr: int, exclude=(), block: int = BLOCK) -> SimpleName
     fr = int(DYN_FRAME_S * sr)
     nd = (n + fr - 1) // fr
     lvl = {k: np.zeros(nd) for k in ("a", "ri")}
-    for a, b, lo, hi in _blocks(n, block):
+    def one(blk):
+        a, b, lo, hi = blk
         xd, xr, xdv, xrv = (_take(x, lo, hi) for x in (d, r, dv, rv))
         sl, g = _frames(a, b, lo), slice(a // HOP, a // HOP + (b - a + HOP - 1) // HOP)
+        bp, lv = {}, {}
         for k, x in (("a", xd - xdv), ("ri", xr - xrv), ("dv", xdv), ("rv", xrv)):
-            P[k][:, g] = _band_pow(_spec(x, sr), idx)[:, sl]
+            bp[k] = _band_pow(_spec(x, sr), idx)[:, sl]
             if k in lvl:
                 e = (x[a - lo:b - lo].astype(np.float64) ** 2).mean(axis=1)
-                lvl[k] += np.bincount(np.arange(a, b) // fr, e, minlength=nd)[:nd]
+                lv[k] = np.bincount(np.arange(a, b) // fr, e, minlength=nd)[:nd]
+        return g, bp, lv
+
+    for g, bp, lv in _ordered(one, list(_blocks(n, block))):
+        for k in P:
+            P[k][:, g] = bp[k]
+        for k in lvl:
+            lvl[k] += lv[k]
     keep = np.ones(nf, bool)
     keep_d = np.ones(nd, bool)
     for a, b in exclude:
@@ -356,9 +384,15 @@ def process(d, r, dv, rv, sr: int, out_wav: str, mask: int = 0, exclude=(),
     peak_in = peak = 0.0
     w = WavWriter(out_wav, n, ch, sr, mask)
     try:
-        for a, b, lo, hi in _blocks(n, block):
+        def one(blk):
+            a, b, lo, hi = blk
             xd, xr, xdv, xrv = (_take(x, lo, hi) for x in (d, r, dv, rv))
-            y = apply_block(p, m, xd, xr, xdv, xrv, lo // HOP, stats)
+            st = {"ref": 0.0, "own": 0.0}
+            return blk, xd, apply_block(p, m, xd, xr, xdv, xrv, lo // HOP, st), st
+
+        for (a, b, lo, _hi), xd, y, st in _ordered(one, list(_blocks(n, block))):
+            for k in stats:
+                stats[k] += st[k]
             core = np.zeros((b - a, ch), np.float32)
             got = y[a - lo:b - lo]
             core[:len(got)] = got
