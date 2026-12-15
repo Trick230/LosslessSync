@@ -5,6 +5,7 @@ import ctypes
 import os
 import queue
 import threading
+import time
 import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
@@ -41,7 +42,10 @@ class App(tk.Tk):
             self.withdraw()                 # no frozen window while the cleanup runs
             ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(w.ident),
                                                        ctypes.py_object(KeyboardInterrupt))
-            w.join(120)                     # > a job's cancel wait (60 s) + the rest
+            end = time.monotonic() + 120    # > a job's cancel wait (60 s) + the rest
+            while w.is_alive() and time.monotonic() < end:
+                media.kill_all()            # a worker waiting on ffmpeg (C) sees nothing
+                w.join(0.5)
         self.destroy()
 
     # ------------------------------------------------------------------ layout
