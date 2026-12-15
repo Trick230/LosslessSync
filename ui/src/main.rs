@@ -22,7 +22,8 @@ const RATES: [(u64, u64); 3] = [(24000, 1001), (24, 1), (25, 1)];
 const BIT_DEPTH: [&str; 3] = ["16", "24", "32f"];
 /// Hz of the sample rate choices; index 0 keeps the dub's.
 const SAMPLE_RATE: [u32; 4] = [0, 44100, 48000, 96000];
-const FILL: [&str; 3] = ["silence", "ref", "me"];
+// the default first; saved as `missing` (the older `fill` key had silence, ref, me)
+const FILL: [&str; 3] = ["me", "ref", "silence"];
 const FORMAT: [&str; 2] = ["flac", "wav"];
 /// The window's languages: the folder in lang/ ("en": the texts in app.slint) and its own name.
 /// English is the default whatever the system's language; the choice is saved.
@@ -228,7 +229,7 @@ fn save_settings(root: &Path, w: &AppWindow) {
         ("engine", w.get_engine().to_string()),
         ("ref-speed", w.get_ref_speed().to_string()),
         ("dub-speed", w.get_dub_speed().to_string()),
-        ("fill", w.get_fill().to_string()),
+        ("missing", w.get_fill().to_string()),
         ("format", w.get_format().to_string()),
         ("bit-depth", w.get_bit_depth().to_string()),
         ("sample-rate", w.get_sample_rate().to_string()),
@@ -287,7 +288,11 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     if let Some(v) = int("engine", ENGINE.len() as i32) { w.set_engine(v) }
     if let Some(v) = int("ref-speed", RATES.len() as i32 + 1) { w.set_ref_speed(v) }
     if let Some(v) = int("dub-speed", RATES.len() as i32 + 1) { w.set_dub_speed(v) }
-    if let Some(v) = int("fill", FILL.len() as i32) { w.set_fill(v) }
+    if let Some(v) = int("missing", FILL.len() as i32) {
+        w.set_fill(v)
+    } else if let Some(v) = int("fill", FILL.len() as i32) {
+        w.set_fill([2, 1, 0][v as usize])
+    }
     if let Some(v) = int("bit-depth", BIT_DEPTH.len() as i32) { w.set_bit_depth(v) }
     if let Some(v) = int("sample-rate", SAMPLE_RATE.len() as i32) { w.set_sample_rate(v) }
     if let Some(v) = boolean("loudness") { w.set_loudness(v) }
