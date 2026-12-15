@@ -151,10 +151,12 @@ def spans(pieces, n_out, info, fill_wav, opt):
     return cands, chunks
 
 
-def prepare(cands, vocs, info, inter_wav, opt, gain: float = 1.0):
+def prepare(cands, vocs, info, inter_wav, opt, gain: float = 1.0,
+            vocals_wav: str | None = None):
     """Decides on each candidate from the separated chunks (vocs, as spans gave them) and
     removes the accepted tails from inter_wav (in place). gain: the loudness gain. Returns
-    (plan for add_lines, [(ref_s, reason)] skipped)."""
+    (plan for add_lines, [(ref_s, reason)] skipped). vocals_wav: the dub's vocals alone on the
+    same timeline, which get the same tails removed."""
     sr = info.sr
     plan: list[dict] = []
     skips: list[tuple] = []
@@ -176,8 +178,12 @@ def prepare(cands, vocs, info, inter_wav, opt, gain: float = 1.0):
         elif had:
             skips.append((c["ref_s"], why))
     if plan:
-        x = np.memmap(inter_wav, dtype="<f4", mode="r+", offset=info.offset,
-                      shape=(info.frames, info.channels))
+        xs = [np.memmap(inter_wav, dtype="<f4", mode="r+", offset=info.offset,
+                        shape=(info.frames, info.channels))]
+        if vocals_wav:
+            vi = read_info(vocals_wav)
+            xs.append(np.memmap(vocals_wav, dtype="<f4", mode="r+", offset=vi.offset,
+                                shape=(vi.frames, vi.channels)))
         for c in plan:
             if not c["tail"]:
                 continue
@@ -187,9 +193,12 @@ def prepare(cands, vocs, info, inter_wav, opt, gain: float = 1.0):
             env = np.ones((hi - lo, 1), np.float32)
             m = min(R, hi - lo)
             env[-m:] = _fade(m, False)
-            x[lo:hi] -= c["dub_voc"][lo - c["dub_a0"]:hi - c["dub_a0"]] * env
-        x.flush()
-        del x
+            for x in xs:
+                h = min(hi, len(x))
+                x[lo:h] -= (c["dub_voc"][lo - c["dub_a0"]:hi - c["dub_a0"]] * env)[:h - lo]
+        for x in xs:
+            x.flush()
+        del x, xs
     return plan, skips
 
 
