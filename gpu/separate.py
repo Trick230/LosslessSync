@@ -13,6 +13,7 @@ import glob
 import importlib.util
 import os
 import sys
+import time
 
 MODEL = "vocals_mel_band_roformer.ckpt"
 
@@ -43,10 +44,22 @@ def run(src: str, out: str, model: str = MODEL) -> None:
     ext = _ext()
     wav = out + ".wav"
     g = ext.gain24(src)                  # the source's overs were scaled down by g for FLAC:
+    t = time.monotonic()
     ext.separate(src, wav, "-", model, model_dir())   # the model normalises its input anyway
+    took = time.monotonic() - t
     v, sr = sf.read(wav, dtype="float32", always_2d=True)
+    print(f"separation: {took:.1f} s (model load included) for {len(v) / sr:.0f} s of audio "
+          f"on {_device()}", file=sys.stderr, flush=True)
     ext.write24(out, v * g if g != 1.0 else v, sr)
     os.remove(wav)
+
+
+def _device() -> str:
+    try:
+        import torch
+        return torch.cuda.get_device_name(0) if torch.cuda.is_available() else "CPU"
+    except Exception:
+        return "?"
 
 
 def prepare(model: str = MODEL) -> None:
