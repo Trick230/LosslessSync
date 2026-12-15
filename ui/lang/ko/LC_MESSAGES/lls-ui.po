@@ -161,6 +161,9 @@ msgstr "형식"
 msgid "Match the reference's loudness"
 msgstr "음량을 원본에 맞추기"
 
+msgid "Enhance the dub's sound"
+msgstr "더빙 음질 개선"
+
 msgid "Deep check"
 msgstr "정밀 검사"
 

@@ -161,6 +161,9 @@ msgstr "Formátum"
 msgid "Match the reference's loudness"
 msgstr "Hangerő igazítása a referenciához"
 
+msgid "Enhance the dub's sound"
+msgstr "A szinkron hangzásának javítása"
+
 msgid "Deep check"
 msgstr "Alapos ellenőrzés"
 

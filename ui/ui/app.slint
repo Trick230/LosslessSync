@@ -704,6 +704,7 @@ export component AppWindow inherits Window {
     in-out property <int> sample-rate;    // as the dub, 44.1, 48, 96 kHz
     in-out property <bool> loudness: true;
     in-out property <bool> verify-deep;
+    in-out property <bool> enhance;
     in property <bool> stems-ready;   // lls setup --stems was run
 
     in property <[string]> languages; // their own names, in main.rs's LANGUAGES order
@@ -1018,6 +1019,13 @@ export component AppWindow inherits Window {
                             }
                         }
                         HorizontalLayout {
+                            alignment: LayoutAlignment.start;
+                            CheckBox {
+                                label: @tr("Enhance the dub's sound");
+                                checked <=> root.enhance; enabled: !root.running;
+                            }
+                        }
+                        HorizontalLayout {
                             spacing: 6px;
                             alignment: LayoutAlignment.start;
                             Cap { text: @tr("Missing parts"); }
@@ -1028,7 +1036,7 @@ export component AppWindow inherits Window {
                                 index <=> root.fill; enabled: !root.running;
                             }
                         }
-                        if root.fill == 0 && !root.stems && !root.stems-ready: Label {
+                        if (root.fill == 0 || root.enhance) && !root.stems && !root.stems-ready: Label {
                             text: @tr("Separating the voice needs “lls setup --stems” first");
                             color: Theme.warn;
                             wrap: word-wrap;

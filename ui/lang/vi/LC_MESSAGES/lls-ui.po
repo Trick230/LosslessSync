@@ -161,6 +161,9 @@ msgstr "Định dạng"
 msgid "Match the reference's loudness"
 msgstr "Khớp độ lớn âm thanh với bản gốc"
 
+msgid "Enhance the dub's sound"
+msgstr "Cải thiện âm thanh lồng tiếng"
+
 msgid "Deep check"
 msgstr "Kiểm tra kỹ"
 
