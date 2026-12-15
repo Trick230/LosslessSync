@@ -17,8 +17,10 @@ import os
 from types import SimpleNamespace
 
 import numpy as np
+from numpy.lib.stride_tricks import sliding_window_view
+from scipy.fft import rfft
 from scipy.ndimage import uniform_filter1d
-from scipy.signal import istft, stft
+from scipy.signal import get_window, istft
 
 from ..audio import media
 from ..audio.wavio import WavWriter, read_info
@@ -47,8 +49,19 @@ def _bands(sr: int):
     return f, idx, np.maximum(centers, 1.0)
 
 
+_WIN = (get_window("hann", NFFT) / get_window("hann", NFFT).sum()).astype(np.float32)
+
+
 def _spec(x: np.ndarray, sr: int) -> np.ndarray:
-    return stft(np.asarray(x, np.float32).T, sr, nperseg=NFFT, noverlap=NFFT - HOP)[2]
+    """scipy.signal.stft(x.T, sr, nperseg=NFFT, noverlap=NFFT-HOP)[2] (channels x bins x
+    frames), multithreaded: the same zero boundary and padding, the window pre-scaled."""
+    x = np.asarray(x, np.float32).T
+    n = x.shape[-1] + NFFT
+    n += (-(n - NFFT) % HOP) % NFFT
+    y = np.zeros(x.shape[:-1] + (n,), np.float32)
+    y[..., NFFT // 2:NFFT // 2 + x.shape[-1]] = x
+    fr = sliding_window_view(y, NFFT, axis=-1)[..., ::HOP, :] * _WIN
+    return np.moveaxis(rfft(fr, axis=-1, workers=-1), -1, -2)
 
 
 def _back(Z: np.ndarray, sr: int) -> np.ndarray:
