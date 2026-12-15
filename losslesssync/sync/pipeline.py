@@ -286,6 +286,13 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         mode, pitch_info = "resample", {}
     else:
         mode, pitch_info = opt.pitch, {}
+    # the fill comes from the reference: shifted to the synced track's pitch (a PAL dub kept
+    # at its pitch, or a TV dub time-stretched back with the PAL pitch left in)
+    fill_pitch = 1.0
+    if opt.fill in ("ref", "me") and out_path and not opt.analyze_only:
+        if not pitch_info:
+            pitch_info = speed.detect_pitch_mode(ref16, src16, anchors, k, opt.chunk_s)[1]
+        fill_pitch = speed.output_pitch(pitch_info, opt.pitch == "keep" or mode == "tempo")
 
     inter_wav = os.path.join(tmp, "inter.wav")
     for it in range(3):
@@ -408,6 +415,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             f"(shared titles or credits) or the wrong file")
 
     if not opt.analyze_only and out_path:
+        prog("render", 0.0)               # stretch, fill and render: building the track
         pool = ThreadPoolExecutor(1)
         ref_loud = (pool.submit(media.loudness, ref_path, ref_st,
                                 [(p["start"], p["end"]) for p in pieces]
@@ -434,15 +442,21 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         fill = None
         if opt.fill in ("ref", "me"):
             fill_wav = os.path.join(tmp, "fill.wav")
+            regions = fill_regions(out_pieces, n_out, info.sr, opt.fade_ms)
+            if fill_pitch != 1.0 and regions:
+                log(f"  fill: the reference's pitch shifted x{fill_pitch:.5f} "
+                    f"({(fill_pitch - 1) * 100:+.2f}%) to match the synced track")
+                report["fill_pitch"] = fill_pitch
             media.decode_to_wav(ref_path, ref_st, fill_wav, info.channels, info.sr)
+            if fill_pitch != 1.0 and regions:
+                pitch_regions(fill_wav, regions, fill_pitch, tmp, opt.keep_temp)
             if opt.fill == "me" and not stems.remove_vocals(
-                    fill_wav, fill_regions(out_pieces, n_out, info.sr, opt.fade_ms), tmp, opt, log):
+                    fill_wav, regions, tmp, opt, log):
                 log("  --fill me: no gaps, or more than 2 channels (cannot separate): "
                     "gaps left silent")
                 fill_wav = None
             fill = read_info(fill_wav) if fill_wav else None
         log("rendering...")
-        prog("render", 0.0)
         out_wav = os.path.join(tmp, "out.wav")
         render(info, out_pieces, n_out, out_wav, fill, fade_ms=opt.fade_ms, gain=gain)
         # the encoder runs on one core: it works while verify measures the same file
@@ -617,6 +631,33 @@ def stretch_latency(inter16, x16, step=5.0):
         raise media.MediaError("could not measure the time-stretch latency")
     t, off = (np.array(x) for x in zip(*ok))
     return float(np.median(off)), t, off
+
+
+def pitch_regions(wav: str, regions: list[tuple[int, int]], ratio: float, tmp: str,
+                  keep_temp: bool, pad_s: float = 1.0):
+    """Shifts the pitch of wav (in place) over regions only, each cut out with pad_s around
+    it (the shifter's warm-up and the seams between regions land in the padding)."""
+    info = read_info(wav)
+    pad = int(pad_s * info.sr)
+    spans = [(max(0, a - pad), min(info.frames, b + pad)) for a, b in regions]
+    x = np.memmap(wav, dtype="<f4", mode="r+", offset=info.offset,
+                  shape=(info.frames, info.channels))
+    raw, shifted = os.path.join(tmp, "fill_pitch_in.wav"), os.path.join(tmp, "fill_pitch.wav")
+    w = wavio.WavWriter(raw, sum(b - a for a, b in spans), info.channels, info.sr, info.mask)
+    for a, b in spans:
+        w.write(x[a:b])
+    w.close()
+    media.pitch_shift_wav(raw, shifted, ratio)
+    y = read_info(shifted).memmap()
+    pos = 0
+    for (a, b), (sa, sb) in zip(regions, spans):
+        x[a:b] = y[pos + a - sa:pos + b - sa]
+        pos += sb - sa
+    x.flush()
+    del x, y
+    if not keep_temp:
+        os.remove(raw)
+        os.remove(shifted)
 
 
 def fill_regions(pieces: list[dict], n_out: int, sr: int, fade_ms: float,
