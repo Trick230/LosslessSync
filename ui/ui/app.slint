@@ -698,7 +698,7 @@ export component AppWindow inherits Window {
     in-out property <int> engine;     // signalsmith, stems, wsola, rubberband
     in-out property <int> ref-speed;  // auto, NTSC / film, 24 fps, PAL
     in-out property <int> dub-speed;  // the same
-    in-out property <int> fill: 2;     // silence, ref, me
+    in-out property <int> fill: 0;     // me, ref, silence (main.rs FILL)
     in-out property <int> format;     // flac, wav
     in-out property <int> bit-depth: 1;   // 16, 24, 32-bit float (WAV only)
     in-out property <int> sample-rate;    // as the dub, 44.1, 48, 96 kHz
@@ -743,7 +743,7 @@ export component AppWindow inherits Window {
 
     property <[string]> engine-names: ["Signalsmith", @tr("Separate the voice (stems)"), "WSOLA", "Rubber Band"];
     property <[string]> speed-names: [@tr("Automatic"), @tr("NTSC / film (23.976 fps)"), @tr("Film (24 fps)"), "PAL (25 fps)"];
-    property <[string]> fill-names: [@tr("Silence"), @tr("Reference audio, with dialogue"), @tr("Reference music and effects")];
+    property <[string]> fill-names: [@tr("Reference music and effects"), @tr("Reference audio, with dialogue"), @tr("Silence")];
     property <[string]> format-names: ["FLAC", "WAV"];
     property <[string]> bit-names: root.format == 0 ? ["16 bit", "24 bit"] : ["16 bit", "24 bit", @tr("32-bit float")];
     property <[string]> rate-names: [@tr("Same as the dub"), "44.1 kHz", "48 kHz", "96 kHz"];
@@ -1028,7 +1028,7 @@ export component AppWindow inherits Window {
                                 index <=> root.fill; enabled: !root.running;
                             }
                         }
-                        if root.fill == 2 && !root.stems && !root.stems-ready: Label {
+                        if root.fill == 0 && !root.stems && !root.stems-ready: Label {
                             text: @tr("Separating the voice needs “lls setup --stems” first");
                             color: Theme.warn;
                             wrap: word-wrap;
