@@ -228,6 +228,22 @@ def chains(anchors: list[Anchor], k: float, base_tol: float = 0.05,
     return out
 
 
+def output_pitch(info: dict, keeps_pitch: bool, bpo: int = 96) -> float:
+    """Pitch ratio of the synced track over the reference, from detect_pitch_mode's info:
+    the source's measured shift, less the resampling's when the speed correction resamples.
+    Snapped to the nearest frame-rate ratio within half a bin; 1 under two bins (no clear
+    shift), with too few frames, or a peak at the search edge (the shift lies beyond it)."""
+    sh = info.get("shift_bins")
+    if sh is None or info.get("frames", 0) < 20 or info.get("at_edge"):
+        return 1.0
+    if not keeps_pitch:
+        sh -= info.get("expected_shift_bins", 0.0)
+    if abs(sh) < 2:
+        return 1.0
+    kc = min(SPEED_CANDIDATES.values(), key=lambda c: abs(np.log2(c) * bpo - sh))
+    return kc if abs(np.log2(kc) * bpo - sh) < 0.5 else float(2 ** (sh / bpo))
+
+
 def chain_cover(anchors: list[Anchor], k: float) -> float:
     """Reference seconds spanned by the chains refine_speed would use (0 when k is wrong)."""
     cover = 0.0
@@ -305,5 +321,7 @@ def detect_pitch_mode(ref16: np.ndarray, src16: np.ndarray, anchors: list[Anchor
     at_exp = acc[D + e] if abs(e) <= D else -np.inf
     # no speed change: nothing to choose, but the measured shift is still reported
     mode = "resample" if abs(expected) < 1.5 or at_exp >= at0 else "tempo"
-    return mode, {"frames": used, "best_shift_bins": best, "expected_shift_bins": float(expected),
+    return mode, {"frames": used, "best_shift_bins": best,
+                  "shift_bins": best + parabolic(acc, best + D), "at_edge": abs(best) == D,
+                  "expected_shift_bins": float(expected),
                   "score_shifted": float(at_exp), "score_unshifted": float(at0)}

@@ -193,6 +193,14 @@ def decode_to_wav(path: str, stream: AudioStream, out_wav: str, channels: int, s
     run(cmd, capture=False)
 
 
+def pitch_shift_wav(in_wav: str, out_wav: str, ratio: float):
+    """Float WAV with its pitch shifted by ratio, same length and timing (Rubber Band, L/R
+    together for the stereo image; measured ~2 ms envelope lag, inaudible in a fill)."""
+    run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-i", in_wav,
+         "-af", f"rubberband=pitch={ratio:.12f}:pitchq=quality:channels=together",
+         "-c:a", "pcm_f32le", "-rf64", "auto", "-f", "wav", out_wav], capture=False)
+
+
 CODECS = {
     "flac": ["-c:a", "flac", "-sample_fmt", "s32", "-bits_per_raw_sample", "24",
              "-compression_level", "8"],
