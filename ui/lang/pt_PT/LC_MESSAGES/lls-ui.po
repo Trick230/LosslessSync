@@ -164,6 +164,9 @@ msgstr "Igualar o volume ao da referência"
 msgid "Enhance the dub's sound"
 msgstr "Melhorar o som da dobragem"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Guardar as vozes separadas para repetir mais depressa"
+
 msgid "Deep check"
 msgstr "Verificação profunda"
 

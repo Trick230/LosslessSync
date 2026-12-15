@@ -164,6 +164,9 @@ msgstr "Вирівняти гучність за оригіналом"
 msgid "Enhance the dub's sound"
 msgstr "Покращити звук дубляжу"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Зберігати відокремлені голоси для швидших повторів"
+
 msgid "Deep check"
 msgstr "Глибока перевірка"
 

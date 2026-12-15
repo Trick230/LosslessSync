@@ -164,6 +164,9 @@ msgstr "Samakan kenyaringan dengan referensi"
 msgid "Enhance the dub's sound"
 msgstr "Tingkatkan suara sulih suara"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Simpan suara yang dipisahkan agar pengulangan lebih cepat"
+
 msgid "Deep check"
 msgstr "Pemeriksaan mendalam"
 

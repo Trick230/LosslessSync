@@ -164,6 +164,9 @@ msgstr "Přizpůsobit hlasitost referenci"
 msgid "Enhance the dub's sound"
 msgstr "Vylepšit zvuk dabingu"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Uchovat oddělené hlasy pro rychlejší opakování"
+
 msgid "Deep check"
 msgstr "Důkladná kontrola"
 
