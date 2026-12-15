@@ -278,7 +278,9 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
                 log_fn(f"warning: unreadable report {rep}, redoing {k}")
         todo.append(t)
     jobs = max(1, min(jobs, len(todo) or 1))
-    threads = max(1, (os.cpu_count() or 4) // jobs) if jobs > 1 else None
+    # --enhance decodes and pitch-shifts the reference in an ffmpeg next to the analysis
+    extra = 1 if any(t[6].enhance for t in todo) else 0
+    threads = max(1, (os.cpu_count() or 4) // jobs - extra) if jobs > 1 else None
     t0 = time.time()
 
     n_done = 0

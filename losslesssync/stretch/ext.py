@@ -665,7 +665,12 @@ def serve():
     error). Jobs run in threads; the GPU part of one at a time (_GPU)."""
     import json
     import queue
+    import signal
     import traceback
+    # the parent ends it (cancel, EOF): a console Ctrl+C reaching this process too would
+    # stop it reading stdin while its jobs keep running, and the parent waits minutes.
+    # A handler, not SIG_IGN: an ignored SIGINT would be inherited by its children (dc gpu)
+    signal.signal(signal.SIGINT, lambda *_: None)
     out = threading.Lock()
     jobs: dict[str, tuple[queue.Queue, Cancel]] = {}
     threads: list[threading.Thread] = []

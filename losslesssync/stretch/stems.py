@@ -158,8 +158,10 @@ class Server:
         with self.lock:
             self.jobs.pop(jid, None)
 
-    def close(self):
-        """Ends the server: jobs still running are cancelled."""
+    def close(self, now: bool = False):
+        """Ends the server: jobs still running are cancelled (now: killed at once)."""
+        if now:
+            self.p.kill()
         with self.lock:
             if self.p.stdin and not self.p.stdin.closed:
                 try:
@@ -171,7 +173,8 @@ class Server:
         except subprocess.TimeoutExpired:
             self.p.kill()
             self.p.wait()
-        self.err.close()
+        finally:
+            self.err.close()
 
 
 class ServerJob:
@@ -254,9 +257,14 @@ def persistent(opt, tmp):
     _server = Server(opt, tmp)
     try:
         yield
-    finally:
+    except (KeyboardInterrupt, SystemExit):
         s, _server = _server, None
-        s.close()
+        s.close(now=True)
+        raise
+    finally:
+        if _server is not None:
+            s, _server = _server, None
+            s.close()
 
 
 @contextlib.contextmanager

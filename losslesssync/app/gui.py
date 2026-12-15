@@ -1,6 +1,7 @@
 """Tkinter front end for the sync pipeline."""
 from __future__ import annotations
 
+import ctypes
 import os
 import queue
 import threading
@@ -29,7 +30,19 @@ class App(tk.Tk):
         self.worker: threading.Thread | None = None
         self.streams: dict[str, list[media.AudioStream]] = {"ref": [], "src": []}
         self._build()
+        self.protocol("WM_DELETE_WINDOW", self._close)
         self.after(100, self._poll)
+
+    def _close(self):
+        """A daemon worker dies at exit without its finally: ffmpeg and the separation
+        helpers would keep running and the temp folder stay. Interrupt it instead."""
+        w = self.worker
+        if w and w.is_alive() and w.ident is not None:
+            self.withdraw()                 # no frozen window while the cleanup runs
+            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(w.ident),
+                                                       ctypes.py_object(KeyboardInterrupt))
+            w.join(120)                     # > a job's cancel wait (60 s) + the rest
+        self.destroy()
 
     # ------------------------------------------------------------------ layout
     def _build(self):
@@ -207,6 +220,8 @@ class App(tk.Tk):
             rep = sync(ref, src, out, opt, log_fn=lambda m: self.q.put(("log", m)),
                        progress=lambda st, f: self.q.put(("prog", (st, f))))
             self.q.put(("done", rep))
+        except KeyboardInterrupt:  # _close: the window is closing
+            pass
         except media.MediaError as e:
             self.q.put(("error", str(e)))
         except Exception:   # show anything to the user
