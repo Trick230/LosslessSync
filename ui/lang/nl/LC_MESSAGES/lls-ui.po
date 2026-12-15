@@ -164,6 +164,9 @@ msgstr "Volume aanpassen aan de referentie"
 msgid "Enhance the dub's sound"
 msgstr "Klank van de nasynchronisatie verbeteren"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Gescheiden stemmen bewaren voor snellere herhalingen"
+
 msgid "Deep check"
 msgstr "Grondige controle"
 

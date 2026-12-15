@@ -705,6 +705,7 @@ export component AppWindow inherits Window {
     in-out property <bool> loudness: true;
     in-out property <bool> verify-deep;
     in-out property <bool> enhance;
+    in-out property <bool> stem-cache: true;   // --stem-cache 0 when off
     in property <bool> stems-ready;   // lls setup --stems was run
 
     in property <[string]> languages; // their own names, in main.rs's LANGUAGES order
@@ -1023,6 +1024,13 @@ export component AppWindow inherits Window {
                             CheckBox {
                                 label: @tr("Enhance the dub's sound");
                                 checked <=> root.enhance; enabled: !root.running;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: LayoutAlignment.start;
+                            CheckBox {
+                                label: @tr("Keep separated voices for faster repeats");
+                                checked <=> root.stem-cache; enabled: !root.running;
                             }
                         }
                         HorizontalLayout {

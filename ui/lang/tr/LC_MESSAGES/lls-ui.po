@@ -164,6 +164,9 @@ msgstr "Ses yüksekliğini referansa uydur"
 msgid "Enhance the dub's sound"
 msgstr "Dublajın sesini iyileştir"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Daha hızlı tekrar için ayrılmış sesleri sakla"
+
 msgid "Deep check"
 msgstr "Ayrıntılı denetim"
 

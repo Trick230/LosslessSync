@@ -164,6 +164,9 @@ msgstr "음량을 원본에 맞추기"
 msgid "Enhance the dub's sound"
 msgstr "더빙 음질 개선"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "분리한 음성을 저장해 다시 실행할 때 더 빠르게"
+
 msgid "Deep check"
 msgstr "정밀 검사"
 

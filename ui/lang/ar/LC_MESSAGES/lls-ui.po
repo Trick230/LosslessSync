@@ -164,6 +164,9 @@ msgstr "مطابقة مستوى الصوت مع المرجع"
 msgid "Enhance the dub's sound"
 msgstr "تحسين صوت الدبلجة"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "الاحتفاظ بالأصوات المفصولة لتسريع التكرار"
+
 msgid "Deep check"
 msgstr "فحص معمّق"
 

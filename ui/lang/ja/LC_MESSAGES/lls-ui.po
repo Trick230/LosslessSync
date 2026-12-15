@@ -164,6 +164,9 @@ msgstr "音量をリファレンスに合わせる"
 msgid "Enhance the dub's sound"
 msgstr "吹き替えの音質を改善"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "分離した声を保存して再実行を速くする"
+
 msgid "Deep check"
 msgstr "詳細チェック"
 

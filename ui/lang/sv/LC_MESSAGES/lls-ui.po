@@ -164,6 +164,9 @@ msgstr "Anpassa ljudstyrkan till referensen"
 msgid "Enhance the dub's sound"
 msgstr "Förbättra dubbningens ljud"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Spara separerade röster för snabbare omkörningar"
+
 msgid "Deep check"
 msgstr "Djupkontroll"
 

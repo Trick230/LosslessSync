@@ -164,6 +164,9 @@ msgstr "Khớp độ lớn âm thanh với bản gốc"
 msgid "Enhance the dub's sound"
 msgstr "Cải thiện âm thanh lồng tiếng"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Giữ giọng đã tách để chạy lại nhanh hơn"
+
 msgid "Deep check"
 msgstr "Kiểm tra kỹ"
 

@@ -164,6 +164,9 @@ msgstr "Lautstärke an die Referenz anpassen"
 msgid "Enhance the dub's sound"
 msgstr "Klang der Synchronisation verbessern"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Getrennte Stimmen für schnellere Wiederholungen behalten"
+
 msgid "Deep check"
 msgstr "Gründliche Prüfung"
 

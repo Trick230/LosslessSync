@@ -164,6 +164,9 @@ msgstr "Προσαρμογή έντασης στην αναφορά"
 msgid "Enhance the dub's sound"
 msgstr "Βελτίωση του ήχου της μεταγλώττισης"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Διατήρηση των διαχωρισμένων φωνών για γρηγορότερες επαναλήψεις"
+
 msgid "Deep check"
 msgstr "Σε βάθος έλεγχος"
 

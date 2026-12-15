@@ -164,6 +164,9 @@ msgstr "आवाज़ का स्तर मूल के बराबर क
 msgid "Enhance the dub's sound"
 msgstr "डबिंग की ध्वनि बेहतर करें"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "तेज़ दोहराव के लिए अलग की गई आवाज़ें रखें"
+
 msgid "Deep check"
 msgstr "गहन जाँच"
 

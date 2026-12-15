@@ -164,6 +164,9 @@ msgstr "Dopasuj głośność do oryginału"
 msgid "Enhance the dub's sound"
 msgstr "Popraw brzmienie dubbingu"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Zachowaj oddzielone głosy, by szybciej powtarzać"
+
 msgid "Deep check"
 msgstr "Dokładne sprawdzenie"
 

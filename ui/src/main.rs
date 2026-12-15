@@ -236,6 +236,7 @@ fn save_settings(root: &Path, w: &AppWindow) {
         ("loudness", w.get_loudness().to_string()),
         ("verify-deep", w.get_verify_deep().to_string()),
         ("enhance", w.get_enhance().to_string()),
+        ("stem-cache", w.get_stem_cache().to_string()),
         ("settings", "3".to_string()),
     ];
     let text: String = s.iter().map(|(k, v)| format!("{k}={}\n", v.replace('\n', " "))).collect();
@@ -299,6 +300,7 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     if let Some(v) = boolean("loudness") { w.set_loudness(v) }
     if let Some(v) = boolean("verify-deep") { w.set_verify_deep(v) }
     if let Some(v) = boolean("enhance") { w.set_enhance(v) }
+    if let Some(v) = boolean("stem-cache") { w.set_stem_cache(v) }
     // settings from before `settings=2` stored the default output path (of a dub that may be
     // gone since); empty now means "next to the dub": clear a "_synced" one, once
     if !s.contains_key("settings") {
@@ -501,6 +503,9 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static
     }
     if w.get_enhance() {
         a.push("--enhance".into());
+    }
+    if !w.get_stem_cache() {
+        a.extend(["--stem-cache".into(), "0".into()]);
     }
     Ok((a, report, out_dir))
 }

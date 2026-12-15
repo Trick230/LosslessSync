@@ -164,6 +164,9 @@ msgstr "Potrivește volumul cu cel al referinței"
 msgid "Enhance the dub's sound"
 msgstr "Îmbunătățește sunetul dublajului"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "Păstrează vocile separate pentru repetări mai rapide"
+
 msgid "Deep check"
 msgstr "Verificare detaliată"
 

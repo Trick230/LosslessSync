@@ -164,6 +164,9 @@ msgstr "Hangerő igazítása a referenciához"
 msgid "Enhance the dub's sound"
 msgstr "A szinkron hangzásának javítása"
 
+msgid "Keep separated voices for faster repeats"
+msgstr "A leválasztott hangok megtartása a gyorsabb ismétléshez"
+
 msgid "Deep check"
 msgstr "Alapos ellenőrzés"
 
