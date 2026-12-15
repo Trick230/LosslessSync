@@ -91,7 +91,7 @@ lls gui                                                        # graphical inter
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `--speed` | `auto` | `auto`, `pal`, `1`, or an exact ratio such as `1001/960` |
+| `--speed` | `auto` | `auto`, `pal`, `1`, or a ratio such as `1001/960`: a starting point refined from the audio; detection takes over when the audio does not follow it |
 | `--pitch` | `auto` | `resample`, `tempo`, or `keep` (original pitch on the new timing) |
 | `--keep-engine` | `auto` | stretcher for `keep`: `signalsmith` (the `auto` pick), `wsola`, `rubberband`, or `stems` (GPU) |
 | `--fill` | `silence` | gaps: `silence`, `ref`, or `me` (the reference without its vocals) |
