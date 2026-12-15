@@ -387,12 +387,16 @@ def _spans(n: int, sr: int, exclude) -> list[tuple[float, float]]:
 
 
 def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, opt, log,
-        ceiling_db: float = -0.1) -> dict | None:
+        ceiling_db: float = -0.1, vocals_wav: str | None = None,
+        ref: tuple[str, str] | None = None) -> dict | None:
     """--enhance on the rendered track out_wav (in place): the reference decoded on the same
     timeline and shifted to the track's pitch, each separated in its own job (the helper
     holds one track at a time). The track keeps its loudness (measured outside the gaps,
     before and after) and its peak stays under ceiling_db. None (track untouched) when it
-    cannot run; out_wav is only replaced by a finished file."""
+    cannot run; out_wav is only replaced by a finished file.
+    vocals_wav: the track's vocals (same layout and length as out_wav), ref: the reference
+    already at the track's pitch and layout and its vocals: separated before, so reused
+    (one that does not match the track's layout is ignored)."""
     info = read_info(out_wav)
     if info.channels > 2:
         log("  --enhance: more than 2 channels (cannot separate): skipped")
@@ -400,29 +404,56 @@ def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, op
     ref_wav = os.path.join(tmp, "enh_ref.wav")
     enh_wav = os.path.join(tmp, "enh.wav")
     spans = _spans(info.frames, info.sr, exclude)
+    d = r = vd = vr = None
+    own_ref = False
     try:
         before = media.loudness(out_wav, media.audio_streams(out_wav)[0], spans)
-        media.decode_to_wav(ref_path, ref_st, ref_wav, info.channels, info.sr)
-        if pitch != 1.0:
-            shifted = os.path.join(tmp, "enh_ref_p.wav")
-            media.pitch_shift_wav(ref_wav, shifted, pitch)
-            os.replace(shifted, ref_wav)
         n = info.frames
-        log(f"enhancing: separating the track's and the reference's vocals "
-            f"({2 * n / info.sr / 60:.0f} min)...")
         d = info.memmap()
-        r = read_info(ref_wav).memmap()[:n]
+        if vocals_wav:
+            vi = read_info(vocals_wav)
+            if (vi.channels, vi.sr, vi.frames) == (info.channels, info.sr, n):
+                vd = vi.memmap()
+        if ref:
+            ri, rvi = read_info(ref[0]), read_info(ref[1])
+            if (ri.channels, ri.sr) == (info.channels, info.sr) == (rvi.channels, rvi.sr):
+                r, vr = ri.memmap()[:n], rvi.memmap()[:n]
+        if r is None:
+            own_ref = True
+            media.decode_to_wav(ref_path, ref_st, ref_wav, info.channels, info.sr)
+            if pitch != 1.0:
+                shifted = os.path.join(tmp, "enh_ref_p.wav")
+                media.pitch_shift_wav(ref_wav, shifted, pitch)
+                os.replace(shifted, ref_wav)
+            r = read_info(ref_wav).memmap()[:n]
+        todo = [w for w, v in (("the track's", vd), ("the reference's", vr)) if v is None]
+        if todo:
+            log(f"enhancing: separating {' and '.join(todo)} vocals "
+                f"({len(todo) * n / info.sr / 60:.0f} min)...")
+        else:
+            log("enhancing (the separated stems reused)...")
 
-        def work(vd, d=d, r=r):
-            return stems.separate_spans(
-                [r], info.sr, info.mask, tmp, opt, "enh_r",
-                then=lambda vr: process(d, r, vd[0], vr[0], info.sr, enh_wav, info.mask,
-                                        exclude, log=log, ceiling_db=None))
+        def go(vd, vr):
+            return process(d, r, vd, vr, info.sr, enh_wav, info.mask, exclude, log=log,
+                           ceiling_db=None)
 
         try:
-            rep = stems.separate_spans([d], info.sr, info.mask, tmp, opt, "enh_d", then=work)
+            if vd is None and vr is None:
+                rep = stems.separate_spans(
+                    [d], info.sr, info.mask, tmp, opt, "enh_d",
+                    then=lambda vd: stems.separate_spans(
+                        [r], info.sr, info.mask, tmp, opt, "enh_r",
+                        then=lambda vr: go(vd[0], vr[0])))
+            elif vd is None:
+                rep = stems.separate_spans([d], info.sr, info.mask, tmp, opt, "enh_d",
+                                           then=lambda v: go(v[0], vr))
+            elif vr is None:
+                rep = stems.separate_spans([r], info.sr, info.mask, tmp, opt, "enh_r",
+                                           then=lambda v: go(vd, v[0]))
+            else:
+                rep = go(vd, vr)
         finally:
-            del work, d, r              # unmapped: the files can be replaced (Windows)
+            d = r = vd = vr = None      # unmapped: the files can be replaced (Windows)
         after = media.loudness(enh_wav, media.audio_streams(enh_wav)[0], spans)
         want = before[0] - after[0] if before and after else 0.0
         got = finish(enh_wav, rep, want, ceiling_db)
@@ -432,7 +463,7 @@ def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, op
         os.replace(enh_wav, out_wav)
     finally:
         if not opt.keep_temp:
-            for x in (ref_wav, enh_wav):
+            for x in ((ref_wav, enh_wav) if own_ref else (enh_wav,)):
                 try:
                     os.remove(x)
                 except OSError:

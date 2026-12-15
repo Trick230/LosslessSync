@@ -312,19 +312,34 @@ def separate_vocals(path, st, tmp, opt, name: str, started=None) -> tuple[str, s
 
 
 def remove_vocals(fill_wav: str, regions: list[tuple[int, int]], tmp: str, opt, log,
-                  extra: list[np.ndarray] | None = None, extra_out: list | None = None) -> bool:
+                  extra: list[np.ndarray] | None = None, extra_out: list | None = None,
+                  vocals: np.ndarray | None = None) -> bool:
     """--fill me: subtracts the vocals from fill_wav (in place) over regions, frame ranges
     that hold every gap and the fades into it. Only those stretches are separated: one
     short job, however long the track. False (fill_wav untouched) when the layout cannot be
     separated. extra: more chunks (same layout) for the same job; their vocals are appended
-    to extra_out."""
+    to extra_out. vocals: the vocals of the whole fill_wav (same layout, already separated):
+    subtracted instead of separating the regions; only extra goes to a job."""
     info = read_info(fill_wav)
     if info.channels > 2 or not regions:
         return False
     total = sum(b - a for a, b in regions)
-    log(f"separating the reference's vocals around the gaps ({total / info.sr:.0f} s)...")
     x = np.memmap(fill_wav, dtype="<f4", mode="r+", offset=info.offset,
                   shape=(info.frames, info.channels))
+    if vocals is not None:
+        log(f"the reference's vocals around the gaps ({total / info.sr:.0f} s) come from the "
+            f"enhance separation")
+        for a, b in regions:
+            v = vocals[a:b]
+            x[a:a + len(v)] -= v
+        x.flush()
+        if extra:
+            def keep(vs):
+                if extra_out is not None:
+                    extra_out.extend(np.array(v) for v in vs)
+            separate_spans(list(extra), info.sr, info.mask, tmp, opt, "fill", then=keep)
+        return True
+    log(f"separating the reference's vocals around the gaps ({total / info.sr:.0f} s)...")
 
     def subtract(vs):
         for (a, b), v in zip(regions, vs):
@@ -431,6 +446,97 @@ class RefSeparation:
                 self.job.kill()
         if self.thread:
             self.thread.join()
+
+
+class EnhanceRef:
+    """--enhance: the reference decoded to the track's layout, shifted to its pitch and
+    separated, started at once (decode and shift on the CPU) and run on the GPU as soon as
+    the source's separation frees it, so it overlaps the source's stretch. Chains on the
+    split job's on_gpu_free like RefSeparation (each hook calls the previous one when its
+    work ends). The fill and enhance reuse it."""
+
+    def __init__(self, ref_path, ref_st, channels: int, sr: int, pitch: float, tmp: str, opt,
+                 job: Helper | ServerJob | None = None):
+        self.args = (ref_path, ref_st, channels, sr, pitch, tmp, opt)
+        self.free = threading.Event()
+        self.fired = self.done = self.chained = False
+        self.resolved = None           # the pipeline's checked outcome, (value,)
+        self.after = None
+        if job is None:
+            self.fired = True
+            self.free.set()
+        else:
+            self.after, job.on_gpu_free = job.on_gpu_free, self._free
+        self.job = self.out = self.err = None
+        self.closed = False
+        self.lock = threading.Lock()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+        self.thread.start()
+
+    def _chain(self):
+        """Calls the previous hook once the GPU was freed and this work has ended."""
+        with self.lock:
+            go = self.fired and self.done and not self.chained and self.after
+            self.chained = self.chained or bool(go)
+        if go:
+            self.after()
+
+    def _free(self):
+        self.fired = True
+        self.free.set()
+        self._chain()
+
+    def _run(self):
+        ref_path, ref_st, channels, sr, pitch, tmp, opt = self.args
+        try:
+            # names apart from enhance.run's own fallback (enh_ref.wav)
+            ref_wav = os.path.join(tmp, "enh_early.wav")
+            voc_wav = os.path.join(tmp, "enh_early_vocals.wav")
+            media.decode_to_wav(ref_path, ref_st, ref_wav, channels, sr)
+            if self.closed:
+                return
+            if pitch != 1.0:
+                shifted = os.path.join(tmp, "enh_early_p.wav")
+                media.pitch_shift_wav(ref_wav, shifted, pitch)
+                os.replace(shifted, ref_wav)
+            if self.closed:
+                return
+            self.free.wait()
+            with self.lock:
+                if self.closed:
+                    return
+                job = self.job = _job(opt, tmp, "enh_early", "separate", ref_wav, voc_wav, "-",
+                                      opt.sep_model, opt.sep_model_dir)
+            try:
+                job.expect("vocals")
+                job.wait()
+            except BaseException:
+                job.kill()
+                raise
+            self.out = (ref_wav, voc_wav)
+        except BaseException as e:
+            self.err = e
+        finally:
+            self.done = True
+            self._chain()
+
+    def result(self) -> tuple[str, str] | None:
+        """(ref, vocals) WAV paths; None if the GPU never freed up (the source was not
+        stretched: the split job may still be running)."""
+        if not self.fired:
+            return None
+        self.thread.join()
+        if self.err:
+            raise self.err
+        return self.out
+
+    def close(self):
+        with self.lock:
+            self.closed = True
+            if self.job:
+                self.job.kill()
+        self.free.set()
+        self.thread.join()
 
 
 # the attacks' WSOLA in lls-dsp stretch --perc (dsp/src/main.rs), for the report

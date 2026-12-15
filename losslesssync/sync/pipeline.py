@@ -198,6 +198,7 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
     tmp = tempfile.mkdtemp(prefix="losslesssync_", dir=opt.tmp_dir or out_dir)
     ref_sep = None
     bg: list = []      # background jobs writing into tmp (the early stretch)
+    enh: list = []     # the --enhance reference separation, once started (closed below)
     try:
         if split:
             log("vocals separation already started in the background")
@@ -206,9 +207,11 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
         if split and opt.verify_deep:
             ref_sep = stems.RefSeparation(ref_path, ref_st, tmp, opt, split[0])
         return _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st,
-                     src_st, tmp, split, ref_sep, bg)
+                     src_st, tmp, split, ref_sep, bg, enh)
     finally:
         futures_wait(bg)                  # an error mid-analysis: let it finish before rmtree
+        for e in enh:
+            e.close()
         if ref_sep:
             ref_sep.close()
         if split:
@@ -220,7 +223,7 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
 
 
 def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src_st, tmp,
-          split=None, ref_sep=None, bg=None):
+          split=None, ref_sep=None, bg=None, enh=None):
     log("decoding analysis audio (mono 16 kHz)...")
     prog("decode", 0.0)
     with ThreadPoolExecutor(1) as dec:     # two ffmpeg processes at once (exit waits)
@@ -415,6 +418,13 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             f"{report['source_used_pct']:.0f}% of the source is used: probably another episode "
             f"(shared titles or credits) or the wrong file")
 
+    enh_ref = None
+    if opt.enhance and out_path and not opt.analyze_only and src_st.channels <= 2 and enh is not None:
+        # after the match checks, before keep_pitch (which fires the split job's GPU-free
+        # hook); the keep-mode track's layout, separated while the source is stretched
+        enh_ref = stems.EnhanceRef(ref_path, ref_st, src_st.channels, src_st.sample_rate,
+                                   fill_pitch, tmp, opt, split[0] if split else None)
+        enh.append(enh_ref)
     if not opt.analyze_only and out_path:
         prog("render", 0.0)               # stretch, fill and render: building the track
         pool = ThreadPoolExecutor(1)
@@ -424,10 +434,10 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                     if opt.match_loudness else None)     # while the source is stretched
         pool.shutdown(wait=False)
         try:
-            rest16 = None
+            rest16 = voc_keep = None
             if opt.pitch == "keep" and abs(k - 1) > 1e-4:
-                inter_wav, rest16 = keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log,
-                                               report, opt, split, early)
+                inter_wav, rest16, voc_keep = keep_pitch(src_path, src_st, k, inter16, pieces,
+                                                         tmp, log, report, opt, split, early)
             info = read_info(inter_wav)
         except BaseException:
             if ref_loud:                  # do not leave its ffmpeg running behind the error
@@ -441,6 +451,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         out_pieces = pieces + extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log)
         out_pieces.sort(key=lambda p: p["start"])
         fill = None
+        enh_got = None
         bridges: list[dict] = []
         if opt.fill in ("ref", "me"):
             fill_wav = os.path.join(tmp, "fill.wav")
@@ -449,20 +460,28 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 log(f"  fill: the reference's pitch shifted x{fill_pitch:.5f} "
                     f"({(fill_pitch - 1) * 100:+.2f}%) to match the synced track")
                 report["fill_pitch"] = fill_pitch
-            media.decode_to_wav(ref_path, ref_st, fill_wav, info.channels, info.sr)
-            if fill_pitch != 1.0 and regions:
-                pitch_regions(fill_wav, regions, fill_pitch, tmp, opt.keep_temp)
+            enh_got = enh_result(enh_ref, info, log) if regions else None
+            if enh_got:
+                shutil.copyfile(enh_got[0], fill_wav)   # already decoded and pitch-shifted
+            else:
+                media.decode_to_wav(ref_path, ref_st, fill_wav, info.channels, info.sr)
+                if fill_pitch != 1.0 and regions:
+                    pitch_regions(fill_wav, regions, fill_pitch, tmp, opt.keep_temp)
             matches = fill_match(out_pieces, n_out, info, fill_wav, gain, opt.fade_ms)
             if opt.fill == "me":
                 # the dub's and the reference's vocals around cut lines go in the same job
                 cands, chunks = bridge.spans(out_pieces, n_out, info, fill_wav, opt)
                 vocs: list[np.ndarray] = []
-                if not stems.remove_vocals(fill_wav, regions, tmp, opt, log, chunks, vocs):
+                ev = read_info(enh_got[1]).memmap() if enh_got else None
+                ok = stems.remove_vocals(fill_wav, regions, tmp, opt, log, chunks, vocs, ev)
+                del ev
+                if not ok:
                     log("  --fill me: no gaps, or more than 2 channels (cannot separate): "
                         "gaps left silent")
                     fill_wav = None
                 elif cands:
-                    bridges, skips = bridge.prepare(cands, vocs, info, inter_wav, opt, gain)
+                    bridges, skips = bridge.prepare(cands, vocs, info, inter_wav, opt, gain,
+                                                   voc_keep)
                     for t, why in skips:
                         log(f"  gap at {fmt_t(t)}: the dub's line is not kept ({why})")
             if fill_wav:
@@ -487,6 +506,13 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         render(info, bridge.soften(out_pieces, bridges, info.sr), n_out, out_wav, fill,
                fade_ms=opt.fade_ms, gain=gain)
         bridge.add_lines(out_wav, bridges, gain, info.sr, opt.fade_ms)
+        out_voc = None
+        if voc_keep and os.path.exists(voc_keep) and not any("src" in p for p in out_pieces):
+            # the dub's vocals on the rendered timeline (enhance excludes the bridge lines'
+            # gaps); extra pieces carry the full mix, so those syncs separate the track
+            out_voc = os.path.join(tmp, "out_vocals.wav")
+            render(read_info(voc_keep), bridge.soften(out_pieces, bridges, info.sr), n_out,
+                   out_voc, None, fade_ms=opt.fade_ms, gain=gain)
         for c in bridges:
             log(f"  gap at {fmt_t(c['ref_s'])}: the dub's line kept over the fill "
                 f"({c['unused_s'] + c['tail_s']:.1f} s, {c['tail_s']:.1f} s of it moved out of "
@@ -500,7 +526,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 rep = enhance.run(out_wav, ref_path, ref_st, fill_pitch,
                                   fill_regions(out_pieces, n_out, info.sr, opt.fade_ms), tmp,
                                   opt, log, -(HEADROOM_LOSSY_DB if resampled else
-                                              HEADROOM_DB.get(codec, HEADROOM_LOSSY_DB)))
+                                              HEADROOM_DB.get(codec, HEADROOM_LOSSY_DB)),
+                                  vocals_wav=out_voc, ref=enh_result(enh_ref, info, log))
             except Exception as e:      # opt-in: the synced track stands without it
                 log(f"  WARNING: --enhance skipped ({type(e).__name__}: {e})")
                 rep = None
@@ -934,7 +961,7 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
     Returns the stretched WAV and, with stems, the analysis copy of everything but the
     vocals in its timing (for verify), else None. early: signalsmith_keep already running
     (started once k was final)."""
-    rest16 = None
+    rest16 = voc_out = None
     keep_wav = os.path.join(tmp, "keep.wav")
     kind = opt.keep_engine
     if kind == "auto":
@@ -958,6 +985,9 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
         for name, (_, lat) in zip(engine["order"], parts):
             engine[name]["latency_ms"] = lat * 1000
         stems.mix(voc_k, [(p, s) for (p, _), s in zip(others, shifts)], keep_wav, n_out)
+        if opt.enhance:               # the dub's vocals on keep.wav's timeline, for enhance
+            voc_out = os.path.join(tmp, "keep_vocals.wav")
+            stems.mix(voc_k, [], voc_out, n_out)
         if not opt.keep_temp:
             for p, _ in parts:
                 os.remove(p)
@@ -1009,7 +1039,28 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
     report["stretch_mode"] = "keep"
     for p in pieces:
         p["offset"] += lat
-    return keep_wav, rest16
+    return keep_wav, rest16, voc_out
+
+
+def enh_result(enh_ref, info, log):
+    """The --enhance reference separation's (ref, vocals) WAVs when it ran and matches the
+    track's layout, else None."""
+    if not enh_ref:
+        return None
+    if enh_ref.resolved:               # asked before (fill, then enhance): same answer, no log
+        return enh_ref.resolved[0]
+    got = None
+    try:
+        got = enh_ref.result()
+        if got:
+            ri = read_info(got[0])
+            if (ri.channels, ri.sr) != (info.channels, info.sr):
+                got = None
+    except Exception as e:
+        log(f"  WARNING: the enhance reference separation is not used ({type(e).__name__}: {e})")
+        got = None
+    enh_ref.resolved = (got,)
+    return got
 
 
 def log_segments(log, report):
