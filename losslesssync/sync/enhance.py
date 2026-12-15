@@ -18,9 +18,9 @@ from types import SimpleNamespace
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
-from scipy.fft import rfft
+from scipy.fft import irfft, rfft
 from scipy.ndimage import uniform_filter1d
-from scipy.signal import get_window, istft
+from scipy.signal import get_window
 
 from ..audio import media
 from ..audio.wavio import WavWriter, read_info
@@ -49,7 +49,9 @@ def _bands(sr: int):
     return f, idx, np.maximum(centers, 1.0)
 
 
-_WIN = (get_window("hann", NFFT) / get_window("hann", NFFT).sum()).astype(np.float32)
+_HANN = get_window("hann", NFFT)
+_WIN = (_HANN / _HANN.sum()).astype(np.float32)     # analysis, scaling "spectrum"
+_SYN = (_HANN * _HANN.sum()).astype(np.float32)     # synthesis, undoes it
 
 
 def _spec(x: np.ndarray, sr: int) -> np.ndarray:
@@ -64,13 +66,27 @@ def _spec(x: np.ndarray, sr: int) -> np.ndarray:
     return np.moveaxis(rfft(fr, axis=-1, workers=-1), -1, -2)
 
 
+def _ola(fr: np.ndarray) -> np.ndarray:
+    """Overlap-add of frames (... x frames x NFFT) at HOP, boundary trimmed as in _spec."""
+    nseg, r = fr.shape[-2], NFFT // HOP
+    x = np.zeros(fr.shape[:-2] + (nseg + r - 1, HOP), fr.dtype)
+    fr = fr.reshape(fr.shape[:-1] + (r, HOP))
+    for k in range(r):
+        x[..., k:k + nseg, :] += fr[..., k, :]
+    return x.reshape(x.shape[:-2] + (-1,))[..., NFFT // 2:-(NFFT // 2)]
+
+
 def _back(Z: np.ndarray, sr: int) -> np.ndarray:
-    return istft(Z, sr, nperseg=NFFT, noverlap=NFFT - HOP)[1].T
+    """scipy.signal.istft(Z, sr, nperseg=NFFT, noverlap=NFFT-HOP)[1].T (samples x
+    channels), multithreaded and overlap-added per HOP chunk instead of per frame."""
+    fr = irfft(np.moveaxis(Z, -2, -1), n=NFFT, axis=-1, workers=-1) * _SYN
+    norm = _ola(np.broadcast_to((_HANN ** 2).astype(np.float32), (Z.shape[-1], NFFT)))
+    return (_ola(fr) / np.where(norm > 1e-10, norm, 1.0).astype(np.float32)).T
 
 
 def _band_pow(Z: np.ndarray, idx) -> np.ndarray:
     """Band power per frame (bands x frames), mean over channels."""
-    return np.add.reduceat((np.abs(Z) ** 2).mean(axis=0), idx, axis=0)
+    return np.add.reduceat((Z.real ** 2 + Z.imag ** 2).mean(axis=0), idx, axis=0)
 
 
 def _db(P: np.ndarray, smooth: int) -> np.ndarray:
