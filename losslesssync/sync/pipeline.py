@@ -1,6 +1,7 @@
 """End-to-end sync: analyse, correct speed, segment, render, verify."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
@@ -199,27 +200,41 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
     ref_sep = None
     bg: list = []      # background jobs writing into tmp (the early stretch)
     enh: list = []     # the --enhance reference separation, once started (closed below)
+    # one helper Python for all of this sync's separations (a batch already runs its own;
+    # not in batch --jobs workers, where each idle server would hold a model in VRAM)
+    serve = bool(not split and out_path and not opt.analyze_only
+                 and "LOSSLESSSYNC_THREADS" not in os.environ
+                 and (uses_stems(out_path, opt) or opt.enhance))
     try:
-        if split:
-            log("vocals separation already started in the background")
-        elif uses_stems(out_path, opt):
-            split = stems.start_split(src_path, src_st, tmp, opt, log)
-        if split and opt.verify_deep:
-            ref_sep = stems.RefSeparation(ref_path, ref_st, tmp, opt, split[0])
-        return _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st,
-                     src_st, tmp, split, ref_sep, bg, enh)
+        with stems.persistent_or_none(opt, tmp) if serve else contextlib.nullcontext():
+            try:
+                if split:
+                    log("vocals separation already started in the background")
+                elif uses_stems(out_path, opt):
+                    split = stems.start_split(src_path, src_st, tmp, opt, log)
+                if split and opt.verify_deep:
+                    ref_sep = stems.RefSeparation(ref_path, ref_st, tmp, opt, split[0])
+                return _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st,
+                             src_st, tmp, split, ref_sep, bg, enh)
+            finally:
+                for e in enh:             # first: kills its ffmpeg instead of waiting on bg
+                    e.close()
+                futures_wait(bg)          # an error mid-analysis: let it finish before rmtree
+                if ref_sep:
+                    ref_sep.close()
+                if split:
+                    split[0].kill()
     finally:
-        for e in enh:                     # first: kills its ffmpeg instead of waiting on bg
-            e.close()
-        futures_wait(bg)                  # an error mid-analysis: let it finish before rmtree
-        if ref_sep:
-            ref_sep.close()
-        if split:
-            split[0].kill()
         if opt.keep_temp:
             log(f"temp files kept in {tmp}")
         else:
-            shutil.rmtree(tmp, ignore_errors=True)
+            # on Windows the venv launcher returns before the real interpreter has let go
+            # of serve.err: retry for a few seconds
+            for _ in range(50):
+                shutil.rmtree(tmp, ignore_errors=True)
+                if not os.path.exists(tmp):
+                    break
+                time.sleep(0.1)
 
 
 def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src_st, tmp,
