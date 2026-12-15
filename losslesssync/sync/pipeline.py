@@ -45,6 +45,7 @@ class Options:
     rest_block_ms: float = 0.0   # stems: Signalsmith block and interval (0: its default 120/30)
     rest_interval_ms: float = 0.0
     sep_model_dir: str = MODELS   # ...widened up to this for a clearly better splice
+    stem_cache_gb: float = 0     # stems: size limit of the kept vocal stems (0: off)
     fill: str = "silence"        # silence | ref | me (the reference without its vocals)
     enhance: bool = False        # bring the dub's sound closer to the reference's (enhance.py)
     fade_ms: float = 300.0        # fade at edges next to a gap

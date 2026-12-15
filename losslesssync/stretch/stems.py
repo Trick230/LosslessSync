@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
+from .. import LLS
 from ..audio import media
 from ..audio.wavio import WavWriter, read_info
 from . import psola, wsola
@@ -32,9 +33,19 @@ def _cmd(opt, *args):
     return [opt.ext_python, "-m", "losslesssync.stretch.ext", *args]
 
 
-def _env():
+def _env(opt):
+    """The helper's environment. The stem cache (ext.py) is switched here only: an inherited
+    LLS_STEM_CACHE_* never turns it on, and a cloud environment has none."""
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    return dict(os.environ, PYTHONPATH=root)
+    env = dict(os.environ, PYTHONPATH=root)
+    gb = getattr(opt, "stem_cache_gb", 0)
+    if gb and gb > 0 and env.get("LLS_ENV") != "cloud":
+        env["LLS_STEM_CACHE_GB"] = repr(float(gb))
+        env["LLS_STEM_CACHE_DIR"] = os.path.join(LLS, "stem-cache")
+    else:
+        env.pop("LLS_STEM_CACHE_GB", None)
+        env.pop("LLS_STEM_CACHE_DIR", None)
+    return env
 
 
 class Helper:
@@ -44,10 +55,11 @@ class Helper:
     def __init__(self, opt, tmp, name, *args):
         self.cmd = _cmd(opt, *args)
         self.on_gpu_free = None           # called once the separation is done
+        self.cached = False               # the stem came from the stem cache
         self.err_path = os.path.join(tmp, name + ".err")
         self.err = open(self.err_path, "wb")   # noqa: SIM115 - the worker's stderr, closed with it
         self.p = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=self.err, env=_env(), text=True)
+                                  stderr=self.err, env=_env(opt), text=True)
 
     def send(self, line: str):
         self.p.stdin.write(line + "\n")
@@ -56,6 +68,9 @@ class Helper:
     def expect(self, line: str):
         """Waits for the helper to print this line (raises if it exits first)."""
         got = self.p.stdout.readline().strip()
+        if got == "cached" and line == "vocals":
+            self.cached = True
+            got = self.p.stdout.readline().strip()
         if got != line:
             self.wait()
             raise media.MediaError(f"helper said {got!r}, expected {line!r}: {' '.join(self.cmd)}")
@@ -97,7 +112,7 @@ class Server:
         self.err_path = os.path.join(tmp, "serve.err")
         self.err = open(self.err_path, "wb")   # noqa: SIM115 - the server's stderr, closed with it
         self.p = subprocess.Popen(self.cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                  stderr=self.err, env=_env(), text=True)
+                                  stderr=self.err, env=_env(opt), text=True)
         self.lock = threading.Lock()
         self.jobs: dict[str, ServerJob] = {}
         self.n = 0
@@ -187,6 +202,7 @@ class ServerJob:
         self.server, self.jid, self.args = server, jid, args
         self.cmd = [*server.cmd, *args]
         self.on_gpu_free = None
+        self.cached = False               # the stem came from the stem cache
         self.q: queue.Queue = queue.Queue()   # the job's words before its end
         self.ended = threading.Event()
         self.end: tuple[str, str] = ("", "")
@@ -225,6 +241,9 @@ class ServerJob:
             except queue.Empty:
                 if self.ended.is_set() and self.q.empty():
                     self._raise_end(line)
+                continue
+            if got == "cached" and line == "vocals":
+                self.cached = True
                 continue
             if got != line:
                 raise media.MediaError(f"helper said {got!r}, expected {line!r}: {' '.join(self.cmd)}")
@@ -587,6 +606,8 @@ def stretch(split, tmp: str, k: float, opt, log, measure):
     job.send(repr(k))
     log("  waiting for the vocals separation...")
     job.expect("vocals")
+    if job.cached:
+        log("  the vocals come from the stem cache")
     if job.on_gpu_free:
         job.on_gpu_free()
     voc_k = os.path.join(tmp, "vocals_k.wav")

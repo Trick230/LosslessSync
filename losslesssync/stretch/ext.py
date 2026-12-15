@@ -234,6 +234,21 @@ def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
     return out
 
 
+def _stem_cache():
+    """stem_cache: from the package when it is importable, else the copy shipped next to
+    this file (the cloud job's flat folder, as gpu/separate.py's _ext)."""
+    try:
+        from losslesssync.stretch import stem_cache
+        return stem_cache
+    except ImportError:
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "lls_stem_cache", os.path.join(os.path.dirname(os.path.abspath(__file__)), "stem_cache.py"))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+
 def _stdin_line() -> str:
     # polled, not a pending readline: that would hold the job's first imports (Windows)
     return next(_stdin_lines(), "").strip()
@@ -248,7 +263,8 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
              vocals: str | None = None, read_k=_stdin_line, say=_say, cancel: Cancel | None = None,
              keep_model: bool = False):
     """Vocals stem at the source rate and channel count; says "vocals" (on stdout) once it is
-    written and the GPU is free again. K comes from read_k (a stdin line), sent once the
+    written and the GPU is free again ("cached" before it when the stem came from the stem
+    cache, see stem_cache.py). K comes from read_k (a stdin line), sent once the
     sync knows it, usually during the separation:
     the residual src - vocals is then stretched by K into REST_K as the stem comes out of
     the GPU, so little of the stretch is left when the vocals are done. lls-dsp gets the
@@ -370,8 +386,28 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
 
     import numpy as np
     import soundfile as sf
+
+    stem_cache = _stem_cache()
     x = box.pop()
     tmp_vocals = None
+    k = mid = None                       # the stem cache's key and model id (None: off)
+    # the stem is rounded to a 24-bit grid whatever the cache does (stem_cache.quantise)
+    qg = stem_cache.grid(x) if vocals is None else 2.0
+    cacheable = True
+    if vocals is None and stem_cache.config():
+        mid = stem_cache.model_id(model, model_dir)
+        if mid is not None:
+            k = stem_cache.key(x, sr, mid)
+            if stem_cache.load(k, voc_out, sr, n, ch, lambda: _check(cancel)):
+                done = 0                 # the stem is in voc_out: the residual from it
+                for v in sf.blocks(voc_out, blocksize=1 << 18, dtype="float32", always_2d=True):
+                    _check(cancel)
+                    rest.put(x[done:done + len(v)] - v)
+                    done += len(v)
+                rest.put(None)
+                say("cached")
+                say("vocals")
+                return
     if vocals is None:
         if os.environ.get("LLS_ENV") == "cloud":
             vocals = tmp_vocals = _cloud_vocals(x, sr, model, os.path.abspath(voc_out))
@@ -409,6 +445,8 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                 if v.shape[1] != ch:
                     v = v.mean(axis=1, keepdims=True) if ch == 1 else np.repeat(v[:, :1], ch, 1)
                 v = v[:n - done]
+                if tmp_vocals:
+                    v = stem_cache.quantise(v, qg)[0]
                 voc.write(v)
                 rest.put(x[done:done + len(v)] - v)
                 done += len(v)
@@ -422,6 +460,7 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         rest.put(None)
         release()
         say("vocals")
+        # (no save here: the cloud's checkpoint and audio-separator version are unknown)
         return
 
     import soxr
@@ -447,8 +486,9 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
     except (ImportError, OSError):
         pass
     key = (model, os.path.abspath(model_dir))
-    sep = _MODELS.get(key)
+    sep, loaded = _MODELS.get(key, (None, None))
     if sep is None:
+        # bump stem_cache.FORMAT when these settings change the stem
         sep = Separator(output_dir=tmp, output_format="WAV",
                         model_file_dir=model_dir, log_level=logging.WARNING,
                         output_single_stem="Vocals", use_autocast=True,
@@ -490,8 +530,11 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
             sep.torch_device = torch.device("cpu")
             sep.load_model(model_filename=model)
             _model_to_cpu(sep.model_instance, torch)
+        # the model id as the checkpoint was loaded: a file replaced meanwhile is not saved
+        if k is not None and stem_cache.model_id(model, model_dir) == mid:
+            loaded = mid
         if keep_model:
-            _MODELS[key] = sep
+            _MODELS[key] = (sep, loaded)
     if getattr(sep.model_instance, "lls_cpu_fallback", False):
         torch.set_num_threads(_CPU_THREADS)   # a model already moved to the CPU (ext serve)
     inst = sep.model_instance
@@ -594,12 +637,14 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
     done = 0                             # output frames written
 
     def emit(v, last=False):
-        nonlocal done
+        nonlocal done, cacheable
         if v.shape[1] != ch:
             v = v.mean(axis=1, keepdims=True) if ch == 1 else np.repeat(v[:, :1], ch, 1)
         v = rs.resample_chunk(np.ascontiguousarray(v, np.float32), last=last)[:n - done]
         if last and done + len(v) < n:
             v = np.concatenate([v, np.zeros((n - done - len(v), ch), np.float32)])
+        v, ok = stem_cache.quantise(v, qg)
+        cacheable = cacheable and ok
         voc.write(v)
         rest.put(x[done:done + len(v)] - v)
         done += len(v)
@@ -623,6 +668,8 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         torch.xpu.empty_cache()
     release()
     say("vocals")
+    if k is not None and loaded == mid and cacheable:
+        stem_cache.save(k, voc_out, qg, lambda: _check(cancel))
 
 
 def _load_lean(sep, model, torch):
@@ -754,8 +801,9 @@ def serve():
     torch.compile warmed up once (each separate process paid ~12 s on an RTX 4060).
     stdin lines: "job ID JSON" (JSON: separate's argument list, "--vocals FILE" first as on
     the command line), "k ID K" (the job's ratio), "cancel ID"; EOF cancels what is left.
-    stdout lines: "vocals ID" (as separate says it), then "done ID" or "fail ID JSON" (the
-    error). Jobs run in threads; the GPU part of one at a time (_GPU)."""
+    stdout lines: "cached ID" (the stem is from the stem cache), "vocals ID" (as
+    separate says it), then "done ID" or "fail ID JSON" (the error). Jobs run in threads;
+    the GPU part of one at a time (_GPU)."""
     import json
     import queue
     import signal
