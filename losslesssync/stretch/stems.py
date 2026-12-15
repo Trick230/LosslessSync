@@ -259,6 +259,17 @@ def persistent(opt, tmp):
         s.close()
 
 
+@contextlib.contextmanager
+def persistent_or_none(opt, tmp):
+    """persistent(), but a server that cannot start leaves the jobs to their own helpers."""
+    with contextlib.ExitStack() as stack:
+        try:
+            stack.enter_context(persistent(opt, tmp))
+        except OSError:
+            pass
+        yield
+
+
 def _job(opt, tmp, name, *args) -> Helper | ServerJob:
     """A separation job: in the persistent server when one runs (and is alive), else a
     helper process of its own."""
