@@ -695,7 +695,7 @@ export component AppWindow inherits Window {
 
     // indices into the combo boxes; main.rs maps them to CLI values
     in-out property <int> pitch: 1;       // keep, resample
-    in-out property <int> engine;     // signalsmith, stems, wsola, rubberband
+    in-out property <int> engine;     // stems, signalsmith, wsola, rubberband
     in-out property <int> ref-speed;  // auto, NTSC / film, 24 fps, PAL
     in-out property <int> dub-speed;  // the same
     in-out property <int> fill: 0;     // me, ref, silence (main.rs FILL)
@@ -735,7 +735,7 @@ export component AppWindow inherits Window {
     changed height => { Env.win-height = root.height; }
     changed width => { Env.win-width = root.width; }
 
-    property <bool> stems: root.pitch == 0 && root.engine == 1;   // only "keep" uses the engine
+    property <bool> stems: root.pitch == 0 && root.engine == 0;   // only "keep" uses the engine
     property <bool> settings-open <=> Env.modal;
 
     // the width of the Speed and Pitch captions: 100px, or wider when a language needs it
@@ -743,7 +743,7 @@ export component AppWindow inherits Window {
     cap-pitch := Text { visible: false; text: @tr("Pitch"); font-size: Theme.body; }
     property <length> cap-w: max(100px, max(cap-speed.preferred-width, cap-pitch.preferred-width));
 
-    property <[string]> engine-names: ["Signalsmith", @tr("Separate the voice (stems)"), "WSOLA", "Rubber Band"];
+    property <[string]> engine-names: [@tr("Separate the voice (stems)"), "Signalsmith", "WSOLA", "Rubber Band"];
     property <[string]> speed-names: [@tr("Automatic"), @tr("NTSC / film (23.976 fps)"), @tr("Film (24 fps)"), "PAL (25 fps)"];
     property <[string]> fill-names: [@tr("Reference music and effects"), @tr("Reference audio, with dialogue"), @tr("Silence")];
     property <[string]> format-names: ["FLAC", "WAV"];

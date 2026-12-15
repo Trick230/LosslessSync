@@ -15,8 +15,8 @@ use std::time::{Duration, Instant, SystemTime};
 slint::include_modules!();
 
 const PITCH: [&str; 2] = ["keep", "resample"];
-// index 0 asks for Signalsmith by name (no silent WSOLA fallback), so the window says what runs
-const ENGINE: [&str; 4] = ["signalsmith", "stems", "wsola", "rubberband"];
+// engines by name (no silent fallback), so the window says what runs; index 0 is the default
+const ENGINE: [&str; 4] = ["stems", "signalsmith", "wsola", "rubberband"];
 /// Frame rates of the speed choices as exact fractions; index 0 is 23.976 (the window's 0 is Automatic).
 const RATES: [(u64, u64); 3] = [(24000, 1001), (24, 1), (25, 1)];
 const BIT_DEPTH: [&str; 3] = ["16", "24", "32f"];
@@ -237,7 +237,7 @@ fn save_settings(root: &Path, w: &AppWindow) {
         ("verify-deep", w.get_verify_deep().to_string()),
         ("enhance", w.get_enhance().to_string()),
         ("stem-cache", w.get_stem_cache().to_string()),
-        ("settings", "3".to_string()),
+        ("settings", "4".to_string()),
     ];
     let text: String = s.iter().map(|(k, v)| format!("{k}={}\n", v.replace('\n', " "))).collect();
     let _ = std::fs::create_dir_all(root.join(".lls"));
@@ -287,7 +287,11 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
         if let Some(v) = int("pitch", PITCH.len() as i32) { w.set_pitch(v) }
         if let Some(v) = int("format", FORMAT.len() as i32) { w.set_format(v) }
     }
-    if let Some(v) = int("engine", ENGINE.len() as i32) { w.set_engine(v) }
+    if let Some(v) = int("engine", ENGINE.len() as i32) {
+        // before `settings=4` the list was signalsmith, stems, ...: both now start on stems
+        let old = s.get("settings").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0) < 4;
+        w.set_engine(if old { [0, 0, 2, 3][v as usize] } else { v })
+    }
     if let Some(v) = int("ref-speed", RATES.len() as i32 + 1) { w.set_ref_speed(v) }
     if let Some(v) = int("dub-speed", RATES.len() as i32 + 1) { w.set_dub_speed(v) }
     if let Some(v) = int("missing", FILL.len() as i32) {

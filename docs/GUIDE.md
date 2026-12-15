@@ -59,7 +59,7 @@ program (plain controls, quick colour fades, a fixed accent colour; light or dar
 and uses Slint's software renderer by default (`SLINT_BACKEND` picks another). A pair of radio
 buttons picks one episode or a folder. The choices sit in four always-visible sections, each a
 thin bordered panel: Reference (a path box you can type or paste into, Browse..., its frame
-rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window turns the pair into one `--speed` ratio, a starting point refined from the audio, and with only one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio buttons, Restore or Keep, and the Engine, Signalsmith, voice separation (stems), WSOLA or Rubber Band, which is
+rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window turns the pair into one `--speed` ratio, a starting point refined from the audio, and with only one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio buttons, Restore or Keep, and the Engine, voice separation (stems, the default), Signalsmith, WSOLA or Rubber Band, which is
 enabled only when the pitch is kept), Output (the path box, empty = next to the dub; format, bit
 depth, 16, 24 or 32-bit float, the last for WAV only; sample rate, the dub's, 44.1, 48 or 96 kHz) and Options (loudness matching, the deep verify, enabled only with the
 stems engine, the missing parts: the reference's music and effects (the default), its full audio or silence; and, for a folder, the number of episodes at the same time). The progress bar and status are at the bottom left, with Show log; Open folder and Open report (once there is one) sit next to Sync at
