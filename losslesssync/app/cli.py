@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import sys
 
@@ -29,7 +30,8 @@ def make_options(args, **extra) -> Options:
         wsola_tol_ms=args.wsola_tol_ms, wsola_max_ms=args.wsola_max_ms,
         ext_python=ext or sys.executable, sep_model=args.sep_model,
         vocal_engine=args.vocal_engine, hpss=args.hpss, rest_block_ms=args.rest_block_ms,
-        rest_interval_ms=args.rest_interval_ms, sep_model_dir=args.sep_model_dir, fill=args.fill,
+        rest_interval_ms=args.rest_interval_ms, sep_model_dir=args.sep_model_dir,
+        stem_cache_gb=args.stem_cache, fill=args.fill,
         enhance=args.enhance, fade_ms=args.fade_ms,
         fade_opening=args.fade_opening, match_loudness=args.match_loudness,
         verify_deep=args.verify_deep, codec=args.codec, bitrate=args.bitrate,
@@ -65,6 +67,16 @@ def _emit():
     return emit
 
 
+def _gb(text: str) -> float:
+    try:
+        v = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a number: {text!r}") from None
+    if not math.isfinite(v) or v < 0:
+        raise argparse.ArgumentTypeError("must be a finite number >= 0")
+    return v
+
+
 def add_common(s):
     s.add_argument("--ref-track", type=int, help="reference audio track (a:N, see probe)")
     s.add_argument("--ref-lang", default="eng,jpn", help="preferred reference languages")
@@ -91,6 +103,11 @@ def add_common(s):
                    help="audio-separator vocals model for --keep-engine stems")
     s.add_argument("--sep-model-dir", default=MODELS,
                    help="where separation models are kept (downloaded on first use)")
+    s.add_argument("--stem-cache", type=_gb, default=10.0, metavar="GB",
+                   help="stems: keep the separated vocals of every separation done on this "
+                        "machine (--keep-engine stems, --enhance, --verify-deep, --fill me) on "
+                        "disk (.lls/stem-cache, 24-bit FLAC) up to GB, oldest-used deleted "
+                        "first, so a repeat skips the GPU (default 10; 0 = off)")
     s.add_argument("--vocal-engine", choices=("psola", "wsola"), default="wsola",
                    help="stems: stretcher for the vocals; wsola splices 24 ms frames "
                         "(default), psola repeats whole pitch periods")

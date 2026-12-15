@@ -113,6 +113,7 @@ one finishes on the CPU.
 | `--hpss` | off | `stems`: split the rest into tonal parts (Signalsmith) and attacks (short-frame WSOLA, keeps them sharp); needs `lls-dsp` built with `signalsmith`. With `--vocal-engine psola`: p95 1.20 vs 1.30 ms, but a 2-episode batch takes ~10 s longer |
 | `--rest-block-ms`, `--rest-interval-ms` | `120`, `30` | `stems`: Signalsmith block and hop for the rest |
 | `--sep-model-dir` | `.lls/models` | Where separation models are stored (downloaded on first use) |
+| `--stem-cache` | `10` | `stems`: size limit in GB of the separated vocal stems (every separation made on this machine: `--keep-engine stems`, `--enhance`, `--verify-deep`, `--fill me`) kept as 24-bit FLAC in `.lls/stem-cache`, so repeating an episode with other options skips the GPU; the least recently used are deleted above it. `0` turns it off but leaves the files until the folder is deleted. A set of episodes bigger than the limit gets no hits; not used with a cloud environment |
 | `--wsola-tol-ms` | `5` | WSOLA search tolerance: events stay within this of their exact place |
 | `--wsola-max-ms` | `10` | WSOLA widens its search up to this only for a clearly better splice (fewer artefacts; set it equal to `--wsola-tol-ms` for a hard bound) |
 | `--no-match-loudness` | off | Keep the source's level. By default one constant gain gives the synced track the reference's integrated loudness (EBU R128, measured over the synced parts only); no compression or limiting, and capped so the peaks stay below -0.1 dBFS (-1 dBFS for lossy codecs) |
