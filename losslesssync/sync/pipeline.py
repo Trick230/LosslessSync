@@ -231,30 +231,41 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     ref_e = feature_energies(ref16)        # R and, for the cut points, Rb
     R = postprocess(ref_e, 0.01, 1.0)
 
-    forced = parse_speed(opt.speed)
-    if forced is None:
+    def detect() -> tuple[float, dict]:
         log("detecting speed ratio...")
         prog("speed", 0.0)
-        k, speed_scores = speed.detect_speed(src16, R, log)
-    else:
-        k, speed_scores = forced, {}
-    log(f"  using x{k:.7f} for anchor search")
+        return speed.detect_speed(src16, R, log)
 
-    log("matching anchors over the whole reference...")
-    S = features(src16, speed=k)
-    act = speed.active_mask(src16, len(S), k)
-    anchors = speed.find_anchors(S, R, k, act, opt.chunk_s, opt.step_s,
-                                 progress=lambda f: prog("anchors", f))
-    n_conf = sum(speed.is_confident(a) for a in anchors)
-    log(f"  {len(anchors)} anchors, {n_conf} confident")
+    def match(k: float) -> tuple[list, int]:
+        log(f"  using x{k:.7f} for anchor search")
+        log("matching anchors over the whole reference...")
+        S = features(src16, speed=k)
+        act = speed.active_mask(src16, len(S), k)
+        anchors = speed.find_anchors(S, R, k, act, opt.chunk_s, opt.step_s,
+                                     progress=lambda f: prog("anchors", f))
+        n_conf = sum(speed.is_confident(a) for a in anchors)
+        log(f"  {len(anchors)} anchors, {n_conf} confident")
+        return anchors, n_conf
+
+    # a forced speed is a hint (a nominal frame-rate ratio): refined like a detected one, and
+    # dropped for detection when the audio does not follow it over a good part of the overlap
+    # (too short an overlap for 30 s chains: the forced speed is kept)
+    forced = parse_speed(opt.speed)
+    k, speed_scores = detect() if forced is None else (forced, {})
+    anchors, n_conf = match(k)
+    overlap = min(ref_dur, len(src16) / ANA_SR * k)
+    if forced is not None and (n_conf < 2 or overlap >= 60
+                               and speed.chain_cover(anchors, k) < 0.25 * overlap):
+        log(f"  WARNING: the audio does not follow the chosen speed x{k:.7f}; detecting it")
+        k, speed_scores = detect()
+        if k != forced:
+            anchors, n_conf = match(k)
     if n_conf < 2:
         raise media.MediaError(NO_MATCH)
-    del S
 
-    if forced is None:
-        k_ref, snapped = speed.refine_speed(anchors, k)
-        log(f"  speed refined to x{k_ref:.7f}" + (" (exact ratio)" if snapped else ""))
-        k = k_ref
+    k_ref, snapped = speed.refine_speed(anchors, k)
+    log(f"  speed refined to x{k_ref:.7f}" + (" (exact ratio)" if snapped else ""))
+    k = k_ref
 
     if opt.pitch == "auto":
         mode, pitch_info = speed.detect_pitch_mode(ref16, src16, anchors, k, opt.chunk_s)
@@ -287,7 +298,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                                progress=lambda f: prog("fine", f))
         slope, n, span = segments.residual_drift(segs)
         log(f"  residual drift {slope * 1e6:+.2f} ppm over {n} windows")
-        if forced is None and abs(slope) > 1e-6 and n >= 6 and span >= 60 and it < 2:
+        if abs(slope) > 1e-6 and n >= 6 and span >= 60 and it < 2:
             k *= 1 + slope
             continue
         break

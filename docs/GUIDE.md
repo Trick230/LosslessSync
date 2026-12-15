@@ -59,7 +59,7 @@ program (plain controls, quick colour fades, a fixed accent colour; light or dar
 and uses Slint's software renderer by default (`SLINT_BACKEND` picks another). A pair of radio
 buttons picks one episode or a folder. The choices sit in four always-visible sections, each a
 thin bordered panel: Reference (a path box you can type or paste into, Browse..., its frame
-rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window turns the pair into one exact `--speed` ratio, and with only one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio buttons, Restore or Keep, and the Engine, Signalsmith, voice separation (stems), WSOLA or Rubber Band, which is
+rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window turns the pair into one `--speed` ratio, a starting point refined from the audio, and with only one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio buttons, Restore or Keep, and the Engine, Signalsmith, voice separation (stems), WSOLA or Rubber Band, which is
 enabled only when the pitch is kept), Output (the path box, empty = next to the dub; format, bit
 depth, 16, 24 or 32-bit float, the last for WAV only; sample rate, the dub's, 44.1, 48 or 96 kHz) and Options (loudness matching, the deep verify, enabled only with the
 stems engine, the missing parts: the reference's music and effects (the default), its full audio or silence; and, for a folder, the number of episodes at the same time). The progress bar and status are at the bottom left, with Show log; Open folder and Open report (once there is one) sit next to Sync at
@@ -104,7 +104,7 @@ one finishes on the CPU.
 | `--ref-track N` | auto | Reference audio track (`a:N`, see `probe`) |
 | `--ref-lang` | `eng,jpn` | Preferred reference languages |
 | `--src-track N` | auto | Source audio track (`a:N`) |
-| `--speed` | `auto` | `auto`, `pal`, `1`, or an exact ratio such as `1001/960` |
+| `--speed` | `auto` | `auto`, `pal`, `1`, or a ratio such as `1001/960`: a starting point refined from the audio; detection takes over when the audio does not follow it |
 | `--pitch` | `auto` | `auto`, `resample`, `tempo` or `keep` (cut on the resampled source, render it time-stretched so the original PAL pitch is kept on the film timing) |
 | `--keep-engine` | `auto` | stretcher for `--pitch keep` (`auto`: `signalsmith` when lls-dsp has it, else `wsola`): `signalsmith` (Signalsmith Stretch on the whole mix, through lls-dsp; the least added roughness in `tools/ground_truth.py`), `wsola` (built in; no phase-vocoder smearing, timing error bounded by `--wsola-max-ms`) `rubberband` (R3), or `stems`: the vocals are separated (RoFormer, GPU) and stretched with WSOLA, the rest with Signalsmith Stretch, then summed; the two always add back to the source |
 | `--ext-python` | `$LOSSLESSSYNC_EXT_PYTHON`, else `.lls/<platform>/venv-sep`, else this Python | Python with `audio-separator` and `python-stretch`, for `stems` |
@@ -135,8 +135,9 @@ one finishes on the CPU.
 
 1. **Decode.** Both tracks are decoded to mono 16 kHz for analysis. The original audio is
    only used for the final render.
-2. **Speed.** Candidate frame-rate ratios are scored, and the winner is refined to an exact
-   fraction. The source is then speed-corrected, either by resampling or by time-stretching.
+2. **Speed.** Candidate frame-rate ratios are scored (or the chosen `--speed` is tried first,
+   and dropped when the audio does not follow it), and the result is refined from the anchors,
+   snapping to a standard ratio when it is that close. The source is then speed-corrected, either by resampling or by time-stretching.
 3. **Anchors.** Short chunks of the source are matched over the whole reference. Confident
    matches are grouped into segments of constant offset.
 4. **Fine offsets.** Each segment's offset is refined with GCC-PHAT. Time-stretched sources

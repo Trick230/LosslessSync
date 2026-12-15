@@ -1,6 +1,7 @@
 """Generate a synthetic Blu-ray reference + TV dub pair with known ground truth.
 
 usage: python tools/make_synth.py OUT_DIR [--variant pal|tempo|none] [--seed N] [--dropouts]
+                                  [--speed A/B]
                                   [--ad] [--recap] [--intro] [--channels 1|2|6]
 
 --dropouts adds TV signal failures: lost audio (time skips) and muted stretches, several
@@ -117,6 +118,7 @@ def main():
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--dur", type=float, default=420.0)
     ap.add_argument("--dropouts", action="store_true")
+    ap.add_argument("--speed", default="1001/960", help="pal variant's speed-up (a fraction)")
     ap.add_argument("--ad", action="store_true")
     ap.add_argument("--recap", action="store_true")
     ap.add_argument("--intro", action="store_true")
@@ -230,8 +232,9 @@ def main():
         tv = np.stack([L, R, 0.5 * (L + R), np.zeros_like(L), 0.3 * L, 0.3 * R], 1) * 0.7
     tv_wav = os.path.join(a.out, "tv_pre.wav")
     if a.variant == "pal":
-        tv = signal.resample_poly(tv, 960, 1001, axis=0).astype(np.float32)
-        truth["speed"] = 1001 / 960
+        k = Fraction(a.speed).limit_denominator(2000)
+        tv = signal.resample_poly(tv, k.denominator, k.numerator, axis=0).astype(np.float32)
+        truth["speed"] = float(k)
         write_wav(tv_wav, tv)
     elif a.variant == "tempo":
         write_wav(tv_wav, tv)

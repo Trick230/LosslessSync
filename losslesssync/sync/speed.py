@@ -228,6 +228,16 @@ def chains(anchors: list[Anchor], k: float, base_tol: float = 0.05,
     return out
 
 
+def chain_cover(anchors: list[Anchor], k: float) -> float:
+    """Reference seconds spanned by the chains refine_speed would use (0 when k is wrong)."""
+    cover = 0.0
+    for ch in chains(anchors, k):
+        span = ch[-1].ref - ch[0].ref
+        if len(ch) >= 4 and span >= 30:
+            cover += span
+    return cover
+
+
 def refine_speed(anchors: list[Anchor], k: float, snap_tol: float = 6e-5) -> tuple[float, bool]:
     num = den = 0.0
     for ch in chains(anchors, k):
