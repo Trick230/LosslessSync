@@ -17,6 +17,7 @@ from losslesssync.audio.media import MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
 from losslesssync.stretch import stems  # noqa: E402
+from losslesssync.sync import enhance  # noqa: E402
 from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
 from losslesssync.sync.features import frame_positions, mel_filterbank, pool  # noqa: E402
@@ -360,6 +361,89 @@ class SeparateSpans(unittest.TestCase):
         np.testing.assert_array_equal(y[100:3000], 0)
         np.testing.assert_array_equal(y[8000:9000], 0)
         np.testing.assert_array_equal(y[3000:8000], x[3000:8000])
+
+
+class Enhance(unittest.TestCase):
+    """--enhance on synthetic parts (no separation): a dub that already matches is left as it
+    is; a TV-like dub (cut at 8 kHz, compressed rest) gets its highs and dynamics back; the
+    block size does not change the result."""
+    SR = 48000
+
+    def parts(self, tv: bool, dur=40.0):
+        rng = np.random.default_rng(5)
+        n = int(dur * self.SR)
+        t = np.arange(n) / self.SR
+        env_db = 8 * np.sin(2 * np.pi * 0.15 * t)                   # the rest's level
+        rest = rng.standard_normal((n, 2)) * 0.05 * 10 ** (env_db / 20)[:, None]
+        on = (np.floor(t) % 2 == 0)[:, None]                         # speech 1 s on, 1 s off
+        voc = rng.standard_normal((n, 2)) * 0.002 * on
+        if not tv:
+            return (rest + voc).astype(np.float32), voc.astype(np.float32)
+        rest_tv = rng.standard_normal((n, 2)) * 0.05 * 10 ** (env_db / 40)[:, None]
+
+        def lowpass(x):
+            X = np.fft.rfft(x, axis=0)
+            X[np.fft.rfftfreq(n, 1 / self.SR) > 8000] = 0
+            return np.fft.irfft(X, n, axis=0)
+
+        voc_tv = lowpass(rng.standard_normal((n, 2)) * 0.002 * on)
+        return (lowpass(rest_tv) + voc_tv).astype(np.float32), voc_tv.astype(np.float32)
+
+    def run_process(self, d, r, dv, rv, block=enhance.BLOCK, exclude=()):
+        path = os.path.join(tempfile.mkdtemp(), "enh.wav")
+        rep = enhance.process(d, r, dv, rv, self.SR, path, 3, exclude, block,
+                                lambda m: None, None)
+        y = np.array(read_info(path).memmap())
+        os.remove(path)
+        return y, rep
+
+    @staticmethod
+    def band_db(x, sr, lo, hi):
+        X = np.abs(np.fft.rfft(x[:, 0])) ** 2
+        f = np.fft.rfftfreq(len(x), 1 / sr)
+        return 10 * np.log10(X[(f >= lo) & (f < hi)].sum() + 1e-20)
+
+    @staticmethod
+    def levels(x, fr):
+        m = len(x) // fr
+        return 10 * np.log10((x[:m * fr, 0].astype(np.float64) ** 2).reshape(m, fr).mean(axis=1))
+
+    def test_matching_dub_untouched(self):
+        r, rv = self.parts(tv=False)
+        y, rep = self.run_process(r, r, rv, rv)
+        self.assertNotIn("voice_cutoff_hz", rep)
+        self.assertNotIn("rest_cutoff_hz", rep)
+        self.assertLess(float(np.abs(y - r).max()), 1e-4)
+
+    def test_tv_dub(self):
+        r, rv = self.parts(tv=False)
+        d, dv = self.parts(tv=True)
+        y, rep = self.run_process(d, r, dv, rv)
+        self.assertIn("rest_cutoff_hz", rep)
+        hi_r, hi_d, hi_y = (self.band_db(x, self.SR, 11000, 20000) for x in (r, d, y))
+        self.assertLess(hi_d, hi_r - 60)
+        self.assertLess(abs(hi_y - hi_r), 3.0)
+        fr = self.SR // 2
+        lr, ld, ly = self.levels(r, fr), self.levels(d, fr), self.levels(y, fr)
+        self.assertLess(np.polyfit(lr, ld, 1)[0], 0.6)
+        self.assertGreater(np.polyfit(lr, ly, 1)[0], 0.85)
+
+    def test_fill_gap_untouched(self):
+        r, rv = self.parts(tv=False)
+        d, dv = self.parts(tv=True)
+        a, b = 10 * self.SR, 20 * self.SR             # a gap: the fill is the reference
+        d[a:b], dv[a:b] = r[a:b], rv[a:b]
+        y, rep = self.run_process(d, r, dv, rv, exclude=[(a, b)])
+        self.assertIn("rest_cutoff_hz", rep)
+        m = self.SR // 2                              # past the ramp at the gap's edges
+        self.assertLess(float(np.abs(y[a + m:b - m] - d[a + m:b - m]).max()), 1e-4)
+
+    def test_blocks_seamless(self):
+        r, rv = self.parts(tv=False, dur=20.0)
+        d, dv = self.parts(tv=True, dur=20.0)
+        a, _ = self.run_process(d, r, dv, rv)
+        b, _ = self.run_process(d, r, dv, rv, block=37 * enhance.HOP)
+        self.assertLess(float(np.abs(a - b).max()), 1e-4)
 
 
 class FillMatch(unittest.TestCase):

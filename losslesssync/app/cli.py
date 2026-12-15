@@ -29,7 +29,8 @@ def make_options(args, **extra) -> Options:
         wsola_tol_ms=args.wsola_tol_ms, wsola_max_ms=args.wsola_max_ms,
         ext_python=ext or sys.executable, sep_model=args.sep_model,
         vocal_engine=args.vocal_engine, hpss=args.hpss, rest_block_ms=args.rest_block_ms,
-        rest_interval_ms=args.rest_interval_ms, sep_model_dir=args.sep_model_dir, fill=args.fill, fade_ms=args.fade_ms,
+        rest_interval_ms=args.rest_interval_ms, sep_model_dir=args.sep_model_dir, fill=args.fill,
+        enhance=args.enhance, fade_ms=args.fade_ms,
         fade_opening=args.fade_opening, match_loudness=args.match_loudness,
         verify_deep=args.verify_deep, codec=args.codec, bitrate=args.bitrate,
         bit_depth=args.bit_depth, sample_rate=args.sample_rate,
@@ -112,6 +113,11 @@ def add_common(s):
                         "reference without its vocals: music and effects; separates only "
                         "around the gaps, needs the helper Python or a cloud GPU); the "
                         "track's fades cross-fade into the fill")
+    s.add_argument("--enhance", action="store_true",
+                   help="bring a TV dub's sound closer to the reference's: EQ against the TV "
+                        "chain, the highs it cut, its compression undone on the music and "
+                        "effects; the voices keep their timbre (separates both tracks: about "
+                        "a minute of GPU per episode)")
     s.add_argument("--fade-ms", type=float, default=300.0,
                    help="fade length (ms) where the track meets a gap (default 300)")
     s.add_argument("--fade-opening", action="store_true",

@@ -20,7 +20,7 @@ from ..audio import media, wavio
 from ..audio.render import render
 from ..audio.wavio import read_info
 from ..stretch import signalsmith, stems, wsola
-from . import bridge, cuts, gaps, respeed, segments, speed
+from . import bridge, cuts, enhance, gaps, respeed, segments, speed
 from .features import ANA_SR, feature_energies, features, pmap, postprocess
 
 SPEED_ALIASES = {"pal": 1001 / 960, "pal24": 25 / 24, "ntsc": 960 / 1001, "1": 1.0, "none": 1.0}
@@ -45,6 +45,7 @@ class Options:
     rest_interval_ms: float = 0.0
     sep_model_dir: str = MODELS   # ...widened up to this for a clearly better splice
     fill: str = "silence"        # silence | ref | me (the reference without its vocals)
+    enhance: bool = False        # bring the dub's sound closer to the reference's (enhance.py)
     fade_ms: float = 300.0        # fade at edges next to a gap
     fade_opening: bool = False   # also fade into the opening titles
     dropout_fade_ms: float = 10.0  # fade at the edges of a signal dropout
@@ -289,7 +290,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     # the fill comes from the reference: shifted to the synced track's pitch (a PAL dub kept
     # at its pitch, or a TV dub time-stretched back with the PAL pitch left in)
     fill_pitch = 1.0
-    if opt.fill in ("ref", "me") and out_path and not opt.analyze_only:
+    if (opt.fill in ("ref", "me") or opt.enhance) and out_path and not opt.analyze_only:
         if not pitch_info:
             pitch_info = speed.detect_pitch_mode(ref16, src16, anchors, k, opt.chunk_s)[1]
         fill_pitch = speed.output_pitch(pitch_info, opt.pitch == "keep" or mode == "tempo")
@@ -493,6 +494,18 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         if bridges:
             report["bridges"] = [{"ref_s": c["ref_s"], "unused_s": c["unused_s"],
                                   "tail_s": c["tail_s"]} for c in bridges]
+        if opt.enhance:
+            resampled = bool(opt.sample_rate) and opt.bit_depth != "32f"
+            try:
+                rep = enhance.run(out_wav, ref_path, ref_st, fill_pitch,
+                                  fill_regions(out_pieces, n_out, info.sr, opt.fade_ms), tmp,
+                                  opt, log, -(HEADROOM_LOSSY_DB if resampled else
+                                              HEADROOM_DB.get(codec, HEADROOM_LOSSY_DB)))
+            except Exception as e:      # opt-in: the synced track stands without it
+                log(f"  WARNING: --enhance skipped ({type(e).__name__}: {e})")
+                rep = None
+            if rep:
+                report["enhance"] = rep
         # the encoder runs on one core: it works while verify measures the same file
         enc_pool = ThreadPoolExecutor(1)
         enc = enc_pool.submit(media.encode, out_wav, out_path, codec, opt.bitrate,
