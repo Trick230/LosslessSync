@@ -473,15 +473,15 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         print(f"separation device: {sep.torch_device}", file=sys.stderr, flush=True)
         failed = False
         try:
-            sep.load_model(model_filename=model)
+            _load_lean(sep, model, torch)
         except (Exception, SystemExit) as e:   # audio-separator exits on a failed load
             if sep.torch_device.type == "cpu" or (
                     isinstance(e, Exception) and "out of memory" not in str(e).lower()):
                 raise
             failed = True                  # handled below: the traceback holds GPU memory
         if failed:
-            # the GPU cannot hold the weights (~1.1 GB; audio-separator logs the reason): the
-            # whole separation on the CPU, where a bad model file fails again
+            # the GPU cannot hold the weights (~0.45 GB; audio-separator logs the reason):
+            # the whole separation on the CPU, where a bad model file fails again
             print("loading the model on the GPU failed: separating on the CPU (slow)",
                   file=sys.stderr, flush=True)
             gc.collect()
@@ -532,6 +532,15 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         acc = torch.zeros((mix.shape[0], chunk), dtype=torch.float32, device=device)
         cnt = torch.zeros(chunk, dtype=torch.float32, device=device)
         dev_type = getattr(inst, "torch_device", device).type
+        # Windows drivers page to system RAM (far slower) instead of reporting out of memory:
+        # split from the start when the ~1.3 GB (reserved; the default model) the whole batches
+        # need on top of the weights would be tight
+        if device.type == "cuda" and (torch.cuda.mem_get_info(device)[0]
+                                      + torch.cuda.memory_reserved(device)
+                                      - torch.cuda.memory_allocated(device)) < 1.8 * 2**30:
+            if _split_transformers(inst, torch):
+                print("little GPU memory free: separating in smaller parts",
+                      file=sys.stderr, flush=True)
         amp = (torch.autocast(dev_type)
                if sep.effective_precision == sep_mod.AUTOCAST and dev_type != "privateuseone"
                else contextlib.nullcontext())
@@ -543,11 +552,23 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                 part = mix[:, s:s + chunk]
                 y = None
                 try:
-                    y = inst._run_roformer_model(part.to(device))
+                    y = _run_chunk(inst, part.to(device))
                 except (torch.OutOfMemoryError, RuntimeError) as oom:
                     if device.type == "cpu" or "out of memory" not in str(oom).lower():
                         raise
-                if y is None:              # out of the except: its traceback holds GPU memory
+                # the retries: out of the except, its traceback holds GPU memory
+                if (y is None and device.type in ("cuda", "xpu")
+                        and _split_transformers(inst, torch)):
+                    print("GPU out of memory: separating in smaller parts",
+                          file=sys.stderr, flush=True)
+                    gc.collect()
+                    getattr(torch, device.type).empty_cache()
+                    try:
+                        y = _run_chunk(inst, part.to(device))
+                    except (torch.OutOfMemoryError, RuntimeError) as oom:
+                        if "out of memory" not in str(oom).lower():
+                            raise
+                if y is None:
                     # a GPU with too little memory (or taken by something else): the rest
                     # of the stem on the CPU, slow but it finishes; the model stays there
                     # for this process (ext serve's next jobs too)
@@ -604,6 +625,78 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
     say("vocals")
 
 
+def _load_lean(sep, model, torch):
+    """sep.load_model, with a RoFormer for CUDA or XPU loaded on the CPU and moved to the GPU
+    by audio-separator afterwards (else checkpoint and model are both there: over 1.5 GB), its
+    Linear weights already in fp16 when autocast would cast them anyway: same output (bit for
+    bit with the default model), without the fp32 weights next to autocast's fp16 copies (peak
+    allocated 2.24 -> 1.40 GB)."""
+    try:
+        from audio_separator.separator.architectures.mdxc_separator import MDXCSeparator
+        from audio_separator.separator.execution_policy import AUTOCAST
+        from audio_separator.separator.roformer.roformer_loader import RoformerLoader
+        load, precision = RoformerLoader.load_model, MDXCSeparator._configure_model_precision
+        cast_dtype = torch.get_autocast_dtype
+    except (ImportError, AttributeError):    # another audio-separator or torch: its own way
+        sep.load_model(model_filename=model)
+        return
+
+    def load_on_cpu(self, *args, **kw):
+        if str(kw.get("device")).startswith(("cuda", "xpu")):
+            kw["device"] = "cpu"
+        return load(self, *args, **kw)
+
+    def halve(self, *args, **kw):
+        precision(self, *args, **kw)
+        dev = self.torch_device.type
+        if (dev in ("cuda", "xpu") and self.effective_precision == AUTOCAST
+                and cast_dtype(dev) == torch.float16):
+            for m in self.model_run.modules():
+                if isinstance(m, torch.nn.Linear):
+                    m.half()
+
+    RoformerLoader.load_model = load_on_cpu
+    MDXCSeparator._configure_model_precision = halve
+    try:
+        sep.load_model(model_filename=model)
+    finally:
+        RoformerLoader.load_model = load
+        MDXCSeparator._configure_model_precision = precision
+
+
+def _split_transformers(inst, torch):
+    """Makes the RoFormer's transformers take their batch (bands or frames, independent there)
+    in 4 parts: same output, peak allocated 1.40 -> 1.09 GB, ~5% slower. Stays for this process; False
+    if it was done already."""
+    if getattr(inst, "lls_split", False):
+        return False
+
+    class Split(torch.nn.Module):
+        def __init__(self, m):
+            super().__init__()
+            self.m = m                   # called as a module: stays compiled
+
+        def forward(self, x):
+            return torch.cat([self.m(c) for c in x.chunk(4)])
+
+    for layer in inst.model_run.layers:
+        for i, m in enumerate(layer):
+            layer[i] = Split(m)
+    inst.lls_split = True
+    return True
+
+
+def _run_chunk(inst, part):
+    """inst._run_roformer_model, but out of memory reaches the caller: there it would count as
+    a failed compile and leave the model uncompiled (~2x slower) for good."""
+    try:
+        return inst.model_run(part.unsqueeze(0))[0]
+    except Exception as e:
+        if not getattr(inst, "is_torch_compiled", False) or "out of memory" in str(e).lower():
+            raise
+    return inst._run_roformer_model(part)
+
+
 def _model_to_cpu(inst, torch):
     """Moves a loaded RoFormer to the CPU after a GPU out-of-memory: uncompiled (the compiled
     regions were built for the GPU, and a CPU compile needs a C++ compiler), fp32 there
@@ -614,7 +707,7 @@ def _model_to_cpu(inst, torch):
     if getattr(inst, "is_torch_compiled", False):
         inst._disable_model_compilation()
     cpu = torch.device("cpu")
-    inst.model_run.to(cpu)
+    inst.model_run.to(cpu).float()       # _load_lean's Linears are fp16
     inst.torch_device = cpu
     inst.lls_cpu_fallback = True
     inst.effective_precision = FP32
