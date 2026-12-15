@@ -85,7 +85,7 @@ class WavWriter:
         assert block.ndim == 2 and block.shape[1] == self.channels
         if len(block) > self.remaining:
             raise ValueError("writing past declared length")
-        self.f.write(block.tobytes())
+        self.f.write(memoryview(block))     # no copy (a whole track may come as a memmap)
         self.remaining -= len(block)
 
     def write_silence(self, n: int, chunk: int = 1 << 18):
