@@ -161,6 +161,9 @@ msgstr "Formát"
 msgid "Match the reference's loudness"
 msgstr "Přizpůsobit hlasitost referenci"
 
+msgid "Enhance the dub's sound"
+msgstr "Vylepšit zvuk dabingu"
+
 msgid "Deep check"
 msgstr "Důkladná kontrola"
 

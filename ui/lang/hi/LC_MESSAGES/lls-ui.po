@@ -161,6 +161,9 @@ msgstr "फ़ॉर्मैट"
 msgid "Match the reference's loudness"
 msgstr "आवाज़ का स्तर मूल के बराबर करें"
 
+msgid "Enhance the dub's sound"
+msgstr "डबिंग की ध्वनि बेहतर करें"
+
 msgid "Deep check"
 msgstr "गहन जाँच"
 

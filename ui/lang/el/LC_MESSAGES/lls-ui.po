@@ -161,6 +161,9 @@ msgstr "Μορφή"
 msgid "Match the reference's loudness"
 msgstr "Προσαρμογή έντασης στην αναφορά"
 
+msgid "Enhance the dub's sound"
+msgstr "Βελτίωση του ήχου της μεταγλώττισης"
+
 msgid "Deep check"
 msgstr "Σε βάθος έλεγχος"
 

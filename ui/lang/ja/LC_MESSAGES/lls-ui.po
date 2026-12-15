@@ -161,6 +161,9 @@ msgstr "形式"
 msgid "Match the reference's loudness"
 msgstr "音量をリファレンスに合わせる"
 
+msgid "Enhance the dub's sound"
+msgstr "吹き替えの音質を改善"
+
 msgid "Deep check"
 msgstr "詳細チェック"
 

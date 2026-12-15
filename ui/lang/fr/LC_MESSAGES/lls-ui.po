@@ -161,6 +161,9 @@ msgstr "Format"
 msgid "Match the reference's loudness"
 msgstr "Ajuster le volume à celui de la référence"
 
+msgid "Enhance the dub's sound"
+msgstr "Améliorer le son du doublage"
+
 msgid "Deep check"
 msgstr "Vérification approfondie"
 
