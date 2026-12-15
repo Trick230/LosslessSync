@@ -1,12 +1,14 @@
 """ffmpeg/ffprobe wrappers: probing, decoding and encoding."""
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -24,20 +26,35 @@ def tool(name: str) -> str:
     return path
 
 
+_live: set[subprocess.Popen] = set()   # run()'s processes still running (kill_all)
+_live_lock = threading.Lock()
+
+
+def kill_all():
+    """Kills every process run() is waiting on (a GUI closing mid-sync)."""
+    with _live_lock:
+        procs = list(_live)
+    for p in procs:
+        p.kill()
+
+
 def run(cmd: list[str], capture: bool = True, started=None) -> subprocess.CompletedProcess:
-    if started is None:
-        r = subprocess.run(cmd, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                           stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, check=False)
-    else:  # started(p) gets the process, so another thread can kill it
-        with subprocess.Popen(cmd, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                              stderr=subprocess.PIPE, stdin=subprocess.DEVNULL) as p:
-            try:
+    """started(p), if given, gets the process, so another thread can kill it."""
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                          stderr=subprocess.PIPE, stdin=subprocess.DEVNULL) as p:
+        try:
+            with _live_lock:
+                _live.add(p)
+            if started is not None:
                 started(p)
-                o, e = p.communicate()
-            except BaseException:
-                p.kill()
-                raise
-        r = subprocess.CompletedProcess(cmd, p.returncode, o, e)
+            o, e = p.communicate()
+        except BaseException:
+            p.kill()
+            raise
+        finally:
+            with _live_lock:
+                _live.discard(p)
+    r = subprocess.CompletedProcess(cmd, p.returncode, o, e)
     if r.returncode != 0:
         err = r.stderr.decode(errors="replace")[-3000:]
         raise MediaError(f"command failed ({r.returncode}): {' '.join(cmd)}\n{err}")
@@ -288,7 +305,28 @@ def encode(in_wav: str, out_path: str, codec: str, bitrate: str | None, language
     if not out_path.lower().endswith((".wav", ".w64", ".ac3", ".eac3", ".ec3", ".aac")):
         cmd += ["-metadata:s:a:0", f"language={language}"]
     cmd.append(out_path)
-    run(cmd, capture=False)
+    _run_out(cmd, out_path)
+
+
+def _run_out(cmd: list[str], out_path: str):
+    """run() for an ffmpeg writing OUT_PATH: a file cut short by an error or a kill is
+    removed, so it cannot pass for a finished one. A file ffmpeg did not touch stays (it
+    refuses an output named like an input before opening it)."""
+    def stamp():
+        try:
+            st = os.stat(out_path)
+            return st.st_size, st.st_mtime_ns
+        except OSError:
+            return None
+    before = stamp()
+    try:
+        run(cmd, capture=False)
+    except BaseException:
+        after = stamp()
+        if after is not None and after != before:
+            with contextlib.suppress(OSError):
+                os.remove(out_path)
+        raise
 
 
 def mux(ref_path: str, audio_path: str, out_path: str, delay_s: float, n_ref_audio: int,
@@ -302,4 +340,4 @@ def mux(ref_path: str, audio_path: str, out_path: str, delay_s: float, n_ref_aud
     if default:
         cmd += ["-disposition:a", "0", f"-disposition:a:{n_ref_audio}", "default"]
     cmd.append(out_path)
-    run(cmd, capture=False)
+    _run_out(cmd, out_path)
