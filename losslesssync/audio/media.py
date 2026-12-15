@@ -24,9 +24,20 @@ def tool(name: str) -> str:
     return path
 
 
-def run(cmd: list[str], capture: bool = True) -> subprocess.CompletedProcess:
-    r = subprocess.run(cmd, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                       stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, check=False)
+def run(cmd: list[str], capture: bool = True, started=None) -> subprocess.CompletedProcess:
+    if started is None:
+        r = subprocess.run(cmd, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                           stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, check=False)
+    else:  # started(p) gets the process, so another thread can kill it
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
+                              stderr=subprocess.PIPE, stdin=subprocess.DEVNULL) as p:
+            try:
+                started(p)
+                o, e = p.communicate()
+            except BaseException:
+                p.kill()
+                raise
+        r = subprocess.CompletedProcess(cmd, p.returncode, o, e)
     if r.returncode != 0:
         err = r.stderr.decode(errors="replace")[-3000:]
         raise MediaError(f"command failed ({r.returncode}): {' '.join(cmd)}\n{err}")
@@ -185,20 +196,21 @@ def make_piece(path: str, stream: AudioStream, n0: int, n1: int, k: float, c: fl
     run(cmd, capture=False)
 
 
-def decode_to_wav(path: str, stream: AudioStream, out_wav: str, channels: int, sr: int):
+def decode_to_wav(path: str, stream: AudioStream, out_wav: str, channels: int, sr: int,
+                  started=None):
     cmd = [tool("ffmpeg"), "-nostdin", "-v", "error", "-y", *_decoder_opts(stream), "-i", path,
            "-map", f"0:a:{stream.aidx}", "-ac", str(channels),
            "-af", f"aresample={sr}:resampler=soxr", "-c:a", "pcm_f32le", "-rf64", "auto",
            "-f", "wav", out_wav]
-    run(cmd, capture=False)
+    run(cmd, capture=False, started=started)
 
 
-def pitch_shift_wav(in_wav: str, out_wav: str, ratio: float):
+def pitch_shift_wav(in_wav: str, out_wav: str, ratio: float, started=None):
     """Float WAV with its pitch shifted by ratio, same length and timing (Rubber Band, L/R
     together for the stereo image; measured ~2 ms envelope lag, inaudible in a fill)."""
     run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-i", in_wav,
          "-af", f"rubberband=pitch={ratio:.12f}:pitchq=quality:channels=together",
-         "-c:a", "pcm_f32le", "-rf64", "auto", "-f", "wav", out_wav], capture=False)
+         "-c:a", "pcm_f32le", "-rf64", "auto", "-f", "wav", out_wav], capture=False, started=started)
 
 
 CODECS = {

@@ -209,9 +209,9 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
         return _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st,
                      src_st, tmp, split, ref_sep, bg, enh)
     finally:
-        futures_wait(bg)                  # an error mid-analysis: let it finish before rmtree
-        for e in enh:
+        for e in enh:                     # first: kills its ffmpeg instead of waiting on bg
             e.close()
+        futures_wait(bg)                  # an error mid-analysis: let it finish before rmtree
         if ref_sep:
             ref_sep.close()
         if split:
@@ -297,6 +297,15 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         if not pitch_info:
             pitch_info = speed.detect_pitch_mode(ref16, src16, anchors, k, opt.chunk_s)[1]
         fill_pitch = speed.output_pitch(pitch_info, opt.pitch == "keep" or mode == "tempo")
+
+    enh_ref = None
+    if opt.enhance and out_path and not opt.analyze_only and src_st.channels <= 2 and enh is not None:
+        # as soon as its pitch is known: the reference is decoded and shifted on the CPU
+        # while the analysis runs, then separated once the source's separation frees the GPU
+        # (keep_pitch fires the split job's GPU-free hook); closed by sync() on any error
+        enh_ref = stems.EnhanceRef(ref_path, ref_st, src_st.channels, src_st.sample_rate,
+                                   fill_pitch, tmp, opt, split[0] if split else None)
+        enh.append(enh_ref)
 
     inter_wav = os.path.join(tmp, "inter.wav")
     for it in range(3):
@@ -417,14 +426,9 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             f"the source matches only {report['coverage_pct']:.0f}% of the reference and only "
             f"{report['source_used_pct']:.0f}% of the source is used: probably another episode "
             f"(shared titles or credits) or the wrong file")
+    if enh_ref and not split:
+        enh_ref.gpu_free()                # no split job to free the GPU: the match is checked
 
-    enh_ref = None
-    if opt.enhance and out_path and not opt.analyze_only and src_st.channels <= 2 and enh is not None:
-        # after the match checks, before keep_pitch (which fires the split job's GPU-free
-        # hook); the keep-mode track's layout, separated while the source is stretched
-        enh_ref = stems.EnhanceRef(ref_path, ref_st, src_st.channels, src_st.sample_rate,
-                                   fill_pitch, tmp, opt, split[0] if split else None)
-        enh.append(enh_ref)
     if not opt.analyze_only and out_path:
         prog("render", 0.0)               # stretch, fill and render: building the track
         pool = ThreadPoolExecutor(1)

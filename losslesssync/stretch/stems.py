@@ -450,10 +450,10 @@ class RefSeparation:
 
 class EnhanceRef:
     """--enhance: the reference decoded to the track's layout, shifted to its pitch and
-    separated, started at once (decode and shift on the CPU) and run on the GPU as soon as
-    the source's separation frees it, so it overlaps the source's stretch. Chains on the
-    split job's on_gpu_free like RefSeparation (each hook calls the previous one when its
-    work ends). The fill and enhance reuse it."""
+    separated, started as soon as its pitch is known (decode and shift on the CPU, during
+    the analysis) and run on the GPU as soon as the source's separation frees it, so it
+    overlaps the source's stretch. Chains on the split job's on_gpu_free like RefSeparation
+    (each hook calls the previous one when its work ends). The fill and enhance reuse it."""
 
     def __init__(self, ref_path, ref_st, channels: int, sr: int, pitch: float, tmp: str, opt,
                  job: Helper | ServerJob | None = None):
@@ -462,16 +462,20 @@ class EnhanceRef:
         self.fired = self.done = self.chained = False
         self.resolved = None           # the pipeline's checked outcome, (value,)
         self.after = None
-        if job is None:
-            self.fired = True
-            self.free.set()
-        else:
+        if job is not None:
             self.after, job.on_gpu_free = job.on_gpu_free, self._free
-        self.job = self.out = self.err = None
+        self.job = self.out = self.err = self.proc = None
         self.closed = False
         self.lock = threading.Lock()
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
+
+    def _proc(self, p):
+        """Keeps the running ffmpeg so close() can kill it."""
+        with self.lock:
+            self.proc = p
+            if self.closed:
+                p.kill()
 
     def _chain(self):
         """Calls the previous hook once the GPU was freed and this work has ended."""
@@ -486,18 +490,24 @@ class EnhanceRef:
         self.free.set()
         self._chain()
 
+    def gpu_free(self):
+        """Without a split job (made with job None): the GPU is free from now on (called
+        after the match checks, so a wrong episode never starts a separation)."""
+        self._free()
+
     def _run(self):
         ref_path, ref_st, channels, sr, pitch, tmp, opt = self.args
         try:
             # names apart from enhance.run's own fallback (enh_ref.wav)
             ref_wav = os.path.join(tmp, "enh_early.wav")
             voc_wav = os.path.join(tmp, "enh_early_vocals.wav")
-            media.decode_to_wav(ref_path, ref_st, ref_wav, channels, sr)
+            media.decode_to_wav(ref_path, ref_st, ref_wav, channels, sr,
+                                 started=self._proc)
             if self.closed:
                 return
             if pitch != 1.0:
                 shifted = os.path.join(tmp, "enh_early_p.wav")
-                media.pitch_shift_wav(ref_wav, shifted, pitch)
+                media.pitch_shift_wav(ref_wav, shifted, pitch, started=self._proc)
                 os.replace(shifted, ref_wav)
             if self.closed:
                 return
@@ -533,6 +543,9 @@ class EnhanceRef:
     def close(self):
         with self.lock:
             self.closed = True
+            if self.proc is not None and self.proc.poll() is None:
+                with contextlib.suppress(OSError):
+                    self.proc.kill()
             if self.job:
                 self.job.kill()
         self.free.set()
