@@ -682,9 +682,15 @@ fn fit_window(w: &AppWindow, fitted: &Cell<(f32, f32)>, pending: &Cell<bool>) {
         pending.set(true);
         return;
     }
+    let size = win.size();
+    // not on screen yet (0x0): a size set now is lost, and the guard below would then take the
+    // window's first height for one the user chose; the timer in main() retries
+    if size.width == 0 || size.height == 0 {
+        pending.set(true);
+        return;
+    }
     pending.set(false);
     let scale = win.scale_factor();
-    let size = win.size();
     let (width, height) = (size.width as f32 / scale, size.height as f32 / scale);
     let (last, before) = fitted.get();
     // the size may not have caught up with the last fit yet: both heights count as ours
