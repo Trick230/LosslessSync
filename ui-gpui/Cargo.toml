@@ -1,0 +1,36 @@
+[package]
+name = "lls-ui-gpui"
+version = "0.1.0"
+edition = "2021"
+description = "Native front end for LosslessSync on GPUI (replaces the Slint window): picks files and options, runs the lls CLI, shows its progress"
+license = "MIT"
+publish = false
+
+# no workspace above this crate: the table keeps cargo from looking for one
+[workspace]
+
+[dependencies]
+# pinned: the API changes between versions
+gpui = "=0.3.0"
+gpui_platform = "=0.3.0"
+
+[target.'cfg(windows)'.dependencies]
+raw-window-handle = "0.6"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm"] }
+
+# Linux: both display servers; fontconfig is opened at run time (dlopen), so building needs
+# no pkg-config or -dev package
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
+yeslogic-fontconfig-sys = { version = "=6.0.2", features = ["dlopen"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[features]
+# a script of input played into the window (src/drive.rs), for checks without real input
+drive = []
