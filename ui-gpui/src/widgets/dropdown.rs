@@ -74,16 +74,38 @@ pub struct Dropdown {
     items: Vec<SharedString>,
     index: usize,
     width: f32,
+    min_width: f32,
+    stretch: bool,
+    enabled: bool,
     on_select: Option<OnSelect>,
 }
 
 impl Dropdown {
     pub fn new(id: impl Into<SharedString>, label: impl Into<SharedString>, items: Vec<SharedString>, index: usize) -> Self {
-        Dropdown { id: id.into(), label: label.into(), items, index, width: 160., on_select: None }
+        Dropdown { id: id.into(), label: label.into(), items, index, width: 160., min_width: 40., stretch: false, enabled: true, on_select: None }
     }
 
     pub fn width(mut self, width: f32) -> Self {
         self.width = width;
+        self
+    }
+
+    /// The narrowest it shrinks to when the row is too short for `width`.
+    pub fn min_width(mut self, min_width: f32) -> Self {
+        self.min_width = min_width;
+        self
+    }
+
+    /// Takes the room the row has left, but not less than `min_width`.
+    pub fn stretch(mut self, min_width: f32) -> Self {
+        self.stretch = true;
+        self.min_width = min_width;
+        self
+    }
+
+    /// A greyed-out one shows its choice but cannot be focused or opened.
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
         self
     }
 
@@ -96,13 +118,23 @@ impl Dropdown {
 impl RenderOnce for Dropdown {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = theme::colors(cx);
-        let Dropdown { id, label, items, index, width, on_select } = self;
+        let Dropdown { id, label, items, index, width, min_width, stretch, enabled, on_select } = self;
         let state = window.use_keyed_state(ElementId::from(id.clone()), cx, State::new);
         let (open, hi, focus, scroll, control) = {
             let s = state.read(cx);
             (s.open, s.hi, s.focus.clone(), s.scroll.clone(), s.control.clone())
         };
-        let ring = focus.is_focused(window) && keyboard(cx);
+        let ring = enabled && focus.is_focused(window) && keyboard(cx);
+        if !enabled {
+            if open {
+                state.update(cx, |s, cx| s.close(cx));
+            }
+            if focus.is_focused(window) {
+                // a disabled control leaves the tab order: hand the focus on, or Tab goes dead
+                window.defer(cx, |window, cx| window.focus_next(cx));
+            }
+        }
+        let open = open && enabled;
         let n = items.len();
         let shown = items.get(index).cloned().unwrap_or_default();
 
@@ -119,7 +151,7 @@ impl RenderOnce for Dropdown {
         let chevron = canvas(
             |_, _, _| (),
             move |b, _, window, _| {
-                let color = c.dim;
+                let color = if enabled { c.dim } else { c.disabled };
                 let at = |x: f32, y: f32| b.origin + point(px(x), px(y));
                 let mut path = PathBuilder::stroke(px(1.5)).with_style(PathStyle::Stroke(StrokeOptions {
                     line_width: 1.5,
@@ -140,14 +172,29 @@ impl RenderOnce for Dropdown {
 
         let measure = {
             let control = control.clone();
-            canvas(move |b, _, _| control.set(b), |_, _, _, _| ()).absolute().inset_0()
+            // where the control is, for the list to follow it; a move (the view scrolled) draws the list again
+            canvas(
+                move |b, window, _| {
+                    if control.get() != b {
+                        control.set(b);
+                        if open {
+                            window.request_animation_frame();
+                        }
+                    }
+                },
+                |_, _, _, _| (),
+            )
+            .absolute()
+            .inset_0()
         };
 
         let mut root = div()
             .id(ElementId::from(id.clone()))
             .group("dd")
             .relative()
-            .w(px(width))
+            .when(stretch, |d| d.flex_1())
+            .when(!stretch, |d| d.w(px(width)).flex_shrink(1.))
+            .min_w(px(min_width))
             .h(px(30.))
             .rounded(px(4.))
             .flex()
@@ -168,7 +215,7 @@ impl RenderOnce for Dropdown {
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .text_ellipsis()
-                    .text_color(c.text)
+                    .text_color(if enabled { c.text } else { c.disabled })
                     .child(shown),
             )
             .child(chevron)
@@ -181,54 +228,58 @@ impl RenderOnce for Dropdown {
                     .border(px(if ring { 2. } else { 1. }))
                     .border_color(if ring { c.accent } else { c.edit_line }),
             );
-        root = root
-            .group_hover("dd", |s| s.bg(c.ctl_hover))
-            .group_active("dd", |s| s.bg(c.ctl_press))
-            .track_focus(&focus);
+        if enabled {
+            root = root
+                .group_hover("dd", |s| s.bg(c.ctl_hover))
+                .group_active("dd", |s| s.bg(c.ctl_press))
+                .track_focus(&focus);
+        }
         let (st, choose_key) = (state.clone(), choose.clone());
-        root = root
-            .on_mouse_down(MouseButton::Left, |_, _, cx| set_keyboard(false, cx))
-            .on_click({
-                let st = st.clone();
-                move |e, _, cx| {
-                    // Enter and Space are handled on key down; gpui also clicks on their release
-                    if e.is_keyboard() {
+        if enabled {
+            root = root
+                .on_mouse_down(MouseButton::Left, |_, _, cx| set_keyboard(false, cx))
+                .on_click({
+                    let st = st.clone();
+                    move |e, _, cx| {
+                        // Enter and Space are handled on key down; gpui also clicks on their release
+                        if e.is_keyboard() {
+                            return;
+                        }
+                        st.update(cx, |s, cx| if s.open { s.close(cx) } else { s.open(index.min(n.saturating_sub(1)), cx) });
+                    }
+                })
+                .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                    set_keyboard(true, cx);
+                    let key = e.keystroke.key.as_str();
+                    let (open, hi) = {
+                        let s = st.read(cx);
+                        (s.open, s.hi)
+                    };
+                    let last = n.saturating_sub(1);
+                    if !open {
+                        if matches!(key, "enter" | "space" | "down") && n > 0 {
+                            st.update(cx, |s, cx| s.open(index.min(last), cx));
+                            cx.stop_propagation();
+                        }
                         return;
                     }
-                    st.update(cx, |s, cx| if s.open { s.close(cx) } else { s.open(index.min(n.saturating_sub(1)), cx) });
-                }
-            })
-            .on_key_down(move |e: &KeyDownEvent, window, cx| {
-                set_keyboard(true, cx);
-                let key = e.keystroke.key.as_str();
-                let (open, hi) = {
-                    let s = st.read(cx);
-                    (s.open, s.hi)
-                };
-                let last = n.saturating_sub(1);
-                if !open {
-                    if matches!(key, "enter" | "space" | "down") && n > 0 {
-                        st.update(cx, |s, cx| s.open(index.min(last), cx));
-                        cx.stop_propagation();
+                    match key {
+                        "down" => st.update(cx, |s, cx| s.highlight((hi + 1).min(last), cx)),
+                        "up" => st.update(cx, |s, cx| s.highlight(hi.saturating_sub(1), cx)),
+                        "home" => st.update(cx, |s, cx| s.highlight(0, cx)),
+                        "end" => st.update(cx, |s, cx| s.highlight(last, cx)),
+                        "enter" | "space" => choose_key(hi.min(last), window, cx),
+                        "escape" => st.update(cx, |s, cx| s.close(cx)),
+                        _ => return,
                     }
-                    return;
-                }
-                match key {
-                    "down" => st.update(cx, |s, cx| s.highlight((hi + 1).min(last), cx)),
-                    "up" => st.update(cx, |s, cx| s.highlight(hi.saturating_sub(1), cx)),
-                    "home" => st.update(cx, |s, cx| s.highlight(0, cx)),
-                    "end" => st.update(cx, |s, cx| s.highlight(last, cx)),
-                    "enter" | "space" => choose_key(hi.min(last), window, cx),
-                    "escape" => st.update(cx, |s, cx| s.close(cx)),
-                    _ => return,
-                }
-                cx.stop_propagation();
-            });
+                    cx.stop_propagation();
+                });
+        }
 
         if open {
             let b = control.get();
             let win_h = window.viewport_size().height;
-            let want = px(n as f32 * ROW + 8.);
+            let want = px(n as f32 * ROW + 8. + 2.); // the rows, their padding and the border
             let room_below = win_h - b.bottom() - px(8.);
             let room_above = b.top() - px(8.);
             let up = want > room_below && room_above > room_below;
@@ -280,6 +331,8 @@ impl RenderOnce for Dropdown {
                 .border_1()
                 .border_color(c.ctl_line)
                 .occlude()
+                // the wheel over the list never moves the view behind it, even at the list's end
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .role(Role::ListBox)
                 .on_mouse_down_out(move |e, _, cx| {
                     // a press on the control itself is its own click's business (it closes the list)

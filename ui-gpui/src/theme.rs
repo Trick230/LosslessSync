@@ -8,6 +8,8 @@ pub struct Colors {
     pub panel_line: Rgba,
     pub edit: Rgba,
     pub edit_line: Rgba,
+    pub edit_base: Rgba, // a text box's bottom border
+    pub ctl: Rgba,
     pub ctl_hover: Rgba,
     pub ctl_press: Rgba,
     pub ctl_line: Rgba,
@@ -32,6 +34,8 @@ impl Colors {
             panel_line: c(0x3a3a3a, 0xdcdcdc),
             edit: c(0x2d2d2d, 0xffffff),
             edit_line: c(0x3f3f3f, 0xc8c8c8),
+            edit_base: c(0x9a9a9a, 0x868686),
+            ctl: c(0x2d2d2d, 0xfdfdfd),
             ctl_hover: c(0x323232, 0xf6f6f6),
             ctl_press: c(0x272727, 0xf0f0f0),
             ctl_line: c(0x3f3f3f, 0xd0d0d0),

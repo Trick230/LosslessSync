@@ -31,14 +31,14 @@ impl RenderOnce for Section {
             .child(div().h(px(16.)).flex().items_center().text_color(c.dim).child(self.title))
             .child(
                 div()
+                    .relative()
                     .flex()
                     .flex_col()
                     .gap(px(6.))
                     .p(px(10.))
-                    .border_1()
-                    .border_color(c.panel_line)
-                    .rounded(px(2.))
-                    .children(self.children),
+                    .children(self.children)
+                    // the border is drawn over the padding, as Slint's is: it adds nothing to the size
+                    .child(div().absolute().inset_0().rounded(px(2.)).border_1().border_color(c.panel_line)),
             )
     }
 }
