@@ -750,15 +750,20 @@ def relink(old: str) -> None:
                 os.symlink(dst, e.path)
 
 
+def root_stamp() -> str | None:
+    """The folder the venvs were built for (None: not stamped yet)."""
+    try:
+        with open(os.path.join(LOCAL, "root")) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
 def relocate() -> None:
     """A copied or moved folder: the venvs hold absolute paths, so
     they are rebuilt (from the cache in .lls, no download)."""
     stamp = os.path.join(LOCAL, "root")
-    try:
-        with open(stamp) as f:
-            old = f.read().strip()
-    except OSError:
-        old = None
+    old = root_stamp()
     if old == LOCAL:
         return
     sep = os.path.isdir(os.path.join(LOCAL, "venv-sep"))
@@ -935,6 +940,11 @@ def test_cases(sel: str) -> list[str]:
 # ---------------------------------------------------------------- run
 
 def ensure() -> None:
+    if os.environ.get("LLS_NO_SETUP"):   # the window's passive probe: report, never repair
+        if root_stamp() != LOCAL or not venv_fresh() or not has_rubberband():
+            print("lls: environment needs repair (run lls check)", file=sys.stderr)
+            sys.exit(1)
+        return
     relocate()
     if not venv_fresh():
         say("python + venv")

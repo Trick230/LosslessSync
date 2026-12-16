@@ -250,3 +250,6 @@ msgstr "Design"
 
 msgid "Voice separation"
 msgstr "Stimmentrennung"
+
+msgid "Audio track"
+msgstr "Tonspur"

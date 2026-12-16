@@ -14,8 +14,8 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from losslesssync.app.batch import _lang, episode_key, needs_check, summarize  # noqa: E402
-from losslesssync.app.cli import _gb  # noqa: E402
-from losslesssync.audio.media import MediaError, encode_args  # noqa: E402
+from losslesssync.app.cli import _gb, tracks_lines  # noqa: E402
+from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
 from losslesssync.stretch import stem_cache, stems  # noqa: E402
@@ -908,6 +908,75 @@ class StemCache(unittest.TestCase):
         self.assertFalse(stem_cache.load(k, out, 44100, 30000, 2))
         self.assertTrue(os.path.exists(path))
         self.assertFalse(stem_cache.load("0" * 64, out, 44100, 30000, 2))
+
+
+class TrackProbe(unittest.TestCase):
+    def streams(self):
+        def st(i, lang, codec, ch, layout, title=""):
+            return AudioStream(index=i + 1, aidx=i, codec=codec, channels=ch, sample_rate=48000,
+                               layout=layout, language=lang, title=title, duration=60.0,
+                               start_time=0.0)
+        return [st(0, "por", "aac", 2, "stereo", "Dobra\tgem\nx"), st(1, "eng", "ac3", 6, "5.1(side)"),
+                st(2, "jpn", "flac", 2, "stereo")]
+
+    def test_lines_and_pick(self):
+        ss = self.streams()
+        ref = tracks_lines("ref", ss, ("eng", "jpn"))
+        src = tracks_lines("src", ss, ("eng", "jpn"))
+        self.assertEqual([x.split("\t")[1] for x in ref], ["0", "1", "0"])
+        self.assertEqual([x.split("\t")[1] for x in src], ["1", "0", "0"])
+        self.assertEqual(ref[1], "1\t1\teng\tac3\t6\t5.1(side)\t")
+        self.assertEqual(src[0].split("\t")[6], "Dobra gem x")
+        self.assertEqual([x.split("\t")[1] for x in tracks_lines("ref", ss, ("jpn",))], ["0", "0", "1"])
+
+    def test_fields_are_cleaned(self):
+        ss = self.streams()
+        ss[1].language = "en\tg\n"
+        ss[1].layout = "5.1\t(side)"
+        for line in tracks_lines("ref", ss, ("eng", "jpn")):
+            self.assertEqual(len(line.split("\t")), 7)
+        self.assertEqual(tracks_lines("ref", ss, ("eng", "jpn"))[1].split("\t")[2], "en g")
+
+
+class NoSetup(unittest.TestCase):
+    """LLS_NO_SETUP: tools/lls.py ensure() reports what needs repair and never repairs it."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        self.addCleanup(sys.path.pop, 0)
+        import lls as tool
+        self.tool = tool
+
+    def run_ensure(self, env, stale):
+        t = self.tool
+        repairs = []
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(t, "root_stamp", return_value="elsewhere" if stale else t.LOCAL), \
+                mock.patch.object(t, "venv_fresh", return_value=not stale), \
+                mock.patch.object(t, "has_rubberband", return_value=not stale), \
+                mock.patch.object(t, "relocate", side_effect=lambda: repairs.append("relocate")), \
+                mock.patch.object(t, "setup_venv", side_effect=lambda: repairs.append("venv")), \
+                mock.patch.object(t, "setup_ffmpeg", side_effect=lambda: repairs.append("ffmpeg")), \
+                mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
+            code = None
+            try:
+                t.ensure()
+            except SystemExit as e:
+                code = e.code
+        return code, repairs, err.getvalue()
+
+    def test_passive_probe_never_repairs(self):
+        code, repairs, err = self.run_ensure({"LLS_NO_SETUP": "1"}, stale=True)
+        self.assertEqual((code, repairs), (1, []))
+        self.assertEqual(len(err.strip().splitlines()), 1)
+        code, repairs, _ = self.run_ensure({"LLS_NO_SETUP": "1"}, stale=False)
+        self.assertEqual((code, repairs), (None, []))
+
+    def test_without_it_the_repair_happens(self):
+        env = {k: v for k, v in os.environ.items() if k != "LLS_NO_SETUP"}
+        with mock.patch.dict(os.environ, env, clear=True):
+            code, repairs, _ = self.run_ensure({}, stale=True)
+        self.assertEqual((code, repairs), (None, ["relocate", "venv", "ffmpeg"]))
 
 
 if __name__ == "__main__":

@@ -250,3 +250,6 @@ msgstr "थीम"
 
 msgid "Voice separation"
 msgstr "आवाज़ अलग करना"
+
+msgid "Audio track"
+msgstr "ऑडियो ट्रैक"

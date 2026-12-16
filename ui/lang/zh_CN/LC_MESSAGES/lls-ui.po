@@ -250,3 +250,6 @@ msgstr "主题"
 
 msgid "Voice separation"
 msgstr "语音分离"
+
+msgid "Audio track"
+msgstr "音轨"

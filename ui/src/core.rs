@@ -26,6 +26,8 @@ pub struct Options {
     pub ref_file: String,
     pub src_file: String,
     pub out_file: String, // empty: next to the dub
+    pub ref_track: Option<u32>, // audio track of the reference file, None: automatic
+    pub src_track: Option<u32>, // audio track of the dub file, None: automatic
     pub ref_dir: String,
     pub src_dir: String,
     pub out_dir: String,
@@ -54,6 +56,8 @@ impl Default for Options {
             ref_file: String::new(),
             src_file: String::new(),
             out_file: String::new(),
+            ref_track: None,
+            src_track: None,
             ref_dir: String::new(),
             src_dir: String::new(),
             out_dir: String::new(),
@@ -90,6 +94,9 @@ impl Options {
         if let Some(v) = text("ref-file") { o.ref_file = v }
         if let Some(v) = text("src-file") { o.src_file = v }
         if let Some(v) = text("out-file") { o.out_file = v }
+        let track = |k: &str| s.get(k).and_then(|v| v.parse::<u32>().ok());
+        o.ref_track = track("ref-track");
+        o.src_track = track("src-track");
         if let Some(v) = text("ref-dir") { o.ref_dir = v }
         if let Some(v) = text("src-dir") { o.src_dir = v }
         if let Some(v) = text("out-dir") { o.out_dir = v }
@@ -168,6 +175,8 @@ impl Options {
             ("ref-file", self.ref_file.clone()),
             ("src-file", self.src_file.clone()),
             ("out-file", self.out_file.clone()),
+            ("ref-track", self.ref_track.map_or("auto".to_string(), |v| v.to_string())),
+            ("src-track", self.src_track.map_or("auto".to_string(), |v| v.to_string())),
             ("ref-dir", self.ref_dir.clone()),
             ("src-dir", self.src_dir.clone()),
             ("out-dir", self.out_dir.clone()),
@@ -429,6 +438,12 @@ pub fn build_args(o: &Options) -> Result<(Vec<String>, PathBuf, PathBuf), &'stat
         flac = Path::new(&out).extension().is_some_and(|e| e.eq_ignore_ascii_case("flac") || e.eq_ignore_ascii_case("mka"));
         a.extend(["sync".into(), "--ref".into(), r, "--src".into(), s, "-o".into(), out]);
         a.extend(["--report".into(), report.to_string_lossy().into_owned()]);
+        if let Some(t) = o.ref_track {
+            a.extend(["--ref-track".into(), t.to_string()]);
+        }
+        if let Some(t) = o.src_track {
+            a.extend(["--src-track".into(), t.to_string()]);
+        }
     } else {
         let (r, s, out) = (&o.ref_dir, &o.src_dir, &o.out_dir);
         if r.trim().is_empty() || out.trim().is_empty() {
@@ -515,9 +530,73 @@ impl Field {
     }
 }
 
+/// Whether a file's Audio track row is shown: its file has 2 or more tracks, or a track is chosen
+/// but no list is known (file unavailable, probe failed; not while a probe is pending).
+pub fn show_track_row(listed: usize, chosen: Option<u32>, pending: bool) -> bool {
+    listed >= 2 || (listed == 0 && chosen.is_some() && !pending)
+}
+
 /// The extensions of the "Audio or video" filter of the file dialogs.
-pub const MEDIA: [&str; 15] =
-    ["mkv", "m2ts", "mka", "mp4", "ts", "flac", "wav", "ac3", "eac3", "dts", "thd", "aac", "m4a", "mp3", "opus"];
+pub const MEDIA: [&str; 27] = [
+    "mkv", "m2ts", "mka", "mp4", "ts", "flac", "wav", "ac3", "eac3", "dts", "thd", "aac", "m4a", "mp3", "opus", "m4v", "mov", "avi",
+    "webm", "mts", "vob", "mpg", "mpeg", "wmv", "mp2", "ogg", "w64",
+];
+
+/// One audio track of a file, as `lls probe --tracks` lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Track {
+    pub aidx: u32,
+    pub auto: bool, // the one a sync would pick for the role
+    pub language: String,
+    pub codec: String,
+    pub channels: u32,
+    pub layout: String,
+    pub title: String,
+}
+
+impl Track {
+    /// "1: ENG, AC3, 5.1, Title": the number is the index + 1, the language and codec upper-case,
+    /// the layout without "(side)" (else "N ch"); what is empty is left out.
+    pub fn label(&self) -> String {
+        let mut parts: Vec<String> = vec![];
+        let lang = self.language.trim().to_uppercase();
+        if !lang.is_empty() && lang != "UND" {
+            parts.push(lang);
+        }
+        if !self.codec.trim().is_empty() {
+            parts.push(self.codec.trim().to_uppercase());
+        }
+        let layout = self.layout.replace("(side)", "");
+        if !layout.trim().is_empty() {
+            parts.push(layout.trim().to_string());
+        } else if self.channels > 0 {
+            parts.push(format!("{} ch", self.channels));
+        }
+        if !self.title.trim().is_empty() {
+            parts.push(self.title.trim().to_string());
+        }
+        format!("{}: {}", self.aidx + 1, parts.join(", "))
+    }
+}
+
+/// The tracks in the output of `lls probe --tracks`; lines that are not a track are skipped.
+pub fn parse_tracks(out: &str) -> Vec<Track> {
+    out.lines()
+        .filter_map(|l| {
+            let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
+            let field = |i: usize| f.get(i).map(|s| s.trim().to_string()).unwrap_or_default();
+            Some(Track {
+                aidx: f.first()?.trim().parse().ok()?,
+                auto: field(1) == "1",
+                language: field(2),
+                codec: field(3),
+                channels: field(4).parse().unwrap_or(0),
+                layout: field(5),
+                title: field(6),
+            })
+        })
+        .collect()
+}
 
 /// What a browse dialog is: pick a file, save one (with the output's extension and a first name),
 /// or pick a folder.
@@ -572,6 +651,24 @@ impl Options {
                 self.out_file = if default { String::new() } else { path.to_string() };
             }
             _ => field.set(self, path.to_string()),
+        }
+    }
+
+    /// The reference or dub path of `f` was set (typed or browsed) from `old`: its audio track
+    /// belonged to the old file, so another file goes back to Automatic.
+    pub fn file_changed(&mut self, f: Field, old: &str) {
+        let (track, new) = match f {
+            Field::RefFile => (&mut self.ref_track, &self.ref_file),
+            Field::SrcFile => (&mut self.src_track, &self.src_file),
+            _ => return,
+        };
+        // lexical only (UI thread, no disk access): a false "different" just goes back to Automatic
+        let key = |p: &str| {
+            let s = lexical(Path::new(&abs(p))).to_string_lossy().into_owned();
+            if cfg!(windows) { s.replace('/', "\\").to_lowercase() } else { s }
+        };
+        if track.is_some() && key(old) != key(new) {
+            *track = None;
         }
     }
 
@@ -921,6 +1018,8 @@ mod tests {
             ref_file: "C:\\a b\\ref.mka".into(),
             src_file: "dub.mkv".into(),
             out_file: "o.wav".into(),
+            ref_track: Some(1),
+            src_track: Some(0),
             ref_dir: "r".into(),
             src_dir: "s".into(),
             out_dir: "o".into(),
@@ -1051,5 +1150,58 @@ mod tests {
         assert_eq!(&a[at + 2..at + 6], ["--format", "wav", "-j", "3"]);
         assert_eq!(report, out_dir.join("index.html"));
         assert_eq!(build_args(&Options { mode: 1, ..Options::default() }).unwrap_err(), "need-folders");
+    }
+
+    #[test]
+    fn tracks_parse_and_label() {
+        let out = "0\t0\tpor\taac\t2\tstereo\tDobragem\n1\t1\teng\tac3\t6\t5.1(side)\t\n2\t0\tund\tflac\t2\t\t\njunk\n\n3\t0\n";
+        let t = parse_tracks(out);
+        assert_eq!(t.len(), 4);
+        assert_eq!(t.iter().map(|x| x.auto).collect::<Vec<_>>(), [false, true, false, false]);
+        assert_eq!(t[0].label(), "1: POR, AAC, stereo, Dobragem");
+        assert_eq!(t[1].label(), "2: ENG, AC3, 5.1");
+        assert_eq!(t[2].label(), "3: FLAC, 2 ch");
+        assert_eq!(t[3].label(), "4: ");
+        assert!(parse_tracks("").is_empty());
+    }
+
+    #[test]
+    fn tracks_in_args_settings_and_reset() {
+        let o = Options { ref_file: p("ref.mka"), src_file: p("ep1.mkv"), ref_track: Some(2), src_track: Some(0), ..Options::default() };
+        let a = build_args(&o).unwrap().0;
+        let at = a.iter().position(|x| x == "--report").unwrap();
+        assert_eq!(&a[at + 2..at + 6], ["--ref-track", "2", "--src-track", "0"]);
+        assert!(!build_args(&Options { ref_track: None, src_track: None, ..o.clone() }).unwrap().0.iter().any(|x| x.ends_with("-track")));
+        let f = Options { mode: 1, ref_dir: p("refs"), out_dir: p("out"), ref_track: Some(1), ..Options::default() };
+        assert!(!build_args(&f).unwrap().0.iter().any(|x| x.ends_with("-track")));
+        // a track of a number or "auto"; anything else is Automatic
+        let r = Options::from_map(&map(&[("ref-track", "3"), ("src-track", "auto")]));
+        assert_eq!((r.ref_track, r.src_track), (Some(3), None));
+        let r = Options::from_map(&map(&[("ref-track", "-1"), ("src-track", "x")]));
+        assert_eq!((r.ref_track, r.src_track), (None, None));
+        assert!(o.to_text().contains("ref-track=2\nsrc-track=0\n"));
+        assert!(Options::default().to_text().contains("ref-track=auto\nsrc-track=auto\n"));
+        // the track belongs to its file
+        let mut o = o;
+        let old = o.ref_file.clone();
+        o.file_changed(Field::RefFile, &old);
+        assert_eq!(o.ref_track, Some(2));
+        o.ref_file = p("other.mka");
+        o.file_changed(Field::RefFile, &old);
+        assert_eq!((o.ref_track, o.src_track), (None, Some(0)));
+        // spelled differently on the page, the same file: kept (no disk access)
+        let mut o2 = Options { ref_file: p("sub/../ref.mka"), ref_track: Some(1), ..Options::default() };
+        o2.file_changed(Field::RefFile, &p("ref.mka"));
+        assert_eq!(o2.ref_track, Some(1));
+        if cfg!(windows) {
+            o2.file_changed(Field::RefFile, &p("REF.MKA"));
+            assert_eq!(o2.ref_track, Some(1));
+        }
+        assert!(show_track_row(2, None, false) && show_track_row(3, Some(1), true));
+        assert!(!show_track_row(1, None, false) && !show_track_row(0, None, false));
+        assert!(show_track_row(0, Some(2), false) && !show_track_row(0, Some(2), true));
+        o.src_file = p("ep2.mkv");
+        o.file_changed(Field::SrcFile, &p("ep1.mkv"));
+        assert_eq!(o.src_track, None);
     }
 }

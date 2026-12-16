@@ -250,3 +250,6 @@ msgstr "Tema"
 
 msgid "Voice separation"
 msgstr "Röstseparering"
+
+msgid "Audio track"
+msgstr "Ljudspår"

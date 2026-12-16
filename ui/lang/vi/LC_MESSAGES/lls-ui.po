@@ -250,3 +250,6 @@ msgstr "Giao diện"
 
 msgid "Voice separation"
 msgstr "Tách giọng nói"
+
+msgid "Audio track"
+msgstr "Bản âm thanh"

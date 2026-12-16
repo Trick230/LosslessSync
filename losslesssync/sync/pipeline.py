@@ -174,6 +174,13 @@ NO_MATCH = ("the source shares no audio with the reference: wrong file, episode 
 LOW_MATCH_PCT = 40.0
 
 
+def auto_pick(role: str, streams, ref_langs, explicit: int | None = None):
+    """The audio track a sync uses for a role ("ref" or "src")."""
+    if role == "ref":
+        return media.pick_stream(streams, explicit, ref_langs, avoid=("por",))
+    return media.pick_stream(streams, explicit, ("por",))
+
+
 def uses_stems(out_path, opt: Options) -> bool:
     """Whether a sync separates the source (so the separation can start right away)."""
     return bool(out_path and not opt.analyze_only and opt.pitch == "keep"
@@ -191,8 +198,8 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
                           opt.bit_depth, opt.sample_rate)
     ref_streams = media.audio_streams(ref_path)
     src_streams = media.audio_streams(src_path)
-    ref_st = media.pick_stream(ref_streams, opt.ref_track, opt.ref_langs, avoid=("por",))
-    src_st = media.pick_stream(src_streams, opt.src_track, ("por",))
+    ref_st = auto_pick("ref", ref_streams, opt.ref_langs, opt.ref_track)
+    src_st = auto_pick("src", src_streams, opt.ref_langs, opt.src_track)
     log(f"reference: {ref_st.describe()}")
     log(f"source   : {src_st.describe()}")
 
