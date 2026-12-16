@@ -45,36 +45,56 @@ with `librubberband` for Apple Silicon).
   C++ compiler and libclang: on Windows x64 `--dev` downloads a WinLibs GCC with LLVM into
   `.lls/` too (`LLS_MINGW` points to another one; CI builds the Windows x64 `lls-dsp` with
   the same GCC, whose Signalsmith code runs ~40% faster than MSVC's); on Linux, the system's GCC and
-  libclang. `LOSSLESSSYNC_DSP=off` forces the Python code (the WSOLA stretch is
+  libclang. On Windows x64 `--dev` also fetches what `lls ui-build` needs: the Microsoft C runtime
+  and Windows SDK (about 600 MB, downloaded from Microsoft's servers by xwin into
+  `.lls/windows-x64/xwin`) and Rust's MSVC target; running it accepts the
+  [Microsoft Software License Terms](https://go.microsoft.com/fwlink/?LinkId=2086102), which setup
+  prints; no Visual Studio is needed. xwin creates symbolic links, so Windows may need Developer
+  Mode (Settings > System > For developers) or an administrator terminal.
+  `LOSSLESSSYNC_DSP=off` forces the Python code (the WSOLA stretch is
   bit-identical, about 6x slower).
 
 ## Graphical interface
 
-`lls gui` opens the native window (`ui/`, Rust + Slint) once it is built with
+`lls gui` opens the native window (`ui/`, Rust + GPUI) once it is built with
 `lls ui-build` (needs `lls setup --dev`; the binary goes to `.lls/<platform>/bin/lls-ui`),
 else the Tk one (`lls gui --tk` forces it). The native window holds no sync logic: it turns
 its choices into an `lls sync` or `lls batch` command line with `--progress` and shows the
-`@progress FRACTION LABEL` lines it prints, the log, and the report at the end. The window looks like a classic Windows 11
-program (plain controls, quick colour fades, a fixed accent colour; light or dark as the system asks)
-and uses Slint's software renderer by default (`SLINT_BACKEND` picks another). A pair of radio
-buttons picks one episode or a folder. The choices sit in four always-visible sections, each a
-thin bordered panel: Reference (a path box you can type or paste into, Browse..., its frame
-rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window turns the pair into one `--speed` ratio, a starting point refined from the audio, and with only one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio buttons, Restore or Keep, and the Engine, voice separation (stems, the default), Signalsmith, WSOLA or Rubber Band, which is
-enabled only when the pitch is kept), Output (the path box, empty = next to the dub; format, bit
-depth, 16, 24 or 32-bit float, the last for WAV only; sample rate, the dub's, 44.1, 48 or 96 kHz) and Options (loudness matching, the deep verify, enabled only with the
-stems engine, the missing parts: the reference's music and effects (the default), its full audio or silence; and, for a folder, the number of episodes at the same time). The progress bar and status are at the bottom left, with Show log; Open folder and Open report (once there is one) sit next to Sync at
-the bottom right, and Sync becomes Cancel while a run goes. Dropping files onto the window is not supported.
-Cancel stops the whole process tree and removes the run's temporary folder; the last choices are kept in `.lls/ui-settings.txt`.
-Slint is used under its royalty-free license for desktop applications. The "..." button at the top right opens a full-window Settings page (Esc or the back arrow closes it): the theme (system, light or dark), the language, the voice separation cache (on or off, its size limit in GB, the space in use and Clear cache, which deletes only the cache's own files and is disabled while a run goes) and About, with the AboutSlint notice.
+`@progress FRACTION LABEL` lines it prints, the log, and the report at the end. The window looks
+like a classic Windows 11 program (plain controls, a fixed accent colour; light or dark as the
+system asks). A pair of radio buttons picks one episode or a folder. The choices sit in four
+always-visible sections, each a thin bordered panel: Reference (a path box you can type or paste
+into, Browse..., its frame rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window
+turns the pair into one `--speed` ratio, a starting point refined from the audio, and with only
+one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio
+buttons, Restore or Keep, and the Engine, voice separation (stems, the default), Signalsmith,
+WSOLA or Rubber Band, which is enabled only when the pitch is kept), Output (the path box,
+empty = next to the dub; format, bit depth, 16, 24 or 32-bit float, the last for WAV only;
+sample rate, the dub's, 44.1, 48 or 96 kHz) and Options (loudness matching, the deep verify,
+enabled only with the stems engine, enhancing the dub's sound (`--enhance`), the missing parts:
+the reference's music and effects (the default), the reference's audio with dialogue, or silence;
+and, for a folder, the number of episodes at the same time).
+The progress bar and status are at the bottom left, with Show log; Open folder and Open report
+(once there is one) sit next to Sync at the bottom right, and Sync becomes Cancel while a run
+goes. Dropping files onto the window is not supported.
+Cancel stops the whole process tree and removes the run's temporary folder; the last choices are
+kept in `.lls/ui-settings.txt`.
+The gear button at the top right opens a full-window Settings page (Esc or the back arrow closes
+it): the theme (system, light or dark), the language, the voice separation cache (on or off, its
+size limit in GB, the space in use and Clear cache, which deletes only the cache's own files and
+is disabled while a run goes) and About, which shows the program and its MIT license.
 
 It opens in English whatever the system's language; the language list in the Settings page has 23
 more, and the choice is kept. The translations have not been reviewed by native speakers, the
 Arabic one does not mirror the layout, and the engine's log and summary lines stay in English.
 Chinese, Japanese, Korean, Arabic and Hindi need a system font that covers them. To add a
 language, copy a `ui/lang/<code>/LC_MESSAGES/lls-ui.po`, translate its `msgstr` lines, add the
-code and the language's own name to `LANGUAGES` in `ui/src/main.rs` (and raise the count in
-its type), and run `lls ui-build`
-(the unit tests check that every file is complete).
+code and the language's own name to `LANGUAGES` in `ui/src/i18n.rs` (and raise the count in
+its type), and run `lls ui-build` (the unit tests check that every file is complete).
+
+Build notes: on Linux the build needs a C compiler (`cc`) and the runtime libraries libxkbcommon,
+libxkbcommon-x11 and libxcb, installed but not their -dev packages. On Windows ARM64 it needs
+Visual Studio's build tools and is untested. `lls ui-build test` runs the window's tests.
 
 ## Batch mode
 
