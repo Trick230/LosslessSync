@@ -83,7 +83,9 @@ not exactly the chosen kind (or, with Automatic, where the automatic track is an
 than most episodes get) are listed under Episodes to check, each with its own list to
 override (an episode whose file cannot be probed is listed there with its error), and Sync
 passes the chosen kind and the hand picks as `--track-map`; the run itself finds each
-episode's track, so the list is only a preview.
+episode's track, so the list is only a preview. A chosen kind stays chosen until you change
+it, even in a folder where no file has exactly that kind (another season, another codec): it
+then shows `(0/N)` and every episode is listed under Episodes to check with its best match.
 The progress bar and status are at the bottom left, with Show log; Open folder and Open report
 (once there is one) sit next to Sync at the bottom right, and Sync becomes Cancel while a run
 goes. Dropping files onto the window is not supported.
