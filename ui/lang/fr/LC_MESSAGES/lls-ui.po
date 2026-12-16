@@ -217,3 +217,36 @@ msgstr "Parcourir..."
 
 msgid "Options"
 msgstr "Options"
+
+msgid "About"
+msgstr "À propos"
+
+msgid "Appearance"
+msgstr "Apparence"
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "Cache size (GB)"
+msgstr "Taille du cache (Go)"
+
+msgid "Clear cache"
+msgstr "Vider le cache"
+
+msgid "Dark"
+msgstr "Sombre"
+
+msgid "In use: {} GB"
+msgstr "Utilisé : {} Go"
+
+msgid "Light"
+msgstr "Clair"
+
+msgid "System"
+msgstr "Système"
+
+msgid "Theme"
+msgstr "Thème"
+
+msgid "Voice separation"
+msgstr "Séparation de la voix"

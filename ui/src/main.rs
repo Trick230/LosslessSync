@@ -64,7 +64,7 @@ struct Run {
 /// The repo: LLS_ROOT, else the first folder above this executable (or the current one) that
 /// holds tools/lls.py.
 fn repo_root() -> PathBuf {
-    if let Ok(r) = std::env::var("LLS_ROOT") {
+    if let Some(r) = std::env::var("LLS_ROOT").ok().filter(|r| !r.is_empty()) {
         return PathBuf::from(r);
     }
     let mut starts = vec![];
@@ -237,6 +237,8 @@ fn save_settings(root: &Path, w: &AppWindow) {
         ("verify-deep", w.get_verify_deep().to_string()),
         ("enhance", w.get_enhance().to_string()),
         ("stem-cache", w.get_stem_cache().to_string()),
+        ("stem-cache-gb", w.get_stem_cache_gb().to_string()),
+        ("theme", w.get_theme().to_string()),
         ("settings", "4".to_string()),
     ];
     let text: String = s.iter().map(|(k, v)| format!("{k}={}\n", v.replace('\n', " "))).collect();
@@ -305,6 +307,8 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
     if let Some(v) = boolean("verify-deep") { w.set_verify_deep(v) }
     if let Some(v) = boolean("enhance") { w.set_enhance(v) }
     if let Some(v) = boolean("stem-cache") { w.set_stem_cache(v) }
+    if let Some(v) = int("stem-cache-gb", 1001).filter(|v| *v >= 1) { w.set_stem_cache_gb(v) }
+    if let Some(v) = int("theme", 3) { w.set_theme(v) }
     // settings from before `settings=2` stored the default output path (of a dub that may be
     // gone since); empty now means "next to the dub": clear a "_synced" one, once
     if !s.contains_key("settings") {
@@ -314,6 +318,68 @@ fn apply_settings(w: &AppWindow, s: &HashMap<String, String>) {
             w.set_out_file("".into());
         }
     }
+}
+
+/// True when LLS_UI_SCHEME forces light or dark (automated checks): it wins over the setting.
+fn scheme_forced() -> bool {
+    matches!(std::env::var("LLS_UI_SCHEME").as_deref(), Ok("light") | Ok("dark"))
+}
+
+/// Light or dark from the setting; 0 (system) follows the OS theme read from the winit window.
+/// Palette is never written at startup for 0: its system binding stays live until the user
+/// picks light or dark; switching back to 0 sets the live OS scheme and on_winit_window_event
+/// keeps it current.
+fn apply_theme(w: &AppWindow) {
+    use slint::language::ColorScheme;
+    use slint::winit_030::{winit::window::Theme, WinitWindowAccessor};
+    if scheme_forced() {
+        return;
+    }
+    let choice = w.get_theme();
+    let want = match choice {
+        1 => Some(Theme::Light),
+        2 => Some(Theme::Dark),
+        _ => None,
+    };
+    let _ = w.window().with_winit_window(|ww| ww.set_theme(want));
+    let theme = want.or_else(|| w.window().with_winit_window(|ww| ww.theme()).flatten());
+    if let Some(t) = theme {
+        let s = if t == Theme::Dark { ColorScheme::Dark } else { ColorScheme::Light };
+        w.global::<Palette>().set_color_scheme(s);
+    }
+}
+
+/// The stem cache folder (see losslesssync/stretch/stems.py).
+fn cache_dir(root: &Path) -> PathBuf {
+    root.join(".lls").join("stem-cache")
+}
+
+/// `<64 lowercase hex>.flac`: what the stem cache stores (losslesssync/stretch/stem_cache.py).
+fn is_cache_file(name: &str) -> bool {
+    name.strip_suffix(".flac")
+        .is_some_and(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+/// Sets the Settings page's cache size and whether the Clear cache button has anything to delete.
+fn refresh_cache(w: &AppWindow, root: &Path) {
+    let (mut total, mut any) = (0u64, false);
+    if root.join("tools").join("lls.py").is_file() {
+        if let Ok(rd) = std::fs::read_dir(cache_dir(root)) {
+            for e in rd.flatten() {
+                if !e.file_name().to_str().is_some_and(is_cache_file) {
+                    continue;
+                }
+                if let Ok(m) = e.metadata() {
+                    if m.is_file() {
+                        total += m.len();
+                        any = true;
+                    }
+                }
+            }
+        }
+    }
+    w.set_cache_used(format!("{:.1}", total as f64 / (1u64 << 30) as f64).into());
+    w.set_cache_has_entries(any);
 }
 
 fn pick_language(i: i32) -> &'static str {
@@ -510,6 +576,8 @@ fn build_args(w: &AppWindow) -> Result<(Vec<String>, PathBuf, PathBuf), &'static
     }
     if !w.get_stem_cache() {
         a.extend(["--stem-cache".into(), "0".into()]);
+    } else if w.get_stem_cache_gb() != 10 {
+        a.extend(["--stem-cache".into(), w.get_stem_cache_gb().to_string()]);
     }
     Ok((a, report, out_dir))
 }
@@ -734,6 +802,34 @@ fn main() -> Result<(), slint::PlatformError> {
     w.set_languages(slint::ModelRc::new(slint::VecModel::from(names)));
     apply_settings(&w, &load_settings(&root));
     apply_language(&w);
+    if w.get_theme() != 0 {
+        apply_theme(&w);
+    }
+    {
+        use slint::language::ColorScheme;
+        use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
+        use winit::event::WindowEvent;
+        let ww = w.as_weak();
+        w.window().on_winit_window_event(move |_, ev| {
+            if let (WindowEvent::ThemeChanged(t), Some(w)) = (ev, ww.upgrade()) {
+                if w.get_theme() == 0 && !scheme_forced() {
+                    let s = if *t == winit::window::Theme::Dark { ColorScheme::Dark } else { ColorScheme::Light };
+                    w.global::<Palette>().set_color_scheme(s);
+                }
+            }
+            EventResult::Propagate
+        });
+    }
+    // the winit window exists only once shown: set the title bar theme then
+    let title_theme = slint::Timer::default();
+    if w.get_theme() != 0 {
+        let ww = w.as_weak();
+        title_theme.start(slint::TimerMode::SingleShot, Duration::from_millis(300), move || {
+            if let Some(w) = ww.upgrade() {
+                apply_theme(&w);
+            }
+        });
+    }
     w.set_stems_ready(stems_ready(&root));
     let run = Arc::new(Mutex::new(Run::default()));
 
@@ -829,6 +925,35 @@ fn main() -> Result<(), slint::PlatformError> {
         save_settings(&rr, &w);
     });
 
+    let (ww, rr) = (w.as_weak(), root.clone());
+    w.on_theme_changed(move || {
+        let w = ww.unwrap();
+        apply_theme(&w);
+        save_settings(&rr, &w);
+    });
+
+    let (ww, rr) = (w.as_weak(), root.clone());
+    w.on_settings_opened(move || {
+        let w = ww.unwrap();
+        refresh_cache(&w, &rr);
+    });
+
+    let (ww, rr, run2) = (w.as_weak(), root.clone(), run.clone());
+    w.on_clear_cache(move || {
+        let w = ww.unwrap();
+        if !run2.lock().unwrap().running && rr.join("tools").join("lls.py").is_file() {
+            if let Ok(rd) = std::fs::read_dir(cache_dir(&rr)) {
+                for e in rd.flatten() {
+                    let is_file = e.metadata().map(|m| m.is_file()).unwrap_or(false);
+                    if is_file && e.file_name().to_str().is_some_and(is_cache_file) {
+                        let _ = std::fs::remove_file(e.path());
+                    }
+                }
+            }
+        }
+        refresh_cache(&w, &rr);
+    });
+
     let (ww, rr, run2) = (w.as_weak(), root.clone(), run.clone());
     w.on_start(move || start(&ww.unwrap(), &rr, &run2));
 
@@ -852,7 +977,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // the worker threads write into `run`; this copies it into the window 10 times a second
     let timer = slint::Timer::default();
-    let (ww, run2) = (w.as_weak(), run.clone());
+    let (ww, run2, rr) = (w.as_weak(), run.clone(), root.clone());
     let mut log_shown = false;
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(100), move || {
         let Some(w) = ww.upgrade() else { return };
@@ -878,6 +1003,7 @@ fn main() -> Result<(), slint::PlatformError> {
         if let Some((report_ready, state, detail, secs)) = r.finished.take() {
             w.set_seconds(secs);
             w.set_running(false);
+            refresh_cache(&w, &rr);
             set_state(&w, state, &detail);
             w.set_report_ready(report_ready);
         } else if r.running {
@@ -940,6 +1066,19 @@ fn main() -> Result<(), slint::PlatformError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cache_file_names() {
+        let k = "0123456789abcdef".repeat(4);
+        assert!(is_cache_file(&format!("{k}.flac")));
+        assert!(!is_cache_file(&format!("{}.flac", k.to_uppercase())));
+        assert!(!is_cache_file(&format!("{}.flac", &k[1..])));
+        assert!(!is_cache_file(&format!("{k}0.flac")));
+        assert!(!is_cache_file(&format!("{k}.wav")));
+        assert!(!is_cache_file(&format!("ab/{}.flac", &k[3..])));
+        assert!(!is_cache_file(&format!("..\\{}.flac", &k[3..])));
+        assert!(!is_cache_file(&format!("{k}.flac.tmp")));
+    }
 
     fn p(name: &str) -> String {
         std::env::temp_dir().join("lls_ui_test").join(name).to_string_lossy().into_owned()

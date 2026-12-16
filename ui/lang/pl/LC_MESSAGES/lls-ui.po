@@ -217,3 +217,36 @@ msgstr "Przeglądaj..."
 
 msgid "Options"
 msgstr "Opcje"
+
+msgid "About"
+msgstr "O programie"
+
+msgid "Appearance"
+msgstr "Wygląd"
+
+msgid "Back"
+msgstr "Wstecz"
+
+msgid "Cache size (GB)"
+msgstr "Rozmiar pamięci podręcznej (GB)"
+
+msgid "Clear cache"
+msgstr "Wyczyść pamięć podręczną"
+
+msgid "Dark"
+msgstr "Ciemny"
+
+msgid "In use: {} GB"
+msgstr "Używane: {} GB"
+
+msgid "Light"
+msgstr "Jasny"
+
+msgid "System"
+msgstr "Systemowy"
+
+msgid "Theme"
+msgstr "Motyw"
+
+msgid "Voice separation"
+msgstr "Separacja głosu"

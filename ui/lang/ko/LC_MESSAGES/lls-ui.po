@@ -217,3 +217,36 @@ msgstr "찾아보기..."
 
 msgid "Options"
 msgstr "옵션"
+
+msgid "About"
+msgstr "정보"
+
+msgid "Appearance"
+msgstr "모양"
+
+msgid "Back"
+msgstr "뒤로"
+
+msgid "Cache size (GB)"
+msgstr "캐시 크기 (GB)"
+
+msgid "Clear cache"
+msgstr "캐시 지우기"
+
+msgid "Dark"
+msgstr "어둡게"
+
+msgid "In use: {} GB"
+msgstr "사용 중: {} GB"
+
+msgid "Light"
+msgstr "밝게"
+
+msgid "System"
+msgstr "시스템"
+
+msgid "Theme"
+msgstr "테마"
+
+msgid "Voice separation"
+msgstr "음성 분리"

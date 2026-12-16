@@ -217,3 +217,36 @@ msgstr "Огляд..."
 
 msgid "Options"
 msgstr "Параметри"
+
+msgid "About"
+msgstr "Про програму"
+
+msgid "Appearance"
+msgstr "Вигляд"
+
+msgid "Back"
+msgstr "Назад"
+
+msgid "Cache size (GB)"
+msgstr "Розмір кешу (ГБ)"
+
+msgid "Clear cache"
+msgstr "Очистити кеш"
+
+msgid "Dark"
+msgstr "Темна"
+
+msgid "In use: {} GB"
+msgstr "Використано: {} ГБ"
+
+msgid "Light"
+msgstr "Світла"
+
+msgid "System"
+msgstr "Системна"
+
+msgid "Theme"
+msgstr "Тема"
+
+msgid "Voice separation"
+msgstr "Розділення голосу"

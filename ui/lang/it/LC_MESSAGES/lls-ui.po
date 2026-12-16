@@ -217,3 +217,36 @@ msgstr "Sfoglia..."
 
 msgid "Options"
 msgstr "Opzioni"
+
+msgid "About"
+msgstr "Informazioni"
+
+msgid "Appearance"
+msgstr "Aspetto"
+
+msgid "Back"
+msgstr "Indietro"
+
+msgid "Cache size (GB)"
+msgstr "Dimensione della cache (GB)"
+
+msgid "Clear cache"
+msgstr "Svuota cache"
+
+msgid "Dark"
+msgstr "Scuro"
+
+msgid "In use: {} GB"
+msgstr "In uso: {} GB"
+
+msgid "Light"
+msgstr "Chiaro"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Voice separation"
+msgstr "Separazione della voce"

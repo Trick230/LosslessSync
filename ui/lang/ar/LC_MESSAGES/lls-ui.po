@@ -217,3 +217,36 @@ msgstr "استعراض..."
 
 msgid "Options"
 msgstr "خيارات"
+
+msgid "About"
+msgstr "حول"
+
+msgid "Appearance"
+msgstr "المظهر"
+
+msgid "Back"
+msgstr "رجوع"
+
+msgid "Cache size (GB)"
+msgstr "حجم ذاكرة التخزين المؤقت (غيغابايت)"
+
+msgid "Clear cache"
+msgstr "مسح ذاكرة التخزين المؤقت"
+
+msgid "Dark"
+msgstr "داكن"
+
+msgid "In use: {} GB"
+msgstr "قيد الاستخدام: {} غيغابايت"
+
+msgid "Light"
+msgstr "فاتح"
+
+msgid "System"
+msgstr "النظام"
+
+msgid "Theme"
+msgstr "السمة"
+
+msgid "Voice separation"
+msgstr "فصل الصوت"

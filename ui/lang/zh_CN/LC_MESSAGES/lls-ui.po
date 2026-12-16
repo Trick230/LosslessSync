@@ -217,3 +217,36 @@ msgstr "浏览..."
 
 msgid "Options"
 msgstr "选项"
+
+msgid "About"
+msgstr "关于"
+
+msgid "Appearance"
+msgstr "外观"
+
+msgid "Back"
+msgstr "返回"
+
+msgid "Cache size (GB)"
+msgstr "缓存大小 (GB)"
+
+msgid "Clear cache"
+msgstr "清除缓存"
+
+msgid "Dark"
+msgstr "深色"
+
+msgid "In use: {} GB"
+msgstr "已使用：{} GB"
+
+msgid "Light"
+msgstr "浅色"
+
+msgid "System"
+msgstr "系统"
+
+msgid "Theme"
+msgstr "主题"
+
+msgid "Voice separation"
+msgstr "语音分离"

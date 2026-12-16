@@ -217,3 +217,36 @@ msgstr "Procurar..."
 
 msgid "Options"
 msgstr "Opções"
+
+msgid "About"
+msgstr "Sobre"
+
+msgid "Appearance"
+msgstr "Aparência"
+
+msgid "Back"
+msgstr "Voltar"
+
+msgid "Cache size (GB)"
+msgstr "Tamanho do cache (GB)"
+
+msgid "Clear cache"
+msgstr "Limpar cache"
+
+msgid "Dark"
+msgstr "Escuro"
+
+msgid "In use: {} GB"
+msgstr "Em uso: {} GB"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "System"
+msgstr "Sistema"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Voice separation"
+msgstr "Separação de voz"

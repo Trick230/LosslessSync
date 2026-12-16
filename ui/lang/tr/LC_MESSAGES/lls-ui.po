@@ -217,3 +217,36 @@ msgstr "Gözat..."
 
 msgid "Options"
 msgstr "Seçenekler"
+
+msgid "About"
+msgstr "Hakkında"
+
+msgid "Appearance"
+msgstr "Görünüm"
+
+msgid "Back"
+msgstr "Geri"
+
+msgid "Cache size (GB)"
+msgstr "Önbellek boyutu (GB)"
+
+msgid "Clear cache"
+msgstr "Önbelleği temizle"
+
+msgid "Dark"
+msgstr "Koyu"
+
+msgid "In use: {} GB"
+msgstr "Kullanılan: {} GB"
+
+msgid "Light"
+msgstr "Açık"
+
+msgid "System"
+msgstr "Sistem"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Voice separation"
+msgstr "Ses ayrıştırma"

@@ -217,3 +217,36 @@ msgstr "Αναζήτηση..."
 
 msgid "Options"
 msgstr "Επιλογές"
+
+msgid "About"
+msgstr "Σχετικά"
+
+msgid "Appearance"
+msgstr "Εμφάνιση"
+
+msgid "Back"
+msgstr "Πίσω"
+
+msgid "Cache size (GB)"
+msgstr "Μέγεθος προσωρινής μνήμης (GB)"
+
+msgid "Clear cache"
+msgstr "Εκκαθάριση προσωρινής μνήμης"
+
+msgid "Dark"
+msgstr "Σκούρο"
+
+msgid "In use: {} GB"
+msgstr "Σε χρήση: {} GB"
+
+msgid "Light"
+msgstr "Ανοιχτό"
+
+msgid "System"
+msgstr "Σύστημα"
+
+msgid "Theme"
+msgstr "Θέμα"
+
+msgid "Voice separation"
+msgstr "Διαχωρισμός φωνής"

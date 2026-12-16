@@ -217,3 +217,36 @@ msgstr "ब्राउज़ करें..."
 
 msgid "Options"
 msgstr "विकल्प"
+
+msgid "About"
+msgstr "परिचय"
+
+msgid "Appearance"
+msgstr "रूप-रंग"
+
+msgid "Back"
+msgstr "वापस"
+
+msgid "Cache size (GB)"
+msgstr "कैश का आकार (GB)"
+
+msgid "Clear cache"
+msgstr "कैश साफ़ करें"
+
+msgid "Dark"
+msgstr "गहरा"
+
+msgid "In use: {} GB"
+msgstr "उपयोग में: {} GB"
+
+msgid "Light"
+msgstr "हल्का"
+
+msgid "System"
+msgstr "सिस्टम"
+
+msgid "Theme"
+msgstr "थीम"
+
+msgid "Voice separation"
+msgstr "आवाज़ अलग करना"

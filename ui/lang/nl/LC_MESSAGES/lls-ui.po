@@ -217,3 +217,36 @@ msgstr "Bladeren..."
 
 msgid "Options"
 msgstr "Opties"
+
+msgid "About"
+msgstr "Over"
+
+msgid "Appearance"
+msgstr "Weergave"
+
+msgid "Back"
+msgstr "Terug"
+
+msgid "Cache size (GB)"
+msgstr "Cachegrootte (GB)"
+
+msgid "Clear cache"
+msgstr "Cache wissen"
+
+msgid "Dark"
+msgstr "Donker"
+
+msgid "In use: {} GB"
+msgstr "In gebruik: {} GB"
+
+msgid "Light"
+msgstr "Licht"
+
+msgid "System"
+msgstr "Systeem"
+
+msgid "Theme"
+msgstr "Thema"
+
+msgid "Voice separation"
+msgstr "Stemscheiding"

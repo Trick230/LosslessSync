@@ -65,9 +65,9 @@ depth, 16, 24 or 32-bit float, the last for WAV only; sample rate, the dub's, 44
 stems engine, the missing parts: the reference's music and effects (the default), its full audio or silence; and, for a folder, the number of episodes at the same time). The progress bar and status are at the bottom left, with Show log; Open folder and Open report (once there is one) sit next to Sync at
 the bottom right, and Sync becomes Cancel while a run goes. Dropping files onto the window is not supported.
 Cancel stops the whole process tree and removes the run's temporary folder; the last choices are kept in `.lls/ui-settings.txt`.
-Slint is used under its royalty-free license for desktop applications (the "..." button at the top right opens the settings with its AboutSlint notice).
+Slint is used under its royalty-free license for desktop applications. The "..." button at the top right opens a full-window Settings page (Esc or the back arrow closes it): the theme (system, light or dark), the language, the voice separation cache (on or off, its size limit in GB, the space in use and Clear cache, which deletes only the cache's own files and is disabled while a run goes) and About, with the AboutSlint notice.
 
-It opens in English whatever the system's language; the language list in the settings has 23
+It opens in English whatever the system's language; the language list in the Settings page has 23
 more, and the choice is kept. The translations have not been reviewed by native speakers, the
 Arabic one does not mirror the layout, and the engine's log and summary lines stay in English.
 Chinese, Japanese, Korean, Arabic and Hindi need a system font that covers them. To add a

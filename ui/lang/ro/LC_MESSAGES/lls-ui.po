@@ -217,3 +217,36 @@ msgstr "Răsfoire..."
 
 msgid "Options"
 msgstr "Opțiuni"
+
+msgid "About"
+msgstr "Despre"
+
+msgid "Appearance"
+msgstr "Aspect"
+
+msgid "Back"
+msgstr "Înapoi"
+
+msgid "Cache size (GB)"
+msgstr "Dimensiunea cache-ului (GB)"
+
+msgid "Clear cache"
+msgstr "Golește cache-ul"
+
+msgid "Dark"
+msgstr "Întunecat"
+
+msgid "In use: {} GB"
+msgstr "În uz: {} GB"
+
+msgid "Light"
+msgstr "Luminos"
+
+msgid "System"
+msgstr "Sistem"
+
+msgid "Theme"
+msgstr "Temă"
+
+msgid "Voice separation"
+msgstr "Separarea vocii"

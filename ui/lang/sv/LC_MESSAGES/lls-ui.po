@@ -217,3 +217,36 @@ msgstr "Bläddra..."
 
 msgid "Options"
 msgstr "Alternativ"
+
+msgid "About"
+msgstr "Om"
+
+msgid "Appearance"
+msgstr "Utseende"
+
+msgid "Back"
+msgstr "Tillbaka"
+
+msgid "Cache size (GB)"
+msgstr "Cachestorlek (GB)"
+
+msgid "Clear cache"
+msgstr "Töm cachen"
+
+msgid "Dark"
+msgstr "Mörkt"
+
+msgid "In use: {} GB"
+msgstr "I bruk: {} GB"
+
+msgid "Light"
+msgstr "Ljust"
+
+msgid "System"
+msgstr "System"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Voice separation"
+msgstr "Röstseparering"

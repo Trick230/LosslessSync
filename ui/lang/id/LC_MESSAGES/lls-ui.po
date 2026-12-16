@@ -217,3 +217,36 @@ msgstr "Telusuri..."
 
 msgid "Options"
 msgstr "Opsi"
+
+msgid "About"
+msgstr "Tentang"
+
+msgid "Appearance"
+msgstr "Tampilan"
+
+msgid "Back"
+msgstr "Kembali"
+
+msgid "Cache size (GB)"
+msgstr "Ukuran cache (GB)"
+
+msgid "Clear cache"
+msgstr "Hapus cache"
+
+msgid "Dark"
+msgstr "Gelap"
+
+msgid "In use: {} GB"
+msgstr "Terpakai: {} GB"
+
+msgid "Light"
+msgstr "Terang"
+
+msgid "System"
+msgstr "Sistem"
+
+msgid "Theme"
+msgstr "Tema"
+
+msgid "Voice separation"
+msgstr "Pemisahan suara"

@@ -217,3 +217,36 @@ msgstr "Procházet..."
 
 msgid "Options"
 msgstr "Možnosti"
+
+msgid "About"
+msgstr "O aplikaci"
+
+msgid "Appearance"
+msgstr "Vzhled"
+
+msgid "Back"
+msgstr "Zpět"
+
+msgid "Cache size (GB)"
+msgstr "Velikost mezipaměti (GB)"
+
+msgid "Clear cache"
+msgstr "Vymazat mezipaměť"
+
+msgid "Dark"
+msgstr "Tmavý"
+
+msgid "In use: {} GB"
+msgstr "Využito: {} GB"
+
+msgid "Light"
+msgstr "Světlý"
+
+msgid "System"
+msgstr "Systém"
+
+msgid "Theme"
+msgstr "Motiv"
+
+msgid "Voice separation"
+msgstr "Oddělení hlasu"
