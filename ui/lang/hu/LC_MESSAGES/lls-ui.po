@@ -217,3 +217,36 @@ msgstr "Tallózás..."
 
 msgid "Options"
 msgstr "Beállítások"
+
+msgid "About"
+msgstr "Névjegy"
+
+msgid "Appearance"
+msgstr "Megjelenés"
+
+msgid "Back"
+msgstr "Vissza"
+
+msgid "Cache size (GB)"
+msgstr "Gyorsítótár mérete (GB)"
+
+msgid "Clear cache"
+msgstr "Gyorsítótár törlése"
+
+msgid "Dark"
+msgstr "Sötét"
+
+msgid "In use: {} GB"
+msgstr "Használatban: {} GB"
+
+msgid "Light"
+msgstr "Világos"
+
+msgid "System"
+msgstr "Rendszer"
+
+msgid "Theme"
+msgstr "Téma"
+
+msgid "Voice separation"
+msgstr "Hangszétválasztás"

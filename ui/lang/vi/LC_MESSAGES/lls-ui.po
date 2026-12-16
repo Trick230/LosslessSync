@@ -217,3 +217,36 @@ msgstr "Duyệt..."
 
 msgid "Options"
 msgstr "Tùy chọn"
+
+msgid "About"
+msgstr "Giới thiệu"
+
+msgid "Appearance"
+msgstr "Giao diện"
+
+msgid "Back"
+msgstr "Quay lại"
+
+msgid "Cache size (GB)"
+msgstr "Dung lượng bộ nhớ đệm (GB)"
+
+msgid "Clear cache"
+msgstr "Xóa bộ nhớ đệm"
+
+msgid "Dark"
+msgstr "Tối"
+
+msgid "In use: {} GB"
+msgstr "Đang dùng: {} GB"
+
+msgid "Light"
+msgstr "Sáng"
+
+msgid "System"
+msgstr "Hệ thống"
+
+msgid "Theme"
+msgstr "Giao diện"
+
+msgid "Voice separation"
+msgstr "Tách giọng nói"
