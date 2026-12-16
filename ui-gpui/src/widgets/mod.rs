@@ -1,11 +1,21 @@
 // The window's own controls, copying the look and the keys of the Slint ones in ui/ui/app.slint.
+mod button;
 mod checkbox;
 mod dropdown;
+mod radios;
+mod scroll;
 mod section;
+mod stepper;
+mod textbox;
 
+pub use button::{gear, Btn, IconButton};
 pub use checkbox::CheckBox;
 pub use dropdown::Dropdown;
+pub use radios::Radios;
+pub use scroll::ScrollView;
 pub use section::Section;
+pub use stepper::Stepper;
+pub use textbox::{bind_keys, TextBox, TextBoxEvent};
 
 use gpui::{App, Global};
 

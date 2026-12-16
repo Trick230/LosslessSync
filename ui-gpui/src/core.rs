@@ -478,9 +478,279 @@ pub fn build_args(o: &Options) -> Result<(Vec<String>, PathBuf, PathBuf), &'stat
     Ok((a, report, out_dir))
 }
 
+/// The six path boxes (the first three in one-episode mode, the others in folder mode).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    RefFile,
+    SrcFile,
+    OutFile,
+    RefDir,
+    SrcDir,
+    OutDir,
+}
+
+impl Field {
+    pub const ALL: [Field; 6] = [Field::RefFile, Field::SrcFile, Field::OutFile, Field::RefDir, Field::SrcDir, Field::OutDir];
+
+    pub fn get(self, o: &Options) -> &str {
+        match self {
+            Field::RefFile => &o.ref_file,
+            Field::SrcFile => &o.src_file,
+            Field::OutFile => &o.out_file,
+            Field::RefDir => &o.ref_dir,
+            Field::SrcDir => &o.src_dir,
+            Field::OutDir => &o.out_dir,
+        }
+    }
+
+    pub fn set(self, o: &mut Options, v: String) {
+        match self {
+            Field::RefFile => o.ref_file = v,
+            Field::SrcFile => o.src_file = v,
+            Field::OutFile => o.out_file = v,
+            Field::RefDir => o.ref_dir = v,
+            Field::SrcDir => o.src_dir = v,
+            Field::OutDir => o.out_dir = v,
+        }
+    }
+}
+
+/// The extensions of the "Audio or video" filter of the file dialogs.
+pub const MEDIA: [&str; 15] =
+    ["mkv", "m2ts", "mka", "mp4", "ts", "flac", "wav", "ac3", "eac3", "dts", "thd", "aac", "m4a", "mp3", "opus"];
+
+/// What a browse dialog is: pick a file, save one (with the output's extension and a first name),
+/// or pick a folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DialogKind {
+    Open,
+    Save { ext: &'static str, name: String },
+    Folder,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dialog {
+    pub start_dir: Option<PathBuf>,
+    pub kind: DialogKind,
+}
+
+impl Options {
+    /// The dialog Browse opens for `field`: where it starts and what it picks.
+    pub fn dialog(&self, field: Field) -> Dialog {
+        let mut current = field.get(self).to_string();
+        // an empty output starts where the default one would go: next to the dub
+        if field == Field::OutFile && current.trim().is_empty() && !self.src_file.trim().is_empty() {
+            current = default_output(&abs(&self.src_file), self.ext());
+        }
+        let cur = Path::new(&current);
+        let start_dir = if cur.is_dir() { Some(cur) } else { cur.parent().filter(|p| p.is_dir()) }.map(Path::to_path_buf);
+        let kind = match field {
+            Field::RefFile | Field::SrcFile => DialogKind::Open,
+            Field::OutFile => {
+                let ext = self.ext();
+                let name = cur.file_name().map_or_else(|| format!("synced.{ext}"), |n| n.to_string_lossy().into_owned());
+                DialogKind::Save { ext, name }
+            }
+            _ => DialogKind::Folder,
+        };
+        Dialog { start_dir, kind }
+    }
+
+    /// `path` was picked for `field`. Another dub clears the output (it was the old one's); the
+    /// default output name stays "next to the dub": nothing stored.
+    pub fn browsed(&mut self, field: Field, path: &str) {
+        match field {
+            Field::SrcFile => {
+                if !self.src_file.trim().is_empty() && !same_path(&abs(&self.src_file), &abs(path)) {
+                    self.out_file.clear();
+                }
+                self.src_file = path.to_string();
+            }
+            Field::OutFile => {
+                let default =
+                    !self.src_file.trim().is_empty() && same_path(&abs(path), &default_output(&abs(&self.src_file), self.ext()));
+                self.out_file = if default { String::new() } else { path.to_string() };
+            }
+            _ => field.set(self, path.to_string()),
+        }
+    }
+
+    /// The format was changed: FLAC has no 32-bit float, and an output path takes the new extension.
+    pub fn format_changed(&mut self) {
+        self.clamp();
+        if !self.out_file.trim().is_empty() {
+            self.out_file = Path::new(&self.out_file).with_extension(self.ext()).to_string_lossy().into_owned();
+        }
+    }
+
+    /// The output was typed or browsed. While the dub's box is blank that output belongs to the
+    /// next dub, so the dub it is compared with (`dub_base`) is forgotten.
+    pub fn out_set(&self, dub_base: &mut String) {
+        if self.src_file.trim().is_empty() {
+            dub_base.clear();
+        }
+    }
+
+    /// The dub's box was edited (typed or pasted); `old` is the dub it held when the editing began.
+    /// Another dub clears the output too, as Browse does. Returns whether `old` is settled: false
+    /// while the box is blank, so that clearing it first and filling it later still compares with
+    /// the old dub.
+    pub fn dub_edited(&mut self, old: &str) -> bool {
+        if self.src_file.trim().is_empty() {
+            return false;
+        }
+        if !old.trim().is_empty() && !same_path(&abs(old), &abs(&self.src_file)) {
+            self.out_file.clear();
+        }
+        true
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fields_get_and_set() {
+        let mut o = Options::default();
+        for (i, f) in Field::ALL.iter().enumerate() {
+            f.set(&mut o, format!("v{i}"));
+        }
+        assert_eq!(
+            [&o.ref_file, &o.src_file, &o.out_file, &o.ref_dir, &o.src_dir, &o.out_dir],
+            ["v0", "v1", "v2", "v3", "v4", "v5"]
+        );
+        assert_eq!(Field::ALL.map(|f| f.get(&o).to_string()), ["v0", "v1", "v2", "v3", "v4", "v5"].map(String::from));
+    }
+
+    #[test]
+    fn dialogs_start_where_the_field_points() {
+        let dir = std::env::temp_dir();
+        let here = dir.to_string_lossy().into_owned();
+        let file = dir.join("ep.mkv").to_string_lossy().into_owned();
+        let o = Options { ref_file: file.clone(), ref_dir: here.clone(), ..Options::default() };
+        assert_eq!(o.dialog(Field::RefFile), Dialog { start_dir: Some(dir.clone()), kind: DialogKind::Open });
+        assert_eq!(o.dialog(Field::RefDir), Dialog { start_dir: Some(dir.clone()), kind: DialogKind::Folder });
+        // nothing set, or a folder that is gone: no start folder
+        assert_eq!(o.dialog(Field::SrcFile), Dialog { start_dir: None, kind: DialogKind::Open });
+        let gone = Options { src_dir: dir.join("lls_no_such").join("x").to_string_lossy().into_owned(), ..Options::default() };
+        assert_eq!(gone.dialog(Field::SrcDir).start_dir, None);
+    }
+
+    #[test]
+    fn an_empty_output_starts_at_the_default_one() {
+        let dir = std::env::temp_dir();
+        let src = dir.join("ep1.mkv").to_string_lossy().into_owned();
+        let mut o = Options { src_file: src, ..Options::default() };
+        let d = o.dialog(Field::OutFile);
+        assert_eq!(d.start_dir, Some(dir.clone()));
+        assert_eq!(d.kind, DialogKind::Save { ext: "flac", name: "ep1_synced.flac".into() });
+        o.format = 1;
+        assert_eq!(o.dialog(Field::OutFile).kind, DialogKind::Save { ext: "wav", name: "ep1_synced.wav".into() });
+        // no dub either: a name of its own
+        let o = Options::default();
+        let d = o.dialog(Field::OutFile);
+        assert_eq!((d.start_dir, d.kind), (None, DialogKind::Save { ext: "flac", name: "synced.flac".into() }));
+        // a chosen output keeps its own name
+        let o = Options { out_file: dir.join("mine.flac").to_string_lossy().into_owned(), ..Options::default() };
+        assert_eq!(o.dialog(Field::OutFile).kind, DialogKind::Save { ext: "flac", name: "mine.flac".into() });
+    }
+
+    #[test]
+    fn another_dub_clears_the_output() {
+        let (a, b) = (p("a.mkv"), p("b.mkv"));
+        let mut o = Options { src_file: a.clone(), out_file: p("a_out.flac"), ..Options::default() };
+        o.browsed(Field::SrcFile, &a);
+        assert_eq!(o.out_file, p("a_out.flac"), "the same dub keeps it");
+        o.browsed(Field::SrcFile, &b);
+        assert_eq!((o.src_file.as_str(), o.out_file.as_str()), (b.as_str(), ""));
+        // the first dub has no output to clear, and a blank old dub counts as none
+        let mut o = Options { src_file: "  ".into(), out_file: p("x.flac"), ..Options::default() };
+        o.browsed(Field::SrcFile, &a);
+        assert_eq!(o.out_file, p("x.flac"));
+    }
+
+    #[test]
+    fn the_default_output_name_is_not_stored() {
+        let src = p("ep.mkv");
+        let mut o = Options { src_file: src.clone(), ..Options::default() };
+        o.browsed(Field::OutFile, &default_output(&src, "flac"));
+        assert_eq!(o.out_file, "");
+        o.browsed(Field::OutFile, &p("other.flac"));
+        assert_eq!(o.out_file, p("other.flac"));
+        // WAV chosen: the default is the .wav one
+        o.format = 1;
+        o.browsed(Field::OutFile, &default_output(&src, "wav"));
+        assert_eq!(o.out_file, "");
+        // without a dub whatever was picked is stored
+        let mut o = Options::default();
+        o.browsed(Field::OutFile, &p("ep_synced.flac"));
+        assert_eq!(o.out_file, p("ep_synced.flac"));
+        o.browsed(Field::OutDir, &p("dir"));
+        assert_eq!(o.out_dir, p("dir"));
+    }
+
+    #[test]
+    fn the_format_swaps_the_output_extension() {
+        let mut o = Options { out_file: p("ep.flac"), format: 1, bit_depth: 2, ..Options::default() };
+        o.format_changed();
+        assert_eq!(o.out_file, p("ep.wav"));
+        assert_eq!(o.bit_depth, 2, "WAV keeps 32-bit float");
+        o.format = 0;
+        o.format_changed();
+        assert_eq!((o.out_file.as_str(), o.bit_depth), (p("ep.flac").as_str(), 1));
+        // an empty output stays empty
+        let mut o = Options { format: 1, ..Options::default() };
+        o.format_changed();
+        assert_eq!(o.out_file, "");
+        // a name with a dot in it, and non-ASCII
+        let mut o = Options { out_file: p("ep 1.é.flac"), format: 1, ..Options::default() };
+        o.format_changed();
+        assert_eq!(o.out_file, p("ep 1.é.wav"));
+    }
+
+    #[test]
+    fn an_output_set_while_the_dub_is_blank_stays() {
+        let (a, b) = (p("a.mkv"), p("b.mkv"));
+        let mut o = Options { src_file: a.clone(), out_file: p("o.flac"), ..Options::default() };
+        let mut base = a;
+        // the dub's box is cleared, then an output is typed, then another dub, then the box is left
+        o.src_file.clear();
+        assert!(!o.dub_edited(&base));
+        o.out_file = p("P.flac");
+        o.out_set(&mut base);
+        assert_eq!(base, "");
+        o.src_file = b;
+        assert!(o.dub_edited(&base));
+        assert_eq!(o.out_file, p("P.flac"));
+        // with a dub in the box the base is kept
+        let mut base = p("b.mkv");
+        o.out_set(&mut base);
+        assert_eq!(base, p("b.mkv"));
+    }
+
+    #[test]
+    fn a_typed_dub_settles_only_when_it_is_not_blank() {
+        let (a, b) = (p("a.mkv"), p("b.mkv"));
+        let mut o = Options { src_file: b.clone(), out_file: p("o.flac"), ..Options::default() };
+        assert!(o.dub_edited(&a));
+        assert_eq!(o.out_file, "");
+        // the same dub, spelled differently: the output stays
+        let mut o = Options { src_file: p("sub/../a.mkv"), out_file: p("o.flac"), ..Options::default() };
+        assert!(o.dub_edited(&a));
+        assert_eq!(o.out_file, p("o.flac"));
+        // the box cleared: not settled, the old dub is still the one to compare with
+        let mut o = Options { src_file: "  ".into(), out_file: p("o.flac"), ..Options::default() };
+        assert!(!o.dub_edited(&a));
+        assert_eq!(o.out_file, p("o.flac"));
+        o.src_file = b;
+        assert!(o.dub_edited(&a));
+        assert_eq!(o.out_file, "");
+        // there was no old dub
+        let mut o = Options { src_file: a.clone(), out_file: p("o.flac"), ..Options::default() };
+        assert!(o.dub_edited(" "));
+        assert_eq!(o.out_file, p("o.flac"));
+    }
 
     #[test]
     fn cache_file_names() {

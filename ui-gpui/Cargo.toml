@@ -3,7 +3,7 @@ name = "lls-ui-gpui"
 version = "0.1.0"
 edition = "2021"
 description = "Native front end for LosslessSync on GPUI (replaces the Slint window): picks files and options, runs the lls CLI, shows its progress"
-license = "MIT"
+license = "MIT AND Apache-2.0"
 publish = false
 
 # no workspace above this crate: the table keeps cargo from looking for one
@@ -13,6 +13,10 @@ publish = false
 # pinned: the API changes between versions
 gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
+# graphemes for the text box (already in Cargo.lock, through gpui)
+unicode-segmentation = "1"
+# the file dialogs; the version of ui/Cargo.lock, pinned
+rfd = { version = "=0.18.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
@@ -23,6 +27,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphic
 [target.'cfg(target_os = "linux")'.dependencies]
 gpui_platform = { version = "=0.3.0", features = ["wayland", "x11"] }
 yeslogic-fontconfig-sys = { version = "=6.0.2", features = ["dlopen"] }
+rfd = { version = "=0.18.0", default-features = false, features = ["xdg-portal"] }
 
 [profile.release]
 opt-level = 3
