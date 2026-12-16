@@ -127,8 +127,13 @@ lls lint           # ruff + mypy
 | `losslesssync/audio/`, `losslesssync/stretch/` | decoding, rendering, pitch-keeping stretchers |
 | `losslesssync/app/` | CLI, GUI, batch, reports |
 | `dsp/` | native kernels in Rust (`lls-dsp`) |
-| `ui/` | native window in 24 languages, in Rust + [Slint](https://slint.dev) (`lls ui-build`, then `lls gui`; made with Slint, royalty-free license) |
+| `ui/` | native window in 24 languages, in Rust + [GPUI](https://gpui.rs) (`lls ui-build`, then `lls gui`) |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
+
+On Windows x64, building the window needs `lls setup --dev`, which downloads about 600 MB of
+Microsoft's C runtime and Windows SDK into `.lls/` and accepts the
+[Microsoft Software License Terms](https://go.microsoft.com/fwlink/?LinkId=2086102) for you;
+details in [docs/GUIDE.md](docs/GUIDE.md).
 
 Cloud features (remote jobs, cloud GPU separation) are optional and need external tooling.
 
@@ -152,7 +157,8 @@ Cloud features (remote jobs, cloud GPU separation) are optional and need externa
 [FFmpeg](https://ffmpeg.org), [Rubber Band](https://breakfastquay.com/rubberband/),
 [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch),
 [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) with the
-Mel-Band RoFormer vocals model, NumPy, SciPy and [uv](https://github.com/astral-sh/uv).
+Mel-Band RoFormer vocals model, NumPy, SciPy, [uv](https://github.com/astral-sh/uv),
+[GPUI](https://gpui.rs) and [xwin](https://github.com/Jake-Shadle/xwin).
 
 ## License
 
