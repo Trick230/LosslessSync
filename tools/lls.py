@@ -14,14 +14,15 @@ separation models. A moved or copied folder works again after `lls setup`.
     lls py SCRIPT [ARGS]                           a script with the project's Python
     lls cargo ARGS                                 cargo in dsp/ (after setup --dev)
     lls gui [--tk]                                 the graphical interface (native when built)
-    lls ui-build                                   build the native window (Rust + Slint; setup --dev)
+    lls ui-build [test|build] [CARGO ARGS]         build (or test) the native window (Rust + GPUI; setup --dev)
     lls sync|batch|probe ...                       the losslesssync CLI
     lls remote -- "COMMAND" ["COMMAND"...]         each command on GitHub Actions (4 CPUs,
                                                    16 GB; devcloud's `dc run`), in parallel
 
 --stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU). --cloud: no
 torch, separation on a cloud GPU through devcloud (`dc gpu gpu/separate.json`). --dev: Rust
-in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources).
+in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources);
+on Windows x64 it also downloads Microsoft's CRT + SDK (about 600 MB, xwin) for `lls ui-build`.
 
 remote: the runner checks out the pushed commit (dc run pushes a web session's claude/*
 branch first) and runs `./lls setup --cloud` before the command. Its logs are public: commands and
@@ -29,6 +30,7 @@ their output must not name media.
 """
 from __future__ import annotations
 
+import glob
 import hashlib
 import io
 import os
@@ -76,6 +78,16 @@ FFMPEG = {   # static GPL builds (with librubberband); the dated build is pinned
 WINLIBS = ("https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-23.1.3-14.0.0-ucrt-r3/"
            "winlibs-x86_64-posix-seh-gcc-16.2.0-llvm-23.1.3-mingw-w64ucrt-14.0.0-r3.zip",
            "1f04e482797dc5f71fe2875cf2b743bfb9f5fd1de0955fdd3118438c0432ba5f")
+# GPUI on Windows x64 links against the MSVC target: xwin (Microsoft's CRT + SDK, downloaded
+# from Microsoft's servers) gives lld-link/clang-cl from WinLibs the libraries and headers
+XWIN_URL = (f"{GH}/Jake-Shadle/xwin/releases/download/0.10.0/"
+            "xwin-0.10.0-x86_64-pc-windows-msvc.tar.gz")
+XWIN_SHA = "96e83665ef5c1406aabd0be603a8d08e67e604f36fda630b6807ee948a614e26"      # the tarball
+XWIN_EXE_SHA = "1e611e167e4cd79478c523229e49f97dbeb0f5f9e2ae373cc360c5075a48690a"  # xwin.exe in it
+MSVC_SDK, MSVC_CRT = "10.0.26100", "14.44.17.14"
+MSVC_LICENSE = "https://go.microsoft.com/fwlink/?LinkId=2086102"
+MSVC_TRIPLE = "x86_64-pc-windows-msvc"
+UI_BIN = "lls-ui-gpui"          # the crate's binary; copied to bin/lls-ui
 RUST_HOST = {"windows-x64": "x86_64-pc-windows-gnu", "windows-arm64": "aarch64-pc-windows-msvc",
              "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu"}
 STEMS_TORCH = "torch==2.14.1"     # variant from torch_variant(): cu132, cu130, cu126, xpu,
@@ -512,6 +524,176 @@ def setup_rust() -> None:
         raise Fail("rustup-init failed")
 
 
+def mingw_bin() -> str:
+    return os.environ.get("LLS_MINGW") or os.path.join(LOCAL, "mingw64", "bin")
+
+
+def msvc_sdk_stamp() -> str:
+    return f"xwin 0.10.0\nsdk {MSVC_SDK}\ncrt {MSVC_CRT}\n"
+
+
+def msvc_target_installed() -> bool:
+    return bool(glob.glob(os.path.join(LOCAL, "rust", "rustup", "toolchains", "*", "lib", "rustlib", MSVC_TRIPLE)))
+
+
+def check_no_whitespace() -> None:
+    """CFLAGS and RUSTFLAGS are split on spaces: a .lls path with one cannot work."""
+    if re.search(r"\s", LOCAL):
+        raise Fail(f"{LOCAL} contains whitespace: the window's build cannot work from there "
+                   "(move the repo to a path without spaces)")
+
+
+def fxc_paths() -> tuple[str, str]:
+    return os.path.join(ROOT, "ui-gpui", "fxc-shim", "fxc.c"), os.path.join(BIN, "fxc.exe")
+
+
+def msvc_sdk_ready() -> bool:
+    try:
+        with open(os.path.join(LOCAL, "xwin", ".done")) as f:
+            if f.read() != msvc_sdk_stamp():
+                return False
+    except OSError:
+        return False
+    src, exe = fxc_paths()
+    return msvc_target_installed() and os.path.isfile(exe) and os.path.getmtime(exe) >= os.path.getmtime(src)
+
+
+def rm_local_dir(path: str, name: str) -> None:
+    """Removes LOCAL/<name> (xwin or xwin.tmp) and nothing else."""
+    if name not in ("xwin", "xwin.tmp") or os.path.normpath(path) != os.path.normpath(os.path.join(LOCAL, name)):
+        raise Fail(f"refusing to delete {path}")
+    if os.path.isdir(path):
+        shutil.rmtree(path)
+
+
+def setup_msvc_sdk() -> None:
+    """Windows x64, for `lls ui-build` (setup --dev): Microsoft's CRT + SDK through xwin into
+    .lls/windows-x64/xwin, the MSVC rust target, and the fxc stand-in. Never part of setup_rust
+    (CI runs that)."""
+    if PLAT != "windows-x64":
+        return
+    cargo_exe = cargo()
+    rustup = os.path.join(LOCAL, "rust", "cargo", "bin", "rustup" + EXE)
+    if not cargo_exe or not os.path.isfile(rustup):
+        raise Fail("no Rust in .lls (lls setup --dev)")
+    check_no_whitespace()
+    xwin = os.path.join(BIN, "xwin.exe")
+    try:
+        with open(xwin, "rb") as f:
+            have = hashlib.sha256(f.read()).hexdigest() == XWIN_EXE_SHA
+    except OSError:
+        have = False
+    if not have:
+        extract(fetch(XWIN_URL, XWIN_SHA), XWIN_URL, ["xwin.exe"])
+    out, tmp = os.path.join(LOCAL, "xwin"), os.path.join(LOCAL, "xwin.tmp")
+    done = os.path.join(out, ".done")
+    try:
+        with open(done) as f:
+            current = f.read() == msvc_sdk_stamp()
+    except OSError:
+        current = False
+    if not current:
+        say("the Microsoft CRT + Windows SDK (about 600 MB) are downloaded from Microsoft's servers by xwin")
+        say(f"by going on you accept the Microsoft Software License Terms: {MSVC_LICENSE}")
+        rm_local_dir(tmp, "xwin.tmp")
+        cmd = [xwin, "--accept-license", "--cache-dir", os.path.join(LOCAL, "cache", "xwin"),
+               "--timeout", "600s", "--http-retry", "3",
+               "--manifest-version", "17", "--sdk-version", MSVC_SDK, "--crt-version", MSVC_CRT,
+               "--arch", "x86_64", "splat", "--output", tmp]
+        # the channel and package manifests are trusted through TLS only (xwin does not check the
+        # .vsman's hash); the payloads are checked against the sha256 in it
+        if subprocess.call(cmd, cwd=LOCAL):
+            raise Fail("xwin failed")
+        rm_local_dir(out, "xwin")
+        os.replace(tmp, out)
+        with open(done, "w") as f:
+            f.write(msvc_sdk_stamp())
+    env = rust_env()
+    if not msvc_target_installed():
+        if subprocess.call([rustup, "target", "add", MSVC_TRIPLE], env=env):
+            raise Fail("rustup target add failed")
+    src, exe = fxc_paths()
+    if not os.path.isfile(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
+        gcc = os.path.join(mingw_bin(), "gcc" + EXE)
+        if not os.path.isfile(gcc):
+            raise Fail(f"no gcc in {mingw_bin()} (lls setup --dev)")
+        os.makedirs(BIN, exist_ok=True)
+        if subprocess.call([gcc, "-O2", "-s", "-static", src, "-o", exe + ".new"], env=env):
+            raise Fail("building fxc.exe failed")
+        os.replace(exe + ".new", exe)
+
+
+def parse_ldconfig(text: str, arch: str) -> dict[str, str]:
+    """`ldconfig -p` text -> {soname: path}, only the entries of this architecture label."""
+    libs: dict[str, str] = {}
+    for line in text.splitlines():
+        m = re.match(r"\s*(\S+) \(([^)]*)\) => (\S+)", line)
+        if m and arch in [p.strip() for p in m.group(2).split(",")]:
+            libs.setdefault(m.group(1), m.group(3))
+    return libs
+
+
+def ui_link_dir() -> tuple[str, str]:
+    """Linux: a folder of libX.so -> the installed runtime libX.so.N (so no -dev packages are
+    needed) and an empty one for pkg-config. Rebuilt on every build."""
+    arch = {"linux-x64": "x86-64", "linux-arm64": "AArch64"}[PLAT]
+    ldconfig = shutil.which("ldconfig") or next(
+        (p for p in ("/sbin/ldconfig", "/usr/sbin/ldconfig") if os.path.isfile(p)), None)
+    if not ldconfig:
+        raise Fail("no ldconfig: cannot find libxkbcommon, libxkbcommon-x11 and libxcb")
+    libs = parse_ldconfig(subprocess.run([ldconfig, "-p"], capture_output=True, text=True,
+                                         check=False).stdout, arch)
+    root = os.path.join(LOCAL, "ui-link")
+    if os.path.isdir(root):
+        shutil.rmtree(root)
+    links, empty = os.path.join(root, "links"), os.path.join(root, "emptypc")
+    os.makedirs(links)
+    os.makedirs(empty)
+    for base, soname in (("xkbcommon", "libxkbcommon.so.0"), ("xkbcommon-x11", "libxkbcommon-x11.so.0"),
+                         ("xcb", "libxcb.so.1")):
+        if soname not in libs:
+            raise Fail(f"{soname} is not installed (the window needs it at run time too)")
+        os.symlink(libs[soname], os.path.join(links, f"lib{base}.so"))
+    return links, empty
+
+
+def ui_env() -> dict:
+    """rust_env() plus what GPUI needs: on Windows x64 the MSVC target with lld-link/clang-cl
+    over the xwin folder, on Linux a link dir (no system -dev packages)."""
+    if PLAT == "windows-x64" or PLAT.startswith("linux"):
+        check_no_whitespace()
+    env = rust_env()
+    env["CARGO_TARGET_DIR"] = os.path.join(LOCAL, "cargo-target-ui")
+    for k in ("RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"):
+        env.pop(k, None)
+    if PLAT == "windows-x64":
+        mingw = mingw_bin()
+        for tool in ("clang-cl", "lld-link", "llvm-lib"):
+            if not os.path.isfile(os.path.join(mingw, tool + EXE)):
+                raise Fail(f"no {tool}{EXE} in {mingw}: the WinLibs of lls setup --dev has it (LLS_MINGW?)")
+        x = os.path.join(LOCAL, "xwin").replace("\\", "/")
+        inc = " ".join(f"/imsvc {x}/{d}" for d in ("crt/include", "sdk/include/ucrt", "sdk/include/um",
+                                                    "sdk/include/shared", "sdk/include/winrt"))
+        t = MSVC_TRIPLE.replace("-", "_")
+        env.update({
+            f"CARGO_TARGET_{t.upper()}_LINKER": "lld-link",
+            f"CARGO_TARGET_{t.upper()}_RUSTFLAGS":
+                f"-Lnative={x}/crt/lib/x86_64 -Lnative={x}/sdk/lib/um/x86_64 -Lnative={x}/sdk/lib/ucrt/x86_64 "
+                "-C target-feature=+crt-static -C link-arg=/ignore:4099",   # the CRT libs name a .pdb that is not here
+            f"CC_{t}": "clang-cl", f"CXX_{t}": "clang-cl", f"AR_{t}": "llvm-lib",
+            f"CFLAGS_{t}": inc, f"CXXFLAGS_{t}": inc,
+            "GPUI_FXC_PATH": os.path.join(BIN, "fxc.exe"),
+        })
+    elif PLAT.startswith("linux"):
+        if not shutil.which("cc", path=env["PATH"]):
+            raise Fail("no C compiler (cc): the window's build needs one (e.g. gcc)")
+        links, empty = ui_link_dir()
+        t = RUST_HOST[PLAT].replace("-", "_").upper()
+        env[f"CARGO_TARGET_{t}_RUSTFLAGS"] = f"-L native={links}"
+        env["PKG_CONFIG_LIBDIR"] = env["PKG_CONFIG_PATH"] = empty
+    return env
+
+
 def build_dsp() -> None:
     exe, env = cargo(), rust_env()
     if not exe:
@@ -674,6 +856,8 @@ def setup(args: list[str]) -> int:
     steps.append(("lls-dsp", build_dsp if "--dev" in args else setup_dsp))
     if "--stems" in args or cloud:
         steps.append(("stems python", lambda: setup_stems(cloud)))
+    if "--dev" in args and PLAT == "windows-x64":   # last, so its failure blocks nothing; not part of
+        steps.append(("msvc sdk (lls ui-build)", setup_msvc_sdk))   # setup_rust: CI runs that
     for name, fn in steps:
         say(name)
         t = time.monotonic()
@@ -774,23 +958,51 @@ def lint() -> int:
 
 
 def ui_exe() -> str | None:
-    """The native window (ui/, Rust + Slint): `lls ui-build` puts it in .lls/<platform>/bin."""
+    """The native window (ui-gpui/, Rust + GPUI): `lls ui-build` puts it in .lls/<platform>/bin
+    with a lls-ui.kind stamp (an older Slint build there has none and is not used)."""
     exe = os.path.join(BIN, "lls-ui" + EXE)
-    return exe if os.path.isfile(exe) else None
+    try:
+        with open(os.path.join(BIN, "lls-ui.kind")) as f:
+            kind = f.read().strip()
+    except OSError:
+        kind = ""
+    return exe if kind == "gpui" and os.path.isfile(exe) else None
 
 
-def ui_build() -> int:
-    """Builds the native window with this folder's Rust (lls setup --dev) into bin/."""
+def ui_build(args: list[str]) -> int:
+    """`lls ui-build [test|build] [cargo args]`: builds (or tests) the native window with this
+    folder's Rust (lls setup --dev); a plain build also goes to bin/."""
     exe = cargo()
     if not exe:
         raise Fail("no cargo (lls setup --dev)")
-    rc = subprocess.call([exe, "build", "--release", "--manifest-path", os.path.join(ROOT, "ui", "Cargo.toml")],
-                         cwd=os.path.join(ROOT, "ui"), env=rust_env())
-    if rc == 0:
-        built = os.path.join(LOCAL, "cargo-target", "release", "lls-ui" + EXE)
-        os.makedirs(BIN, exist_ok=True)
-        shutil.copy2(built, os.path.join(BIN, "lls-ui" + EXE))
-        say(f"native window: {os.path.join(BIN, 'lls-ui' + EXE)}")
+    sub = "build"
+    if args and args[0] in ("build", "test"):
+        sub, args = args[0], args[1:]
+    if PLAT == "windows-x64" and not msvc_sdk_ready():
+        setup_msvc_sdk()
+    env = ui_env()
+    target = [] if PLAT == "windows-arm64" else ["--target", MSVC_TRIPLE if PLAT == "windows-x64" else RUST_HOST[PLAT]]
+    manifest = os.path.join(ROOT, "ui-gpui", "Cargo.toml")
+    rc = subprocess.call([exe, sub, "--release", "--locked", "--manifest-path", manifest, *target, *args],
+                         cwd=os.path.join(ROOT, "ui-gpui"), env=env)
+    plain = sub == "build" and all(a in ("-v", "-vv", "-q", "--verbose", "--quiet", "--offline") for a in args)
+    built = os.path.join(env["CARGO_TARGET_DIR"], *target[1:], "release", UI_BIN + EXE)
+    if rc == 0 and sub == "build":
+        if plain:
+            os.makedirs(BIN, exist_ok=True)
+            dst = os.path.join(BIN, "lls-ui" + EXE)
+            try:
+                shutil.copy2(built, dst + ".new")
+                os.replace(dst + ".new", dst)
+            except OSError as e:
+                if os.path.isfile(dst + ".new"):
+                    os.remove(dst + ".new")
+                raise Fail(f"cannot replace {dst} ({e}): close the LosslessSync window and run this again") from e
+            with open(os.path.join(BIN, "lls-ui.kind"), "w") as f:
+                f.write("gpui\n")
+            say(f"native window: {dst}")
+        else:
+            say(f"extra options: bin/ left alone, the build is {built}")
     return rc
 
 
@@ -799,6 +1011,8 @@ def gui(args: list[str]) -> int:
     exe = None if "--tk" in args else ui_exe()
     if exe:
         return subprocess.call([exe], env={**run_env(), "LLS_ROOT": ROOT})
+    if "--tk" not in args:
+        say("the native window is not built (lls setup --dev, then lls ui-build): opening the Tk one")
     return python(["-c", "from losslesssync.app.gui import main; main()"])
 
 
@@ -846,7 +1060,7 @@ def main(argv: list[str]) -> int:
         if cmd == "gui":
             return gui(rest)
         if cmd == "ui-build":
-            return ui_build()
+            return ui_build(rest)
         return python(["-m", "losslesssync", cmd, *rest])
     except Fail as e:
         say(f"ERROR: {e}")
