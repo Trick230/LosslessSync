@@ -1,16 +1,26 @@
-// The window: the mode, the Reference, Dub, Output and Options sections.
+// The window: the mode, the Reference, Dub, Output and Options sections, the footer with the
+// status, the log and Sync/Cancel, and the Settings page.
+use std::cell::Cell;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
 use gpui::{
-    actions, div, prelude::*, px, size, App, Bounds, Context, Entity, FocusHandle, Font, KeyBinding, SharedString, Subscription,
-    TextRun, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    actions, div, prelude::*, px, relative, size, AnyElement, App, Bounds, Context, Entity, FocusHandle, Font, KeyBinding,
+    KeyDownEvent, SharedString, Subscription, Task, TextRun, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use lls_ui_gpui::core::{self, DialogKind, Field, Options, SettingsFile, MEDIA};
+use lls_ui_gpui::fit;
 use lls_ui_gpui::i18n::{self, tr};
+use lls_ui_gpui::run::{self, Run};
 
 use crate::theme::{self, Theme};
 use crate::widgets::{
-    self, Btn, CheckBox, Dropdown, IconButton, Radios, ScrollView, Section, Stepper, TextBox, TextBoxEvent,
+    self, Btn, CheckBox, Dropdown, IconButton, Radios, ScrollView, Section, Stepper, TextBox, TextBoxEvent, TextToggle,
 };
+use crate::winapi;
 
 actions!(lls_ui, [Tab, TabPrev]);
 #[cfg(feature = "drive")]
@@ -18,17 +28,51 @@ actions!(lls_ui_drive, [ToggleEngine]);
 
 /// Set when the window could not be opened: the process then exits non-zero.
 static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// LLS_UI_HIDDEN: the window sits off the desktop, so the fit must not pull it back.
+static HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The run that is live or was the last one: the view, the logoff hook and the code after run() share it.
+type Slot = Arc<Mutex<Option<Arc<Mutex<Run>>>>>;
 
 struct MainWindow {
     options: Options,
     file: SettingsFile,
+    root: PathBuf,
+    slot: Slot,
     stems_ready: bool,
     font: Option<&'static str>,
     focus: FocusHandle,
+    gear_focus: FocusHandle,
+    back_focus: FocusHandle,
     boxes: [Entity<TextBox>; 6], // in Field::ALL order
     dub_base: String,            // the dub the output was made for: what a typed dub is compared with
     browsing: bool,              // a file dialog is open
+    // what the Slint window's properties hold for a run
+    running: bool,
+    state: &'static str,
+    detail: String,
+    progress: f32,
+    stage: String,
+    episode: String,
+    seconds: i32,
+    run_batch: bool,
+    report_ready: bool,
+    show_log: bool,
+    log: String,
+    log_shown: bool,
+    poll: Option<Task<()>>, // dropping it stops the polling
+    // the Settings page
+    settings_open: bool,
+    cache_used: String,
+    cache_has: bool,
+    // the fit: the sections' content height, the last two fitted heights, a fit waiting for the window
+    content_h: Rc<Cell<f32>>,
+    want_key: Cell<(i32, bool, bool)>,
+    fitted: (f32, f32),
+    pending: bool,
     _appearance: Subscription,
+    _bounds: Subscription,
+    _visible: Subscription,
     _boxes: Vec<Subscription>,
     #[cfg(feature = "drive")]
     long: usize, // the test list of 24 items
@@ -38,8 +82,22 @@ fn slot(f: Field) -> usize {
     Field::ALL.iter().position(|x| *x == f).unwrap_or(0)
 }
 
+/// The last lines of a log: what the window shows.
+fn tail(log: &str) -> String {
+    let lines: Vec<&str> = log.lines().rev().take(run::LOG_SHOWN).collect();
+    lines.into_iter().rev().collect::<Vec<_>>().join("\n")
+}
+
 impl MainWindow {
-    fn new(options: Options, file: SettingsFile, stems_ready: bool, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(
+        options: Options,
+        file: SettingsFile,
+        root: PathBuf,
+        slot: Slot,
+        stems_ready: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         // gpui resets the title bar's scheme when the system's changes: apply ours again after it
@@ -48,6 +106,17 @@ impl MainWindow {
             window.defer(cx, |window, cx| theme::apply_caption(window, cx));
             cx.notify();
         });
+        // a fit that had to wait (not on screen yet, minimized, maximized) is tried again when the window changes
+        let _bounds = cx.observe_window_bounds(window, |t, window, cx| {
+            if t.pending {
+                t.fit_later(window, cx);
+            }
+        });
+        let _visible = cx.observe_window_visibility(window, |t, _, window, cx| {
+            if t.pending {
+                t.fit_later(window, cx);
+            }
+        });
         let mut subs = vec![];
         let boxes = Field::ALL.map(|f| {
             let b = cx.new(|cx| TextBox::new(window, cx));
@@ -55,16 +124,43 @@ impl MainWindow {
             subs.push(cx.subscribe_in(&b, window, move |this, _, ev: &TextBoxEvent, window, cx| this.box_event(f, ev, window, cx)));
             b
         });
+        let (cache_used, cache_has) = run::cache_usage(&root);
         MainWindow {
             font: i18n::ui_font(i18n::code(options.language)),
             dub_base: options.src_file.clone(),
             options,
             file,
+            root,
+            slot,
             stems_ready,
             focus,
+            gear_focus: cx.focus_handle().tab_stop(true),
+            back_focus: cx.focus_handle().tab_stop(true),
             boxes,
             browsing: false,
+            running: false,
+            state: "ready",
+            detail: String::new(),
+            progress: 0.,
+            stage: "start".into(),
+            episode: String::new(),
+            seconds: 0,
+            run_batch: false,
+            report_ready: false,
+            show_log: false,
+            log: String::new(),
+            log_shown: false,
+            poll: None,
+            settings_open: false,
+            cache_used,
+            cache_has,
+            content_h: Rc::new(Cell::new(0.)),
+            want_key: Cell::new((0, false, false)),
+            fitted: (0., 0.),
+            pending: true,
             _appearance,
+            _bounds,
+            _visible,
             _boxes: subs,
             #[cfg(feature = "drive")]
             long: 0,
@@ -74,6 +170,192 @@ impl MainWindow {
     fn save(&self) {
         if let Err(e) = self.file.save(&self.options) {
             eprintln!("settings: cannot save: {e}");
+        }
+    }
+
+    fn set_state(&mut self, state: &'static str, detail: String) {
+        self.state = state;
+        self.detail = detail;
+    }
+
+    fn live_run(&self) -> Option<Arc<Mutex<Run>>> {
+        self.slot.lock().unwrap().clone()
+    }
+
+    /// Sync: saves the choices, starts `lls` and polls it until it ends.
+    fn start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.running {
+            return;
+        }
+        self.settle_dub(window, cx);
+        self.progress = 0.;
+        self.stage = "start".into();
+        self.episode.clear();
+        self.seconds = 0;
+        self.report_ready = false;
+        match run::start_run(&self.options, &self.root, &self.file) {
+            Err((state, detail)) => self.set_state(state, detail),
+            Ok(r) => {
+                *self.slot.lock().unwrap() = Some(r); // the old run (finished) goes with its job
+                self.log_shown = false;
+                self.set_state("running", String::new());
+                self.run_batch = self.options.mode != 0;
+                self.running = true;
+                self.poll = Some(cx.spawn_in(window, async move |this, cx| {
+                    // only while a run is live: it ends after it has handed over how the run finished
+                    loop {
+                        cx.background_executor().timer(Duration::from_millis(100)).await;
+                        match this.update_in(cx, |t, _, cx| t.poll(cx)) {
+                            Ok(true) => {}
+                            _ => break,
+                        }
+                    }
+                }));
+            }
+        }
+        self.fit_later(window, cx);
+        cx.notify();
+    }
+
+    /// Cancel: the kill runs on its own thread (taskkill takes a moment); the run's worker reports the end.
+    fn cancel(&self) {
+        if let Some(r) = self.live_run() {
+            if r.lock().unwrap().running {
+                std::thread::spawn(move || run::cancel_run(&r));
+            }
+        }
+    }
+
+    /// What Slint's 100 ms timer does: the worker threads' results into the window. False: the run is over.
+    fn poll(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(run) = self.live_run() else { return false };
+        let mut r = run.lock().unwrap();
+        let mut changed = false;
+        // the log (up to 400k characters) only when it is visible and changed
+        if self.show_log && (r.log_dirty || !self.log_shown) {
+            self.log = tail(&r.log);
+            r.log_dirty = false;
+            changed = true;
+        }
+        self.log_shown = self.show_log;
+        let mut more = true;
+        let mut finished = false;
+        if r.dirty {
+            r.dirty = false;
+            self.progress = r.progress;
+            changed = true;
+            if let Some(f) = r.finished.take() {
+                self.seconds = f.seconds;
+                self.running = false;
+                finished = true;
+                self.set_state(f.state, f.detail);
+                self.report_ready = f.report_ready;
+                more = false;
+            } else if r.running {
+                self.stage = r.stage.clone();
+                self.episode = r.episode.clone();
+                self.seconds = r.started.map(|s| s.elapsed().as_secs() as i32).unwrap_or(0);
+            }
+        }
+        drop(r);
+        if finished {
+            (self.cache_used, self.cache_has) = run::cache_usage(&self.root); // not under the run's lock
+        }
+        if changed {
+            cx.notify();
+        }
+        more
+    }
+
+    fn toggle_log(&mut self, cx: &mut Context<Self>) {
+        self.show_log = !self.show_log;
+        // no poll while idle: the last run's log is read here
+        if self.show_log && !self.running {
+            if let Some(r) = self.live_run() {
+                let mut r = r.lock().unwrap();
+                self.log = tail(&r.log);
+                r.log_dirty = false;
+            }
+        }
+        self.log_shown = self.show_log;
+        cx.notify();
+    }
+
+    fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_open = true;
+        (self.cache_used, self.cache_has) = run::cache_usage(&self.root);
+        window.focus(&self.back_focus, cx);
+        cx.notify();
+    }
+
+    fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_open = false;
+        window.focus(&self.gear_focus, cx);
+        self.pending = true;
+        self.fit_later(window, cx);
+        cx.notify();
+    }
+
+    fn clear_cache(&mut self, cx: &mut Context<Self>) {
+        run::clear_cache(&self.root, self.running);
+        (self.cache_used, self.cache_has) = run::cache_usage(&self.root);
+        cx.notify();
+    }
+
+    /// Fits after the frame (a resize inside an update would reach the observers while the view is leased).
+    fn fit_later(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let this = cx.weak_entity();
+        window.defer(cx, move |window, cx| {
+            this.update(cx, |t, cx| t.fit(window, cx)).ok();
+        });
+    }
+
+    /// Resizes the window's height to what its content needs, unless the user chose another height, and
+    /// keeps it above the bottom of the screen. While maximized, minimized or not on screen it waits.
+    fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let frame = winapi::frame(window);
+        let content = self.content_h.get();
+        if self.settings_open
+            || content <= 0.
+            || window.is_maximized()
+            || window.is_fullscreen()
+            || frame.as_ref().is_some_and(|f| f.iconic)
+            || !window.is_visible()
+        {
+            self.pending = true;
+            return;
+        }
+        let view = window.viewport_size();
+        let (width, height) = (f32::from(view.width), f32::from(view.height));
+        if width <= 0. || height <= 0. {
+            self.pending = true;
+            return;
+        }
+        self.pending = false;
+        let (last, before) = self.fitted;
+        if fit::user_chose(height, last, before) {
+            return;
+        }
+        let show_detail = run::show_detail(self.state, &self.detail, self.run_batch);
+        let mut target = fit::wanted(content, self.show_log, fit::footer_h(show_detail));
+        let mut moved = None;
+        if let Some(f) = frame.as_ref().filter(|_| !HIDDEN.load(std::sync::atomic::Ordering::Relaxed)) {
+            let (top, t) = fit::keep_on_screen(target, window.scale_factor(), f.top, f.deco, f.screen_top, f.monitor_bottom);
+            if top != f.top {
+                moved = Some((f.left, top));
+            }
+            target = t;
+        }
+        self.fitted = (target, height);
+        if moved.is_some() || (target - height).abs() > 1. {
+            window.defer(cx, move |window, _| {
+                if let Some((x, y)) = moved {
+                    winapi::move_to(window, x, y);
+                }
+                if (target - height).abs() > 1. {
+                    window.resize(size(px(width), px(target)));
+                }
+            });
         }
     }
 
@@ -164,6 +446,114 @@ impl MainWindow {
     }
 }
 
+impl MainWindow {
+    /// The Settings page: a back row and the scrolling sections (Appearance, Voice separation, About).
+    fn settings_page(&mut self, c: theme::Colors, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let this = cx.entity();
+        let o = &self.options;
+        let running = self.running;
+        let names = |v: &[&'static str]| -> Vec<SharedString> { v.iter().map(|s| SharedString::from(*s)).collect() };
+        let row = || div().flex().flex_row().items_center().gap(px(10.));
+        let caption = |text: SharedString| div().flex_1().min_w(px(40.)).whitespace_nowrap().child(text);
+        let t = this.downgrade();
+
+        let back = IconButton::new("back", tr("Back"))
+            .focus_handle(self.back_focus.clone())
+            .glyph(div().text_size(px(16.)).text_color(c.text).child("←").into_any_element())
+            .on_click(move |window, cx| {
+                t.update(cx, |t, cx| t.close_settings(window, cx)).ok();
+            });
+        let head = div()
+            .flex()
+            .flex_row()
+            .flex_none()
+            .items_center()
+            .h(px(30.))
+            .gap(px(8.))
+            .child(back)
+            .child(div().text_size(px(18.)).font_weight(gpui::FontWeight::BOLD).child(tr("Settings")))
+            .into_any_element();
+
+        let t = this.downgrade();
+        let t2 = this.downgrade();
+        let appearance = Section::new(tr("Appearance"))
+            .child(
+                row().child(caption(tr("Theme").into())).child(
+                    Dropdown::new("theme", tr("Theme"), names(&[tr("System"), tr("Light"), tr("Dark")]), o.theme.max(0) as usize)
+                        .width(200.)
+                        .min_width(120.)
+                        .on_select(move |i, window, cx| {
+                            t.update(cx, |t, cx| {
+                                t.options.theme = i as i32;
+                                Theme::set_choice(i as i32, cx);
+                                window.defer(cx, |window, cx| theme::apply_caption(window, cx));
+                                t.save();
+                                cx.notify();
+                            })
+                            .ok();
+                        }),
+                ),
+            )
+            .child(
+                row().child(caption(tr("Language").into())).child(
+                    Dropdown::new(
+                        "language",
+                        tr("Language"),
+                        i18n::LANGUAGES.iter().map(|l| SharedString::from(l.1)).collect(),
+                        o.language.max(0) as usize,
+                    )
+                    .width(200.)
+                    .min_width(120.)
+                    .on_select(move |i, _, cx| {
+                        t2.update(cx, |t, cx| {
+                            t.options.language = i as i32;
+                            i18n::set_language(i as i32);
+                            t.font = i18n::ui_font(i18n::code(i as i32));
+                            t.save();
+                            cx.notify();
+                        })
+                        .ok();
+                    }),
+                ),
+            );
+
+        let t = this.downgrade();
+        let voices = Section::new(tr("Voice separation"))
+            .child(div().flex().flex_row().child(
+                CheckBox::new("stem-cache", tr("Keep separated voices for faster repeats"), o.stem_cache)
+                    .enabled(!running)
+                    .on_change(setter(&this, |o, v| o.stem_cache = v)),
+            ))
+            .child(
+                row().child(caption(tr("Cache size (GB)").into())).child(
+                    Stepper::new("stem-cache-gb", tr("Cache size (GB)"), o.stem_cache_gb, 1, 1000)
+                        .enabled(o.stem_cache && !running)
+                        .on_change(setter(&this, |o, v: i32| o.stem_cache_gb = v)),
+                ),
+            )
+            .child(
+                row()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(40.))
+                            .text_color(c.dim)
+                            .child(tr("In use: {} GB").replacen("{}", &self.cache_used, 1)),
+                    )
+                    .child(Btn::new("clear-cache", tr("Clear cache")).enabled(!running && self.cache_has).on_click(move |_, cx| {
+                        t.update(cx, |t, cx| t.clear_cache(cx)).ok();
+                    })),
+            );
+
+        let about = Section::new(tr("About"))
+            .child(div().flex().justify_center().font_weight(gpui::FontWeight::BOLD).child("LosslessSync"))
+            .child(div().flex().justify_center().text_center().text_color(c.dim).child(tr("Syncs a dub to the original release.")))
+            .child(div().flex().justify_center().text_color(c.dim).child(tr("MIT license")));
+
+        vec![head, ScrollView::new("settings-sections").child(appearance).child(voices).child(about).into_any_element()]
+    }
+}
+
 /// A callback that sets one option from a widget's value and redraws.
 fn setter<T: 'static>(
     this: &Entity<MainWindow>,
@@ -195,7 +585,7 @@ impl Render for MainWindow {
         let c = theme::colors(cx);
         let this = cx.entity();
         let o = &self.options;
-        let running = false; // phase 3
+        let running = self.running;
         let stems = o.pitch == 0 && o.engine == 0; // only "keep" uses the engine
         let folder = o.mode == 1;
         let names = |v: &[&'static str]| -> Vec<SharedString> { v.iter().map(|s| SharedString::from(*s)).collect() };
@@ -360,22 +750,197 @@ impl Render for MainWindow {
             ))
         });
 
-        let top = div()
-            .flex()
-            .flex_row()
+        let top = {
+            let t = this.downgrade();
+            div()
+                .flex()
+                .flex_row()
+                .flex_none()
+                .items_center()
+                .justify_between()
+                .h(px(30.))
+                .child(
+                    Radios::new("mode", "", tr("One episode"), tr("Folder"), o.mode)
+                        .enabled(!running)
+                        .on_change(setter(&this, |o, v: i32| o.mode = v)),
+                )
+                .child(
+                    IconButton::new("settings", tr("Settings"))
+                        .glyph(widgets::gear(c.dim))
+                        .focus_handle(self.gear_focus.clone())
+                        .on_click(move |window, cx| {
+                            t.update(cx, |t, cx| t.open_settings(window, cx)).ok();
+                        }),
+                )
+        };
+
+        let show_detail = run::show_detail(self.state, &self.detail, self.run_batch);
+        let has_run = run::has_run(self.state);
+        // the wanted height changed (a toggled log, a detail line): fit after this frame
+        let key = (self.content_h.get().round() as i32, self.show_log, show_detail);
+        if self.want_key.get() != key {
+            self.want_key.set(key);
+            self.fit_later(window, cx);
+        }
+        let content = self.content_h.clone();
+        let t = this.downgrade();
+        let sections = ScrollView::new("sections")
+            .on_content_height(move |h, window, cx| {
+                content.set(f32::from(h));
+                let t = t.clone();
+                window.defer(cx, move |window, cx| {
+                    t.update(cx, |t, cx| t.fit(window, cx)).ok();
+                });
+            })
+            .child(reference)
+            .child(dub)
+            .child(output)
+            .child(options);
+
+        // the latest lines, anchored at the bottom (a batch's full logs are in its output folder)
+        let log_panel = div()
+            .relative()
             .flex_none()
-            .items_center()
-            .justify_between()
-            .h(px(30.))
+            .h(px(150.))
+            .rounded(px(2.))
+            .bg(c.edit)
+            .overflow_hidden()
             .child(
-                Radios::new("mode", "", tr("One episode"), tr("Folder"), o.mode)
-                    .enabled(!running)
-                    .on_change(setter(&this, |o, v: i32| o.mode = v)),
+                div()
+                    .absolute()
+                    .left(px(10.))
+                    .right(px(10.))
+                    .top(px(8.))
+                    .bottom(px(8.))
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .justify_end()
+                    .font_family("Consolas")
+                    .text_color(c.dim)
+                    .whitespace_nowrap()
+                    .children(
+                        self.log
+                            .lines()
+                            .rev()
+                            .take(12)
+                            .collect::<Vec<_>>()
+                            .into_iter()
+                            .rev()
+                            .map(|l| div().flex_none().h(px(17.)).child(if l.is_empty() { " " } else { l }.to_string())),
+                    ),
             )
-            .child(IconButton::new("settings", tr("Settings"))
-                    .glyph(widgets::gear(c.dim))
-                    // the Settings page comes with phase 3
-                    .on_click(|_, _| {}));
+            .child(div().absolute().inset_0().rounded(px(2.)).border_1().border_color(c.panel_line));
+
+        // the status and the progress bar on the left, the buttons on the right; the detail under them
+        let status = run::status_text(self.state, self.progress, &self.episode, &self.stage, self.seconds);
+        let (tw, tc) = (this.downgrade(), this.downgrade());
+        let footer = div()
+            .flex_none()
+            .h(px(fit::footer_h(show_detail)))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_none()
+                    .h(px(30.))
+                    .gap(px(10.))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(6.))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .flex_none()
+                                    .h(px(20.))
+                                    .gap(px(8.))
+                                    .child(div().flex_1().min_w_0().truncate().child(status))
+                                    .when(has_run || self.show_log, |d| {
+                                        d.child(TextToggle::new("show-log", tr("Show log"), self.show_log).on_toggle(move |_, cx| {
+                                            tw.update(cx, |t, cx| t.toggle_log(cx)).ok();
+                                        }))
+                                    }),
+                            )
+                            // the rail only while a sync runs; its room stays, so nothing moves
+                            .child(
+                                div()
+                                    .relative()
+                                    .flex_none()
+                                    .h(px(4.))
+                                    .rounded(px(2.))
+                                    .when(running, |d| {
+                                        d.bg(c.track).child(
+                                            div()
+                                                .absolute()
+                                                .top_0()
+                                                .left_0()
+                                                .h_full()
+                                                .w(relative(self.progress.clamp(0., 1.)))
+                                                .rounded(px(2.))
+                                                .bg(c.accent),
+                                        )
+                                    }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(6.))
+                            .when(has_run && !running, |d| {
+                                let t = this.downgrade();
+                                d.child(Btn::new("open-folder", tr("Open folder")).on_click(move |_, cx| {
+                                    t.update(cx, |t, _| {
+                                        let dir = t.live_run().and_then(|r| r.lock().unwrap().out_dir.clone());
+                                        if let Some(d) = dir.filter(|d| d.is_dir()) {
+                                            run::open_path(&d);
+                                        }
+                                    })
+                                    .ok();
+                                }))
+                            })
+                            .when(self.report_ready && !running, |d| {
+                                let t = this.downgrade();
+                                d.child(Btn::new("open-report", tr("Open report")).on_click(move |_, cx| {
+                                    t.update(cx, |t, _| {
+                                        let p = t.live_run().and_then(|r| r.lock().unwrap().report.clone());
+                                        if let Some(p) = p.filter(|p| p.is_file()) {
+                                            run::open_path(&p);
+                                        }
+                                    })
+                                    .ok();
+                                }))
+                            })
+                            .child(
+                                Btn::new("sync", if running { tr("Cancel") } else { tr("Sync") })
+                                    .primary(!running)
+                                    .on_click(move |window, cx| {
+                                        tc.update(cx, |t, cx| {
+                                            if t.running {
+                                                t.cancel();
+                                            } else {
+                                                t.start(window, cx);
+                                            }
+                                        })
+                                        .ok();
+                                    }),
+                            ),
+                    ),
+            )
+            .when(show_detail, |d| {
+                d.child(div().flex_none().h(px(30.)).overflow_hidden().text_color(c.dim).line_clamp(2).child(self.detail.clone()))
+            });
 
         let mut root = div()
             .id("root")
@@ -390,6 +955,14 @@ impl Render for MainWindow {
                 window.focus_prev(cx);
                 t.select_focused(window, cx);
             }))
+            // Esc closes the Settings page (an open dropdown takes it first and stops it)
+            .on_key_down(cx.listener(|t, e: &KeyDownEvent, window, cx| {
+                if t.settings_open && e.keystroke.key == "escape" {
+                    widgets::set_keyboard(true, cx);
+                    t.close_settings(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -397,9 +970,13 @@ impl Render for MainWindow {
             .gap(px(8.))
             .bg(c.window)
             .text_color(c.text)
-            .text_size(px(13.))
-            .child(top)
-            .child(ScrollView::new("sections").child(reference).child(dub).child(output).child(options));
+            .text_size(px(13.));
+        // the Settings page covers the window: the main content is not rendered, so it leaves the tab order
+        root = if self.settings_open {
+            root.children(self.settings_page(c, cx))
+        } else {
+            root.child(top).child(sections).when(self.show_log, |d| d.child(log_panel)).child(footer)
+        };
         #[cfg(feature = "drive")]
         {
             root = root.on_action(cx.listener(|t, _: &ToggleEngine, _, cx| {
@@ -414,11 +991,14 @@ impl Render for MainWindow {
     }
 }
 
-pub fn run() {
+pub fn run(hidden: bool) {
+    HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
     let root = core::repo_root();
     let (file, options) = SettingsFile::load(core::settings_path(&root));
     i18n::set_language(options.language);
     let stems_ready = core::stems_ready(&root);
+    let slot: Slot = Arc::default();
+    let after = slot.clone();
     application().run(move |cx: &mut App| {
         cx.bind_keys([KeyBinding::new("tab", Tab, None), KeyBinding::new("shift-tab", TabPrev, None)]);
         widgets::bind_keys(cx);
@@ -436,12 +1016,17 @@ pub fn run() {
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(560.), px(300.))),
+                focus: !hidden,
                 titlebar: Some(TitlebarOptions { title: Some("LosslessSync".into()), ..Default::default() }),
                 ..Default::default()
             },
             move |window, cx| {
                 Theme::install(theme_choice, window, cx);
-                let view = cx.new(|cx| MainWindow::new(options, file, stems_ready, window, cx));
+                // gpui refuses bounds outside the display, so the window is made normally (no focus) and moved away at once
+                if hidden {
+                    winapi::move_to(window, winapi::virtual_left() - 800, 100);
+                }
+                let view = cx.new(|cx| MainWindow::new(options, file, root, slot.clone(), stems_ready, window, cx));
                 // the options are saved when the window is asked to close, a typed dub settled first
                 let saved = view.clone();
                 window.on_window_should_close(cx, move |window, cx| {
@@ -451,6 +1036,51 @@ pub fn run() {
                     });
                     true
                 });
+                // Runs on every quit. At logoff gpui exits the process right after it, so run() never returns and
+                // the windows still exist: save, stop the sync and wait for its temp folder to go. After a normal
+                // close there is no window left: it was saved in on_window_should_close and the code after run() waits.
+                let (quit_view, quit_slot) = (view.clone(), slot);
+                cx.on_app_quit(move |cx| {
+                    if !cx.windows().is_empty() {
+                        quit_view.read(cx).save();
+                        let live = quit_slot.lock().unwrap().clone();
+                        if let Some(r) = live {
+                            run::shutdown(&r, Duration::from_secs(3));
+                        }
+                    }
+                    async {}
+                })
+                .detach();
+                // automated checks: LLS_UI_AUTOSTART=1 starts with the saved choices once the window is up
+                if std::env::var_os("LLS_UI_AUTOSTART").is_some() {
+                    let v = view.downgrade();
+                    window
+                        .spawn(cx, async move |cx| {
+                            cx.background_executor().timer(Duration::from_millis(500)).await;
+                            cx.update(|window, cx| {
+                                v.update(cx, |t, cx| {
+                                    t.show_log = true;
+                                    t.start(window, cx);
+                                })
+                                .ok();
+                            })
+                            .ok();
+                        })
+                        .detach();
+                }
+                // and LLS_UI_CANCEL_AFTER=SECONDS presses Cancel then
+                if let Some(s) = std::env::var("LLS_UI_CANCEL_AFTER").ok().and_then(|v| v.parse::<u64>().ok()) {
+                    let v = view.downgrade();
+                    window
+                        .spawn(cx, async move |cx| {
+                            cx.background_executor().timer(Duration::from_secs(s)).await;
+                            cx.update(|_, cx| {
+                                v.update(cx, |t, _| t.cancel()).ok();
+                            })
+                            .ok();
+                        })
+                        .detach();
+                }
                 #[cfg(feature = "drive")]
                 crate::drive::start(window, cx);
                 // the window's own handle is made with it: set the title bar once it is there
@@ -466,8 +1096,15 @@ pub fn run() {
             }
         })
         .detach();
-        cx.activate(true);
+        if !hidden {
+            cx.activate(true);
+        }
     });
+    // closing the window while a sync runs stops it too, and waits for its tmp folder to go
+    let live = after.lock().unwrap().clone();
+    if let Some(r) = live {
+        run::shutdown(&r, Duration::from_secs(10));
+    }
     if FAILED.load(std::sync::atomic::Ordering::Relaxed) {
         std::process::exit(1);
     }

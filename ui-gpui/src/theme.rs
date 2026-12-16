@@ -24,6 +24,7 @@ pub struct Colors {
     pub mark: Rgba, // the border of an unchecked box
     pub popup: Rgba,
     pub pick: Rgba, // the highlighted list item
+    pub track: Rgba, // the progress bar's rail
 }
 
 impl Colors {
@@ -50,6 +51,7 @@ impl Colors {
             mark: c(0x9a9a9a, 0x6b6b6b),
             popup: c(0x2c2c2c, 0xfcfcfc),
             pick: rgba(if dark { 0xffffff14 } else { 0x0000000d }),
+            track: c(0x404040, 0xd6d6d6),
         }
     }
 }
@@ -87,6 +89,11 @@ fn is_dark(a: WindowAppearance) -> bool {
 impl Theme {
     pub fn install(choice: i32, window: &Window, cx: &mut App) {
         cx.set_global(Theme { choice, system_dark: is_dark(window.appearance()), forced: forced_scheme() });
+    }
+
+    /// The Settings page's choice (0 system, 1 light, 2 dark).
+    pub fn set_choice(choice: i32, cx: &mut App) {
+        cx.global_mut::<Theme>().choice = choice;
     }
 
     pub fn dark(&self) -> bool {

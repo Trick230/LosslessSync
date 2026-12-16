@@ -6,8 +6,14 @@
 mod drive;
 mod theme;
 mod widgets;
+mod winapi;
 mod window;
 
 fn main() {
-    window::run();
+    // test-only (drive builds): LLS_UI_HIDDEN=1 opens the window off the desktop, without focus
+    #[cfg(feature = "drive")]
+    let hidden = std::env::var_os("LLS_UI_HIDDEN").is_some();
+    #[cfg(not(feature = "drive"))]
+    let hidden = false;
+    window::run(hidden);
 }
