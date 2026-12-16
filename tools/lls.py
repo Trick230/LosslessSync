@@ -87,7 +87,7 @@ XWIN_EXE_SHA = "1e611e167e4cd79478c523229e49f97dbeb0f5f9e2ae373cc360c5075a48690a
 MSVC_SDK, MSVC_CRT = "10.0.26100", "14.44.17.14"
 MSVC_LICENSE = "https://go.microsoft.com/fwlink/?LinkId=2086102"
 MSVC_TRIPLE = "x86_64-pc-windows-msvc"
-UI_BIN = "lls-ui-gpui"          # the crate's binary; copied to bin/lls-ui
+UI_BIN = "lls-ui"          # the crate's binary; copied to bin/lls-ui
 RUST_HOST = {"windows-x64": "x86_64-pc-windows-gnu", "windows-arm64": "aarch64-pc-windows-msvc",
              "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu"}
 STEMS_TORCH = "torch==2.14.1"     # variant from torch_variant(): cu132, cu130, cu126, xpu,
@@ -544,7 +544,7 @@ def check_no_whitespace() -> None:
 
 
 def fxc_paths() -> tuple[str, str]:
-    return os.path.join(ROOT, "ui-gpui", "fxc-shim", "fxc.c"), os.path.join(BIN, "fxc.exe")
+    return os.path.join(ROOT, "ui", "fxc-shim", "fxc.c"), os.path.join(BIN, "fxc.exe")
 
 
 def msvc_sdk_ready() -> bool:
@@ -958,7 +958,7 @@ def lint() -> int:
 
 
 def ui_exe() -> str | None:
-    """The native window (ui-gpui/, Rust + GPUI): `lls ui-build` puts it in .lls/<platform>/bin
+    """The native window (ui/, Rust + GPUI): `lls ui-build` puts it in .lls/<platform>/bin
     with a lls-ui.kind stamp (an older Slint build there has none and is not used)."""
     exe = os.path.join(BIN, "lls-ui" + EXE)
     try:
@@ -982,9 +982,9 @@ def ui_build(args: list[str]) -> int:
         setup_msvc_sdk()
     env = ui_env()
     target = [] if PLAT == "windows-arm64" else ["--target", MSVC_TRIPLE if PLAT == "windows-x64" else RUST_HOST[PLAT]]
-    manifest = os.path.join(ROOT, "ui-gpui", "Cargo.toml")
+    manifest = os.path.join(ROOT, "ui", "Cargo.toml")
     rc = subprocess.call([exe, sub, "--release", "--locked", "--manifest-path", manifest, *target, *args],
-                         cwd=os.path.join(ROOT, "ui-gpui"), env=env)
+                         cwd=os.path.join(ROOT, "ui"), env=env)
     plain = sub == "build" and all(a in ("-v", "-vv", "-q", "--verbose", "--quiet", "--offline") for a in args)
     built = os.path.join(env["CARGO_TARGET_DIR"], *target[1:], "release", UI_BIN + EXE)
     if rc == 0 and sub == "build":

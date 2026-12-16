@@ -1,5 +1,5 @@
 [package]
-name = "lls-ui-gpui"
+name = "lls-ui"
 version = "0.1.0"
 edition = "2021"
 description = "Native front end for LosslessSync on GPUI: picks files and options, runs the lls CLI, shows its progress"
