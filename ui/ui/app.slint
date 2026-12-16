@@ -1107,7 +1107,8 @@ export component AppWindow inherits Window {
                     Rectangle {
                         height: 4px;
                         border-radius: 2px;
-                        background: Theme.track;
+                        // the rail only while a sync runs; its room stays, so nothing moves
+                        background: root.running ? Theme.track : transparent;
                         if root.running: Rectangle {
                             x: 0px;
                             width: parent.width * clamp(root.progress, 0, 1);
