@@ -1,0 +1,785 @@
+// The window's state and rules without any GUI: the options, their settings file, the `lls`
+// command line they make and the path helpers. Copied from ui/src/main.rs (same behaviour).
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use crate::i18n::{self, LANGUAGES};
+
+pub const PITCH: [&str; 2] = ["keep", "resample"];
+// engines by name (no silent fallback), so the window says what runs; index 0 is the default
+pub const ENGINE: [&str; 4] = ["stems", "signalsmith", "wsola", "rubberband"];
+/// Frame rates of the speed choices as exact fractions; index 0 is 23.976 (the window's 0 is Automatic).
+pub const RATES: [(u64, u64); 3] = [(24000, 1001), (24, 1), (25, 1)];
+pub const BIT_DEPTH: [&str; 3] = ["16", "24", "32f"];
+/// Hz of the sample rate choices; index 0 keeps the dub's.
+pub const SAMPLE_RATE: [u32; 4] = [0, 44100, 48000, 96000];
+// the default first; saved as `missing` (the older `fill` key had silence, ref, me)
+pub const FILL: [&str; 3] = ["me", "ref", "silence"];
+pub const FORMAT: [&str; 2] = ["flac", "wav"];
+
+/// Everything the window saves; the choices are indices into the tables above.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    pub language: i32, // index into LANGUAGES
+    pub mode: i32,     // 0: one episode, 1: a folder (batch)
+    pub ref_file: String,
+    pub src_file: String,
+    pub out_file: String, // empty: next to the dub
+    pub ref_dir: String,
+    pub src_dir: String,
+    pub out_dir: String,
+    pub jobs: i32,
+    pub pitch: i32,
+    pub engine: i32,
+    pub ref_speed: i32,
+    pub dub_speed: i32,
+    pub fill: i32,
+    pub format: i32,
+    pub bit_depth: i32,
+    pub sample_rate: i32,
+    pub loudness: bool,
+    pub verify_deep: bool,
+    pub enhance: bool,
+    pub stem_cache: bool,
+    pub stem_cache_gb: i32,
+    pub theme: i32, // 0 system, 1 light, 2 dark
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            language: 0,
+            mode: 0,
+            ref_file: String::new(),
+            src_file: String::new(),
+            out_file: String::new(),
+            ref_dir: String::new(),
+            src_dir: String::new(),
+            out_dir: String::new(),
+            jobs: 1,
+            pitch: 1,
+            engine: 0,
+            ref_speed: 0,
+            dub_speed: 0,
+            fill: 0,
+            format: 0,
+            bit_depth: 1,
+            sample_rate: 0,
+            loudness: true,
+            verify_deep: false,
+            enhance: false,
+            stem_cache: true,
+            stem_cache_gb: 10,
+            theme: 0,
+        }
+    }
+}
+
+impl Options {
+    /// The options a settings file holds, older versions migrated; what is missing or invalid
+    /// keeps its default.
+    pub fn from_map(s: &HashMap<String, String>) -> Options {
+        let mut o = Options::default();
+        let int = |k: &str, max: i32| s.get(k).and_then(|v| v.parse::<i32>().ok()).filter(|v| (0..max).contains(v));
+        let boolean = |k: &str| s.get(k).map(|v| v == "true");
+        let text = |k: &str| s.get(k).cloned();
+        let version = s.get("settings").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
+        o.language = s.get("language").and_then(|v| LANGUAGES.iter().position(|(c, _)| c == v)).unwrap_or(0) as i32;
+        if let Some(v) = int("mode", 2) { o.mode = v }
+        if let Some(v) = text("ref-file") { o.ref_file = v }
+        if let Some(v) = text("src-file") { o.src_file = v }
+        if let Some(v) = text("out-file") { o.out_file = v }
+        if let Some(v) = text("ref-dir") { o.ref_dir = v }
+        if let Some(v) = text("src-dir") { o.src_dir = v }
+        if let Some(v) = text("out-dir") { o.out_dir = v }
+        if let Some(v) = int("jobs", 9).filter(|v| *v >= 1) { o.jobs = v }
+        // before `settings=3`: more formats, a speed list, an automatic pitch and an MKV switch
+        if version < 3 {
+            let old = |k: &str| s.get(k).and_then(|v| v.parse::<i32>().ok());
+            if let Some(f) = old("format") {
+                o.format = if f >= 2 { 0 } else { f.max(0) };
+                if f >= 2 && !o.out_file.trim().is_empty() {
+                    o.out_file = Path::new(&o.out_file).with_extension(o.ext()).to_string_lossy().into_owned();
+                }
+            }
+            if let Some(p) = old("pitch") {
+                o.pitch = i32::from(p != 1);
+            }
+            // old speeds: auto, pal, pal24, ntsc, 1 -> (reference, dub); 1 is the first rate, 2 the second...
+            let (r, d) = match old("speed") {
+                Some(1) => (1, 3),
+                Some(2) => (2, 3),
+                Some(3) => (3, 1),
+                Some(4) => (3, 3),
+                _ => (0, 0),
+            };
+            if old("speed").is_some() {
+                o.ref_speed = r;
+                o.dub_speed = d;
+            }
+        } else {
+            if let Some(v) = int("pitch", PITCH.len() as i32) { o.pitch = v }
+            if let Some(v) = int("format", FORMAT.len() as i32) { o.format = v }
+        }
+        if let Some(v) = int("engine", ENGINE.len() as i32) {
+            // before `settings=4` the list was signalsmith, stems, ...: both now start on stems
+            o.engine = if version < 4 { [0, 0, 2, 3][v as usize] } else { v };
+        }
+        if let Some(v) = int("ref-speed", RATES.len() as i32 + 1) { o.ref_speed = v }
+        if let Some(v) = int("dub-speed", RATES.len() as i32 + 1) { o.dub_speed = v }
+        if let Some(v) = int("missing", FILL.len() as i32) {
+            o.fill = v;
+        } else if let Some(v) = int("fill", FILL.len() as i32) {
+            o.fill = [2, 1, 0][v as usize];
+        }
+        if let Some(v) = int("bit-depth", BIT_DEPTH.len() as i32) { o.bit_depth = v }
+        if let Some(v) = int("sample-rate", SAMPLE_RATE.len() as i32) { o.sample_rate = v }
+        if let Some(v) = boolean("loudness") { o.loudness = v }
+        if let Some(v) = boolean("verify-deep") { o.verify_deep = v }
+        if let Some(v) = boolean("enhance") { o.enhance = v }
+        if let Some(v) = boolean("stem-cache") { o.stem_cache = v }
+        if let Some(v) = int("stem-cache-gb", 1001).filter(|v| *v >= 1) { o.stem_cache_gb = v }
+        if let Some(v) = int("theme", 3) { o.theme = v }
+        // settings from before `settings=2` stored the default output path (of a dub that may be
+        // gone since); empty now means "next to the dub": clear a "_synced" one, once
+        if !s.contains_key("settings") {
+            let stem = Path::new(o.out_file.trim()).file_stem().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+            if stem.ends_with("_synced") {
+                o.out_file.clear();
+            }
+        }
+        o
+    }
+
+    /// Combinations the window cannot produce: 32-bit float is WAV only, so FLAC has no bit
+    /// depth 2 (a saved file may say otherwise).
+    pub fn clamp(&mut self) {
+        if self.format == 0 && self.bit_depth > 1 {
+            self.bit_depth = 1;
+        }
+    }
+
+    /// The settings file's lines, in file order.
+    fn to_text(&self) -> String {
+        let s = [
+            ("language", i18n::code(self.language).to_string()),
+            ("mode", self.mode.to_string()),
+            ("ref-file", self.ref_file.clone()),
+            ("src-file", self.src_file.clone()),
+            ("out-file", self.out_file.clone()),
+            ("ref-dir", self.ref_dir.clone()),
+            ("src-dir", self.src_dir.clone()),
+            ("out-dir", self.out_dir.clone()),
+            ("jobs", self.jobs.to_string()),
+            ("pitch", self.pitch.to_string()),
+            ("engine", self.engine.to_string()),
+            ("ref-speed", self.ref_speed.to_string()),
+            ("dub-speed", self.dub_speed.to_string()),
+            ("missing", self.fill.to_string()),
+            ("format", self.format.to_string()),
+            ("bit-depth", self.bit_depth.to_string()),
+            ("sample-rate", self.sample_rate.to_string()),
+            ("loudness", self.loudness.to_string()),
+            ("verify-deep", self.verify_deep.to_string()),
+            ("enhance", self.enhance.to_string()),
+            ("stem-cache", self.stem_cache.to_string()),
+            ("stem-cache-gb", self.stem_cache_gb.to_string()),
+            ("theme", self.theme.to_string()),
+            ("settings", "4".to_string()),
+        ];
+        s.iter().map(|(k, v)| format!("{k}={}\n", v.replace('\n', " "))).collect()
+    }
+
+    /// The output's extension, from the format choice.
+    pub fn ext(&self) -> &'static str {
+        pick(&FORMAT, self.format)
+    }
+}
+
+/// The settings file. One that exists but cannot be read is never written over: it may hold
+/// settings a later run could read.
+pub struct SettingsFile {
+    path: PathBuf,
+    writable: bool,
+}
+
+impl SettingsFile {
+    /// Reads the file at `path`; none yet is fine (defaults). The options come back clamped.
+    pub fn load(path: PathBuf) -> (SettingsFile, Options) {
+        // a symlinked file is written through, not replaced by a plain one
+        let path = std::fs::canonicalize(&path).unwrap_or(path);
+        let (text, writable) = match std::fs::read_to_string(&path) {
+            Ok(t) => (t, true),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => (String::new(), true),
+            Err(e) => {
+                eprintln!("settings: cannot read {}: {e}", path.display());
+                (String::new(), false)
+            }
+        };
+        let map: HashMap<String, String> = text
+            .lines()
+            .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
+            .collect();
+        let mut o = Options::from_map(&map);
+        o.clamp();
+        (SettingsFile { path, writable }, o)
+    }
+
+    /// Writes the options through a temporary file and a rename, so a crash leaves the old
+    /// file whole. Ok(false): not written, the file could not be read at load.
+    pub fn save(&self, o: &Options) -> io::Result<bool> {
+        if !self.writable {
+            return Ok(false);
+        }
+        if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut tmp = self.path.clone().into_os_string();
+        tmp.push(".tmp");
+        let tmp = PathBuf::from(tmp);
+        std::fs::write(&tmp, o.to_text()).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })?;
+        std::fs::rename(&tmp, &self.path).inspect_err(|_| {
+            let _ = std::fs::remove_file(&tmp);
+        })?;
+        Ok(true)
+    }
+}
+
+/// The repo: LLS_ROOT, else the first folder above this executable (or the current one) that
+/// holds tools/lls.py.
+pub fn repo_root() -> PathBuf {
+    if let Some(r) = std::env::var("LLS_ROOT").ok().filter(|r| !r.is_empty()) {
+        return PathBuf::from(r);
+    }
+    let mut starts = vec![];
+    if let Ok(exe) = std::env::current_exe() {
+        starts.push(exe);
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        starts.push(cwd);
+    }
+    for s in starts {
+        for dir in s.ancestors() {
+            if dir.join("tools").join("lls.py").is_file() {
+                return dir.to_path_buf();
+            }
+        }
+    }
+    std::env::current_dir().unwrap_or_default()
+}
+
+pub fn platform() -> &'static str {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "aarch64") => "windows-arm64",
+        ("windows", _) => "windows-x64",
+        (_, "aarch64") => "linux-arm64",
+        _ => "linux-x64",
+    }
+}
+
+pub fn local(root: &Path) -> PathBuf {
+    root.join(".lls").join(platform())
+}
+
+pub fn stems_ready(root: &Path) -> bool {
+    let sep = local(root).join("venv-sep");
+    sep.join("Scripts").join("python.exe").is_file() || sep.join("bin").join("python").is_file()
+}
+
+/// .lls/ui-settings.txt; LLS_UI_SETTINGS names another file (automated checks).
+pub fn settings_path(root: &Path) -> PathBuf {
+    if let Some(p) = std::env::var_os("LLS_UI_SETTINGS") {
+        return PathBuf::from(p);
+    }
+    root.join(".lls").join("ui-settings.txt")
+}
+
+/// The stem cache folder (see losslesssync/stretch/stems.py).
+pub fn cache_dir(root: &Path) -> PathBuf {
+    root.join(".lls").join("stem-cache")
+}
+
+/// `<64 lowercase hex>.flac`: what the stem cache stores (losslesssync/stretch/stem_cache.py).
+pub fn is_cache_file(name: &str) -> bool {
+    name.strip_suffix(".flac")
+        .is_some_and(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+pub fn abs(p: &str) -> String {
+    std::path::absolute(p.trim()).map(|a| a.to_string_lossy().into_owned()).unwrap_or_else(|_| p.trim().to_string())
+}
+
+fn pick(table: &[&'static str], i: i32) -> &'static str {
+    table[i.clamp(0, table.len() as i32 - 1) as usize]
+}
+
+/// A pasted "Copy as path" value without its quotes; anything else unchanged.
+pub fn clean_path(p: &str) -> &str {
+    let t = p.trim();
+    if t.chars().count() >= 2 && t.starts_with('"') && t.ends_with('"') {
+        t[1..t.len() - 1].trim()
+    } else {
+        p
+    }
+}
+
+/// `name_synced.EXT` next to the source.
+pub fn default_output(src: &str, ext: &str) -> String {
+    let p = Path::new(src);
+    let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    p.with_file_name(format!("{stem}_synced.{ext}")).to_string_lossy().into_owned()
+}
+
+/// `..` and `.` folded away without touching the disk.
+pub fn lexical(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::ParentDir => {
+                if !out.pop() {
+                    out.push(c);
+                }
+            }
+            std::path::Component::CurDir => {}
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A path as the disk spells it: canonical when it exists, else its parent canonical plus the
+/// file name, else folded lexically.
+pub fn resolved(p: &str) -> PathBuf {
+    let path = Path::new(p);
+    if let Ok(c) = std::fs::canonicalize(path) {
+        return c;
+    }
+    let l = lexical(path);
+    if let (Some(parent), Some(name)) = (l.parent(), l.file_name()) {
+        if let Ok(c) = std::fs::canonicalize(parent) {
+            return c.join(name);
+        }
+    }
+    l
+}
+
+/// Two paths name the same file (on Windows without regard to case or slash direction).
+pub fn same_path(a: &str, b: &str) -> bool {
+    let (a, b) = (resolved(a).to_string_lossy().into_owned(), resolved(b).to_string_lossy().into_owned());
+    if cfg!(windows) {
+        a.replace('/', "\\").to_lowercase() == b.replace('/', "\\").to_lowercase()
+    } else {
+        a == b
+    }
+}
+
+/// What a one-episode run writes, from the absolute reference, dub and output: the output and
+/// the report. Neither may be the reference or the dub (Err: the state that says so).
+pub fn plan_outputs(r: &str, s: &str, o: &str) -> Result<(String, PathBuf), &'static str> {
+    let input = |p: &str| same_path(p, r) || same_path(p, s);
+    if input(o) {
+        return Err("same-file");
+    }
+    let report = format!("{}.html", Path::new(o).with_extension("").display());
+    if input(&report) || same_path(&report, o) {
+        return Err("same-file");
+    }
+    Ok((o.to_string(), PathBuf::from(report)))
+}
+
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// `--speed` from the reference's and the dub's frame rate (0: Automatic, then 1..=3 index
+/// RATES): auto, 1 when equal, else the exact reduced fraction dub / reference.
+pub fn speed_arg(r: i32, d: i32) -> String {
+    if r <= 0 || d <= 0 {
+        return "auto".into();
+    }
+    if r == d {
+        return "1".into();
+    }
+    let (rn, rd) = RATES[(r as usize - 1).min(RATES.len() - 1)];
+    let (dn, dd) = RATES[(d as usize - 1).min(RATES.len() - 1)];
+    let (n, m) = (dn * rd, dd * rn);
+    let g = gcd(n, m);
+    format!("{}/{}", n / g, m / g)
+}
+
+/// The lls arguments for the options, the report it will write and the output folder;
+/// Err: the state that says what is missing.
+pub fn build_args(o: &Options) -> Result<(Vec<String>, PathBuf, PathBuf), &'static str> {
+    let mut a: Vec<String> = vec![];
+    let (report, out_dir);
+    let flac;
+    if o.mode == 0 {
+        let (r, s) = (&o.ref_file, &o.src_file);
+        if r.trim().is_empty() || s.trim().is_empty() {
+            return Err("need-files");
+        }
+        let (r, s) = (abs(r), abs(s));
+        let out = if o.out_file.trim().is_empty() { default_output(&s, o.ext()) } else { abs(&o.out_file) };
+        let (out, rep) = plan_outputs(&r, &s, &out)?;
+        report = rep;
+        out_dir = Path::new(&out).parent().map(Path::to_path_buf).unwrap_or_default();
+        flac = Path::new(&out).extension().is_some_and(|e| e.eq_ignore_ascii_case("flac") || e.eq_ignore_ascii_case("mka"));
+        a.extend(["sync".into(), "--ref".into(), r, "--src".into(), s, "-o".into(), out]);
+        a.extend(["--report".into(), report.to_string_lossy().into_owned()]);
+    } else {
+        let (r, s, out) = (&o.ref_dir, &o.src_dir, &o.out_dir);
+        if r.trim().is_empty() || out.trim().is_empty() {
+            return Err("need-folders");
+        }
+        let (r, out) = (abs(r), abs(out));
+        let s = if s.trim().is_empty() { s.clone() } else { abs(s) };
+        out_dir = PathBuf::from(&out);
+        report = out_dir.join("index.html");
+        flac = o.format == 0;
+        a.extend(["batch".into(), "--ref-dir".into(), r]);
+        if !s.trim().is_empty() {
+            a.extend(["--src-dir".into(), s]);
+        }
+        a.extend(["--out-dir".into(), out, "--format".into(), o.ext().into(), "-j".into(), o.jobs.max(1).to_string()]);
+    }
+    a.extend(["--progress".into(), "--pitch".into(), pick(&PITCH, o.pitch).into()]);
+    let keep = o.pitch == 0; // the engine only matters when the pitch is kept
+    let engine = pick(&ENGINE, o.engine);
+    if keep {
+        a.extend(["--keep-engine".into(), engine.into()]);
+    }
+    a.extend(["--speed".into(), speed_arg(o.ref_speed, o.dub_speed)]);
+    // 32-bit float is WAV only: FLAC gets 24
+    let depth = if flac && o.bit_depth > 1 { 1 } else { o.bit_depth };
+    if depth != 1 {
+        a.extend(["--bit-depth".into(), pick(&BIT_DEPTH, depth).into()]);
+    }
+    if o.sample_rate > 0 {
+        a.extend(["--sample-rate".into(), SAMPLE_RATE[(o.sample_rate as usize).min(SAMPLE_RATE.len() - 1)].to_string()]);
+    }
+    a.extend(["--fill".into(), pick(&FILL, o.fill).into()]);
+    if !o.loudness {
+        a.push("--no-match-loudness".into());
+    }
+    if keep && engine == "stems" && o.verify_deep {
+        a.push("--verify-deep".into());
+    }
+    if o.enhance {
+        a.push("--enhance".into());
+    }
+    if !o.stem_cache {
+        a.extend(["--stem-cache".into(), "0".into()]);
+    } else if o.stem_cache_gb != 10 {
+        a.extend(["--stem-cache".into(), o.stem_cache_gb.to_string()]);
+    }
+    Ok((a, report, out_dir))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_file_names() {
+        let k = "0123456789abcdef".repeat(4);
+        assert!(is_cache_file(&format!("{k}.flac")));
+        assert!(!is_cache_file(&format!("{}.flac", k.to_uppercase())));
+        assert!(!is_cache_file(&format!("{}.flac", &k[1..])));
+        assert!(!is_cache_file(&format!("{k}0.flac")));
+        assert!(!is_cache_file(&format!("{k}.wav")));
+        assert!(!is_cache_file(&format!("ab/{}.flac", &k[3..])));
+        assert!(!is_cache_file(&format!("..\\{}.flac", &k[3..])));
+        assert!(!is_cache_file(&format!("{k}.flac.tmp")));
+    }
+
+    fn p(name: &str) -> String {
+        std::env::temp_dir().join("lls_ui_test").join(name).to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn clean_path_strips_quotes_only() {
+        assert_eq!(clean_path("\"C:\\a b\\x.mkv\""), "C:\\a b\\x.mkv");
+        assert_eq!(clean_path("  \" x \"  "), "x");
+        assert_eq!(clean_path(" C:\\x.mkv "), " C:\\x.mkv ");
+        assert_eq!(clean_path("\""), "\"");
+        assert_eq!(clean_path("\"x"), "\"x");
+    }
+
+    #[test]
+    fn report_sits_next_to_the_output() {
+        let (r, s) = (p("ref.mka"), p("ep1.mkv"));
+        let (out, rep) = plan_outputs(&r, &s, &p("ep1.flac")).unwrap();
+        assert_eq!(out, p("ep1.flac"));
+        assert_eq!(rep, PathBuf::from(p("ep1.html")));
+    }
+
+    #[test]
+    fn speed_arg_fractions() {
+        assert_eq!(speed_arg(1, 3), "1001/960");
+        assert_eq!(speed_arg(2, 3), "25/24");
+        assert_eq!(speed_arg(3, 1), "960/1001");
+        assert_eq!(speed_arg(2, 2), "1");
+        assert_eq!(speed_arg(0, 3), "auto");
+        assert_eq!(speed_arg(3, 0), "auto");
+    }
+
+    #[test]
+    fn output_equal_to_an_input_is_refused() {
+        let (r, s) = (p("ref.flac"), p("ep1.flac"));
+        assert_eq!(plan_outputs(&r, &s, &s), Err("same-file"));
+        assert_eq!(plan_outputs(&r, &s, &r), Err("same-file"));
+        assert_eq!(plan_outputs(&p("ep1.html"), &s, &p("ep1.wav")), Err("same-file"));
+        // the output is the report
+        assert_eq!(plan_outputs(&r, &p("dub.ts"), &p("x.html")), Err("same-file"));
+    }
+
+    #[test]
+    fn differently_spelled_paths_are_the_same_file() {
+        let dir = std::env::temp_dir().join("lls_ui_test_canon");
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        let f = dir.join("ep1.mkv");
+        std::fs::write(&f, b"x").unwrap();
+        let odd = dir.join("sub").join("..").join("ep1.mkv").to_string_lossy().into_owned();
+        let plain = f.to_string_lossy().into_owned();
+        assert!(same_path(&odd, &plain));
+        assert_eq!(plan_outputs("/nope/ref.mka", &plain, &odd), Err("same-file"));
+        // an output that does not exist yet, spelled with `..`
+        let new_odd = dir.join("sub").join("..").join("new.flac").to_string_lossy().into_owned();
+        assert!(same_path(&new_odd, &dir.join("new.flac").to_string_lossy()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_paths_compare_without_case() {
+        assert!(same_path("C:\\A\\Ep1.FLAC", "c:/a/ep1.flac"));
+        assert_eq!(plan_outputs(&p("ref.mka"), &p("Ep1.flac"), &p("ep1.FLAC")), Err("same-file"));
+    }
+
+    fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn empty_settings_are_the_defaults() {
+        assert_eq!(Options::from_map(&map(&[])), Options::default());
+    }
+
+    #[test]
+    fn settings_without_a_version_are_migrated() {
+        let o = Options::from_map(&map(&[
+            ("format", "3"),
+            ("out-file", "C:\\x\\ep1_synced.ac3"),
+            ("pitch", "1"),
+            ("speed", "3"),
+            ("engine", "1"),
+            ("fill", "0"),
+        ]));
+        assert_eq!(o.format, 0);
+        // the old default output (a "_synced" name) is cleared, once
+        assert_eq!(o.out_file, "");
+        assert_eq!(o.pitch, 0); // old pitch 1 was "keep"
+        assert_eq!((o.ref_speed, o.dub_speed), (3, 1));
+        assert_eq!(o.engine, 0); // signalsmith -> stems
+        assert_eq!(o.fill, 2); // old fill 0 was silence
+        let o = Options::from_map(&map(&[("out-file", "C:\\x\\mine.flac")]));
+        assert_eq!(o.out_file, "C:\\x\\mine.flac");
+    }
+
+    #[test]
+    fn settings_below_3_get_the_new_formats_and_pitch() {
+        let o = Options::from_map(&map(&[
+            ("settings", "2"),
+            ("format", "2"),
+            ("out-file", "C:\\x\\mine.ac3"),
+            ("pitch", "0"),
+            ("speed", "4"),
+            ("engine", "3"),
+        ]));
+        assert_eq!(o.format, 0);
+        assert_eq!(Path::new(&o.out_file).extension().unwrap(), "flac");
+        assert_eq!(o.pitch, 1);
+        assert_eq!((o.ref_speed, o.dub_speed), (3, 3));
+        assert_eq!(o.engine, 3);
+        let o = Options::from_map(&map(&[("settings", "2"), ("format", "1"), ("speed", "9")]));
+        assert_eq!((o.format, o.ref_speed, o.dub_speed), (1, 0, 0));
+    }
+
+    #[test]
+    fn settings_below_4_remap_the_engine() {
+        for (old, new) in [(0, 0), (1, 0), (2, 2), (3, 3)] {
+            let o = Options::from_map(&map(&[("settings", "3"), ("engine", &old.to_string())]));
+            assert_eq!(o.engine, new, "engine {old}");
+        }
+        let o = Options::from_map(&map(&[("settings", "4"), ("engine", "1"), ("pitch", "0"), ("format", "1")]));
+        assert_eq!((o.engine, o.pitch, o.format), (1, 0, 1));
+        // out of range: ignored
+        assert_eq!(Options::from_map(&map(&[("settings", "4"), ("engine", "9")])).engine, 0);
+    }
+
+    #[test]
+    fn flac_has_no_float_bit_depth() {
+        let mut o = Options { format: 0, bit_depth: 2, ..Options::default() };
+        o.clamp();
+        assert_eq!(o.bit_depth, 1);
+        let mut o = Options { format: 1, bit_depth: 2, ..Options::default() };
+        o.clamp();
+        assert_eq!(o.bit_depth, 2);
+        // and after load
+        let dir = std::env::temp_dir().join("lls_ui_test_clamp");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.txt");
+        std::fs::write(&path, "format=0\nbit-depth=2\nsettings=4\n").unwrap();
+        assert_eq!(SettingsFile::load(path).1.bit_depth, 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_round_trip() {
+        let dir = std::env::temp_dir().join("lls_ui_test_roundtrip");
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("sub").join("s.txt");
+        let (file, first) = SettingsFile::load(path.clone());
+        assert_eq!(first, Options::default());
+        let o = Options {
+            language: 11,
+            mode: 1,
+            ref_file: "C:\\a b\\ref.mka".into(),
+            src_file: "dub.mkv".into(),
+            out_file: "o.wav".into(),
+            ref_dir: "r".into(),
+            src_dir: "s".into(),
+            out_dir: "o".into(),
+            jobs: 4,
+            pitch: 0,
+            engine: 3,
+            ref_speed: 1,
+            dub_speed: 3,
+            fill: 2,
+            format: 1,
+            bit_depth: 2,
+            sample_rate: 3,
+            loudness: false,
+            verify_deep: true,
+            enhance: true,
+            stem_cache: false,
+            stem_cache_gb: 20,
+            theme: 2,
+        };
+        assert!(file.save(&o).unwrap());
+        assert_eq!(SettingsFile::load(path.clone()).1, o);
+        // the temporary file is gone
+        assert!(!dir.join("sub").join("s.txt.tmp").exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_unreadable_settings_file_is_never_overwritten() {
+        let dir = std::env::temp_dir().join("lls_ui_test_unreadable");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // not UTF-8: read_to_string refuses it
+        let path = dir.join("s.txt");
+        std::fs::write(&path, b"mode=1\n\xff\xfe\n").unwrap();
+        let (file, o) = SettingsFile::load(path.clone());
+        assert_eq!(o, Options::default());
+        assert!(!file.save(&Options { mode: 1, ..Options::default() }).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"mode=1\n\xff\xfe\n");
+        // a folder where the file should be
+        let as_dir = dir.join("d");
+        std::fs::create_dir_all(&as_dir).unwrap();
+        let (file, _) = SettingsFile::load(as_dir.clone());
+        assert!(!file.save(&Options::default()).unwrap());
+        assert!(as_dir.is_dir());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_settings_file_is_written_through() {
+        let dir = std::env::temp_dir().join("lls_ui_test_symlink");
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (real, link) = (dir.join("real.txt"), dir.join("link.txt"));
+        std::fs::write(&real, "mode=1\nsettings=4\n").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let (file, o) = SettingsFile::load(link.clone());
+        assert_eq!(o.mode, 1);
+        assert!(file.save(&Options { mode: 0, ..o }).unwrap());
+        assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert!(std::fs::read_to_string(&real).unwrap().contains("mode=0"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn args_of_one_episode() {
+        assert_eq!(build_args(&Options::default()).unwrap_err(), "need-files");
+        let o = Options { ref_file: p("ref.mka"), src_file: p("ep1.mkv"), ..Options::default() };
+        let (a, report, out_dir) = build_args(&o).unwrap();
+        let (r, s) = (abs(&p("ref.mka")), abs(&p("ep1.mkv")));
+        let out = default_output(&s, "flac");
+        let rep = format!("{}.html", Path::new(&out).with_extension("").display());
+        let want: Vec<String> = ["sync", "--ref", &r, "--src", &s, "-o", &out, "--report", &rep, "--progress", "--pitch", "resample", "--speed", "auto", "--fill", "me"]
+            .map(String::from)
+            .into();
+        assert_eq!(a, want);
+        assert_eq!(report, PathBuf::from(rep));
+        assert_eq!(out_dir, Path::new(&s).parent().unwrap());
+        // the output may not be an input
+        let same = Options { out_file: p("ep1.mkv"), ..o };
+        assert_eq!(build_args(&same).unwrap_err(), "same-file");
+    }
+
+    #[test]
+    fn args_with_every_option_changed() {
+        let o = Options {
+            ref_file: p("ref.mka"),
+            src_file: p("ep1.mkv"),
+            out_file: p("out.wav"),
+            pitch: 0,
+            engine: 0,
+            ref_speed: 1,
+            dub_speed: 3,
+            fill: 2,
+            format: 1,
+            bit_depth: 2,
+            sample_rate: 2,
+            loudness: false,
+            verify_deep: true,
+            enhance: true,
+            stem_cache_gb: 20,
+            ..Options::default()
+        };
+        let a = build_args(&o).unwrap().0;
+        let tail = &a[a.iter().position(|x| x == "--progress").unwrap()..];
+        let want: Vec<String> = [
+            "--progress", "--pitch", "keep", "--keep-engine", "stems", "--speed", "1001/960", "--bit-depth", "32f",
+            "--sample-rate", "48000", "--fill", "silence", "--no-match-loudness", "--verify-deep", "--enhance",
+            "--stem-cache", "20",
+        ]
+        .map(String::from)
+        .into();
+        assert_eq!(tail, want);
+        // FLAC output: 32-bit float becomes 24 (no flag); the deep check needs the stems engine
+        let flac = Options { out_file: p("out.flac"), engine: 1, stem_cache: false, ..o };
+        let a = build_args(&flac).unwrap().0;
+        assert!(!a.contains(&"--bit-depth".to_string()) && !a.contains(&"--verify-deep".to_string()));
+        assert_eq!(&a[a.len() - 2..], ["--stem-cache", "0"]);
+    }
+
+    #[test]
+    fn args_of_a_folder() {
+        let o = Options { mode: 1, ref_dir: p("refs"), out_dir: p("out"), jobs: 3, format: 1, ..Options::default() };
+        let (a, report, out_dir) = build_args(&o).unwrap();
+        assert_eq!(&a[..2], ["batch", "--ref-dir"]);
+        assert!(!a.contains(&"--src-dir".to_string()));
+        let at = a.iter().position(|x| x == "--out-dir").unwrap();
+        assert_eq!(&a[at + 2..at + 6], ["--format", "wav", "-j", "3"]);
+        assert_eq!(report, out_dir.join("index.html"));
+        assert_eq!(build_args(&Options { mode: 1, ..Options::default() }).unwrap_err(), "need-folders");
+    }
+}
