@@ -141,6 +141,28 @@ pub fn lls_command(root: &Path, args: &[String]) -> Option<Command> {
     Some(cmd)
 }
 
+/// The audio tracks of `path` for `role` ("ref" or "src"), from `lls probe --tracks`. Blocking
+/// (run it off the UI thread); a missing file or a failed probe gives none. It never repairs or
+/// downloads anything (LLS_NO_SETUP, on this child only; a sync does not get it).
+pub fn probe_tracks(root: &Path, role: &str, path: &str) -> Vec<core::Track> {
+    let path = core::abs(path);
+    if !Path::new(&path).is_file() {
+        return vec![];
+    }
+    let args = ["probe", "--tracks", role, &path].map(String::from);
+    // passive: the launcher script would fetch uv, uv a Python, lls.py repair the environment
+    let uv = core::local(root).join("bin").join(if cfg!(windows) { "uv.exe" } else { "uv" });
+    if !uv.is_file() {
+        return vec![];
+    }
+    let Some(mut cmd) = lls_command(root, &args) else { return vec![] };
+    cmd.env("LLS_NO_SETUP", "1").env("UV_PYTHON_DOWNLOADS", "never");
+    match cmd.output() {
+        Ok(o) if o.status.success() => core::parse_tracks(&String::from_utf8_lossy(&o.stdout)),
+        _ => vec![],
+    }
+}
+
 pub fn kill_tree(pid: u32, hard: bool) {
     let pid = pid.to_string();
     if cfg!(windows) {

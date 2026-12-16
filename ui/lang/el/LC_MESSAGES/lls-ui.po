@@ -250,3 +250,6 @@ msgstr "Θέμα"
 
 msgid "Voice separation"
 msgstr "Διαχωρισμός φωνής"
+
+msgid "Audio track"
+msgstr "Κομμάτι ήχου"

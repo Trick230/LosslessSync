@@ -250,3 +250,6 @@ msgstr "Motiv"
 
 msgid "Voice separation"
 msgstr "Oddělení hlasu"
+
+msgid "Audio track"
+msgstr "Zvuková stopa"

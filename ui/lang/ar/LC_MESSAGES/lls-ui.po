@@ -250,3 +250,6 @@ msgstr "السمة"
 
 msgid "Voice separation"
 msgstr "فصل الصوت"
+
+msgid "Audio track"
+msgstr "مسار الصوت"

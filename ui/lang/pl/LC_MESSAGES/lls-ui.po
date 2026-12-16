@@ -250,3 +250,6 @@ msgstr "Motyw"
 
 msgid "Voice separation"
 msgstr "Separacja głosu"
+
+msgid "Audio track"
+msgstr "Ścieżka dźwiękowa"

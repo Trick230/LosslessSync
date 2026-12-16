@@ -74,6 +74,9 @@ sample rate, the dub's, 44.1, 48 or 96 kHz) and Options (loudness matching, the 
 enabled only with the stems engine, enhancing the dub's sound (`--enhance`), the missing parts:
 the reference's music and effects (the default), the reference's audio with dialogue, or silence;
 and, for a folder, the number of episodes at the same time).
+Video files work directly: when the reference or the dub has two or more audio tracks, an
+Audio track list appears under its path (one episode only); Automatic, the default, names the
+track the sync will pick, or choose another (`--ref-track` / `--src-track`).
 The progress bar and status are at the bottom left, with Show log; Open folder and Open report
 (once there is one) sit next to Sync at the bottom right, and Sync becomes Cancel while a run
 goes. Dropping files onto the window is not supported.

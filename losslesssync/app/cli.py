@@ -8,10 +8,27 @@ import sys
 
 from .. import MODELS, venv_python
 from ..audio import media
-from ..sync.pipeline import Options, sync
+from ..sync.pipeline import Options, auto_pick, sync
+
+
+def tracks_lines(role: str, streams, ref_langs) -> list[str]:
+    """One TAB line per audio track: aidx, auto (1 = the sync's pick), language, codec,
+    channels, layout, title."""
+    auto = auto_pick(role, streams, ref_langs)
+    lines = []
+    for s in streams:
+        clean = [" ".join(x.split()) for x in (s.language, s.codec, s.layout, s.title)]
+        lines.append("\t".join((str(s.aidx), "1" if s is auto else "0", clean[0], clean[1],
+                                str(s.channels), clean[2], clean[3])))
+    return lines
 
 
 def cmd_probe(args):
+    if args.tracks:
+        langs = tuple(x.strip() for x in args.ref_lang.split(",") if x.strip())
+        for path in args.files:
+            print("\n".join(tracks_lines(args.tracks, media.audio_streams(path), langs)))
+        return
     for path in args.files:
         print(path)
         for s in media.audio_streams(path):
@@ -165,6 +182,9 @@ def main(argv=None):
 
     pr = sub.add_parser("probe", help="list audio tracks")
     pr.add_argument("files", nargs="+")
+    pr.add_argument("--tracks", choices=("ref", "src"),
+                    help="one TAB line per audio track for that role (the window's list)")
+    pr.add_argument("--ref-lang", default="eng,jpn", help="preferred reference languages")
     pr.set_defaults(fn=cmd_probe)
 
     s = sub.add_parser("sync", help="sync SRC audio to the REF timeline")

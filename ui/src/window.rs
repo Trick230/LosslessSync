@@ -11,7 +11,7 @@ use gpui::{
     KeyDownEvent, SharedString, Subscription, Task, TextRun, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
-use lls_ui::core::{self, DialogKind, Field, Options, SettingsFile, MEDIA};
+use lls_ui::core::{self, DialogKind, Field, Options, SettingsFile, Track, MEDIA};
 use lls_ui::fit;
 use lls_ui::i18n::{self, tr};
 use lls_ui::run::{self, Run};
@@ -46,6 +46,10 @@ struct MainWindow {
     back_focus: FocusHandle,
     boxes: [Entity<TextBox>; 6], // in Field::ALL order
     dub_base: String,            // the dub the output was made for: what a typed dub is compared with
+    tracks: [Vec<Track>; 2],     // the audio tracks of the reference and the dub file (empty: unknown)
+    track_gen: [u64; 2],         // per role: an answer of an older probe is dropped
+    probing: [Option<Task<()>>; 2],
+    probe_pending: [bool; 2],    // a probe is waiting or running
     browsing: bool,              // a file dialog is open
     // the current run
     running: bool,
@@ -67,7 +71,7 @@ struct MainWindow {
     cache_has: bool,
     // the fit: the sections' content height, the last two fitted heights, a fit waiting for the window
     content_h: Rc<Cell<f32>>,
-    want_key: Cell<(i32, bool, bool)>,
+    want_key: Cell<(i32, bool, bool, u8)>,
     fitted: (f32, f32),
     pending: bool,
     _appearance: Subscription,
@@ -125,7 +129,7 @@ impl MainWindow {
             b
         });
         let (cache_used, cache_has) = run::cache_usage(&root);
-        MainWindow {
+        let mut this = MainWindow {
             font: i18n::ui_font(i18n::code(options.language)),
             dub_base: options.src_file.clone(),
             options,
@@ -137,6 +141,10 @@ impl MainWindow {
             gear_focus: cx.focus_handle().tab_stop(true),
             back_focus: cx.focus_handle().tab_stop(true),
             boxes,
+            tracks: [vec![], vec![]],
+            track_gen: [0; 2],
+            probing: [None, None],
+            probe_pending: [false; 2],
             browsing: false,
             running: false,
             state: "ready",
@@ -155,7 +163,7 @@ impl MainWindow {
             cache_used,
             cache_has,
             content_h: Rc::new(Cell::new(0.)),
-            want_key: Cell::new((0, false, false)),
+            want_key: Cell::new((0, false, false, 0)),
             fitted: (0., 0.),
             pending: true,
             _appearance,
@@ -164,13 +172,67 @@ impl MainWindow {
             _boxes: subs,
             #[cfg(feature = "drive")]
             long: 0,
-        }
+        };
+        this.probe(0, 0, cx);
+        this.probe(1, 0, cx);
+        this
     }
 
     fn save(&self) {
         if let Err(e) = self.file.save(&self.options) {
             eprintln!("settings: cannot save: {e}");
         }
+    }
+
+    /// The reference's (0) or dub's (1) file was set: its track list is probed again.
+    fn track_probe(&mut self, f: Field, delay_ms: u64, cx: &mut Context<Self>) {
+        match f {
+            Field::RefFile => self.probe(0, delay_ms, cx),
+            Field::SrcFile => self.probe(1, delay_ms, cx),
+            _ => {}
+        }
+    }
+
+    /// Lists the audio tracks of the role's file in the background, `delay_ms` after the last call
+    /// (typing): the old list goes at once, an answer for an older path is dropped.
+    fn probe(&mut self, role: usize, delay_ms: u64, cx: &mut Context<Self>) {
+        self.track_gen[role] += 1;
+        let generation = self.track_gen[role];
+        self.tracks[role].clear();
+        self.probe_pending[role] = false;
+        self.probing[role] = None;
+        let path = if role == 0 { &self.options.ref_file } else { &self.options.src_file }.clone();
+        if self.options.mode == 0 && path.trim().is_empty() {
+            // no file: a saved track has nothing to belong to
+            let track = if role == 0 { &mut self.options.ref_track } else { &mut self.options.src_track };
+            *track = None;
+        }
+        if self.options.mode != 0 || path.trim().is_empty() {
+            return;
+        }
+        self.probe_pending[role] = true;
+        let root = self.root.clone();
+        self.probing[role] = Some(cx.spawn(async move |this, cx| {
+            if delay_ms > 0 {
+                cx.background_executor().timer(Duration::from_millis(delay_ms)).await;
+            }
+            let name = ["ref", "src"][role];
+            let found = cx.background_executor().spawn(async move { run::probe_tracks(&root, name, &path) }).await;
+            this.update(cx, |t, cx| {
+                if t.track_gen[role] != generation {
+                    return;
+                }
+                // a saved track the file does not have is Automatic again
+                let track = if role == 0 { &mut t.options.ref_track } else { &mut t.options.src_track };
+                if !found.is_empty() && track.is_some_and(|v| !found.iter().any(|x| x.aidx == v)) {
+                    *track = None;
+                }
+                t.probe_pending[role] = false;
+                t.tracks[role] = found;
+                cx.notify();
+            })
+            .ok();
+        }));
     }
 
     fn set_state(&mut self, state: &'static str, detail: String) {
@@ -364,7 +426,10 @@ impl MainWindow {
         match ev {
             TextBoxEvent::Changed => {
                 let text = self.boxes[slot(f)].read(cx).text().to_string();
+                let old = f.get(&self.options).to_string();
                 f.set(&mut self.options, text);
+                self.options.file_changed(f, &old);
+                self.track_probe(f, 400, cx);
                 if f == Field::OutFile {
                     self.options.out_set(&mut self.dub_base);
                 }
@@ -430,7 +495,10 @@ impl MainWindow {
             this.update_in(cx, |t, window, cx| {
                 t.browsing = false;
                 if let Some(p) = picked {
+                    let old = f.get(&t.options).to_string();
                     t.options.browsed(f, &p.path().to_string_lossy());
+                    t.options.file_changed(f, &old);
+                    t.track_probe(f, 0, cx);
                     if f == Field::OutFile {
                         t.options.out_set(&mut t.dub_base);
                     }
@@ -594,7 +662,7 @@ impl Render for MainWindow {
         let engines = names(&[tr("Separate the voice (stems)"), "Signalsmith", "WSOLA", "Rubber Band"]);
         let bits = if o.format == 0 { names(&["16 bit", "24 bit"]) } else { names(&["16 bit", "24 bit", tr("32-bit float")]) };
         let rates = names(&[tr("Same as the dub"), "44.1 kHz", "48 kHz", "96 kHz"]);
-        let cap_w = px(100.).max(measure(window, self.font, tr("Speed"))).max(measure(window, self.font, tr("Pitch")));
+        let cap_w = px(100.).max(measure(window, self.font, tr("Speed"))).max(measure(window, self.font, tr("Pitch"))).max(measure(window, self.font, tr("Audio track")));
         let cap = |text: &'static str| div().flex_none().whitespace_nowrap().child(text);
         let wide = |text: &'static str| div().flex_none().w(cap_w).whitespace_nowrap().child(text);
         let row = || div().flex().flex_row().items_center().gap(px(6.));
@@ -609,6 +677,32 @@ impl Render for MainWindow {
                 t.update(cx, |t, cx| t.browse(field, window, cx)).ok();
             }))
         };
+        let show_row = |role: usize| core::show_track_row(self.tracks[role].len(), [o.ref_track, o.src_track][role], self.probe_pending[role]);
+        // the audio tracks of a file with several: Automatic names the pick
+        let track_row = |role: usize| {
+            let tracks = &self.tracks[role];
+            let first = match tracks.iter().find(|t| t.auto) {
+                Some(t) => format!("{}: {}", tr("Automatic"), t.label()),
+                None => tr("Automatic").to_string(),
+            };
+            let chosen = if role == 0 { o.ref_track } else { o.src_track };
+            // no list (file unavailable, probe failed): the chosen number alone, so it can be seen and reset
+            let (labels, ids): (Vec<String>, Vec<u32>) = match (tracks.is_empty(), chosen) {
+                (true, Some(v)) => (vec![(v + 1).to_string()], vec![v]),
+                _ => (tracks.iter().map(|t| t.label()).collect(), tracks.iter().map(|t| t.aidx).collect()),
+            };
+            let items: Vec<SharedString> = std::iter::once(first).chain(labels).map(SharedString::from).collect();
+            let index = chosen.and_then(|v| ids.iter().position(|a| *a == v)).map_or(0, |i| i + 1);
+            row().child(wide(tr("Audio track"))).child(
+                Dropdown::new(["ref-track", "src-track"][role], tr("Audio track"), items, index)
+                    .stretch(120.)
+                    .enabled(!running)
+                    .on_select(setter(&this, move |o, i: usize| {
+                        let v = if i == 0 { None } else { ids.get(i - 1).copied() };
+                        if role == 0 { o.ref_track = v } else { o.src_track = v }
+                    })),
+            )
+        };
         let (f_ref, f_src, f_out) = if folder {
             (Field::RefDir, Field::SrcDir, Field::OutDir)
         } else {
@@ -617,6 +711,7 @@ impl Render for MainWindow {
 
         let reference = Section::new(tr("Reference"))
             .child(path_row(f_ref, tr("Reference"), if folder { tr("Folder with the original episodes") } else { tr("The original release") }, "browse-ref"))
+            .when(!folder && show_row(0), |s| s.child(track_row(0)))
             .child(
                 row()
                     .child(wide(tr("Speed")))
@@ -629,6 +724,7 @@ impl Render for MainWindow {
             );
         let dub = Section::new(tr("Dub"))
             .child(path_row(f_src, tr("Dub"), if folder { tr("Same folder (EN/PT in the names)") } else { tr("The recording to sync") }, "browse-src"))
+            .when(!folder && show_row(1), |s| s.child(track_row(1)))
             .child(
                 row()
                     .child(wide(tr("Speed")))
@@ -752,6 +848,7 @@ impl Render for MainWindow {
 
         let top = {
             let t = this.downgrade();
+            let t_mode = this.downgrade();
             div()
                 .flex()
                 .flex_row()
@@ -762,7 +859,17 @@ impl Render for MainWindow {
                 .child(
                     Radios::new("mode", "", tr("One episode"), tr("Folder"), o.mode)
                         .enabled(!running)
-                        .on_change(setter(&this, |o, v: i32| o.mode = v)),
+                        .on_change(move |v: i32, _, cx| {
+                            t_mode
+                                .update(cx, |t, cx| {
+                                    t.options.mode = v;
+                                    // the file rows come back: their track lists are looked at again
+                                    t.probe(0, 0, cx);
+                                    t.probe(1, 0, cx);
+                                    cx.notify();
+                                })
+                                .ok();
+                        }),
                 )
                 .child(
                     IconButton::new("settings", tr("Settings"))
@@ -777,7 +884,9 @@ impl Render for MainWindow {
         let show_detail = run::show_detail(self.state, &self.detail, self.run_batch);
         let has_run = run::has_run(self.state);
         // the wanted height changed (a toggled log, a detail line): fit after this frame
-        let key = (self.content_h.get().round() as i32, self.show_log, show_detail);
+        let shown = |r: usize| !folder && core::show_track_row(self.tracks[r].len(), [self.options.ref_track, self.options.src_track][r], self.probe_pending[r]);
+        let rows = u8::from(shown(0)) | (u8::from(shown(1)) << 1);
+        let key = (self.content_h.get().round() as i32, self.show_log, show_detail, rows);
         if self.want_key.get() != key {
             self.want_key.set(key);
             self.fit_later(window, cx);

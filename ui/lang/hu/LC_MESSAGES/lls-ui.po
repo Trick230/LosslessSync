@@ -250,3 +250,6 @@ msgstr "Téma"
 
 msgid "Voice separation"
 msgstr "Hangszétválasztás"
+
+msgid "Audio track"
+msgstr "Hangsáv"
