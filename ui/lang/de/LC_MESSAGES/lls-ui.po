@@ -253,3 +253,6 @@ msgstr "Stimmentrennung"
 
 msgid "Audio track"
 msgstr "Tonspur"
+
+msgid "Episodes to check"
+msgstr "Zu prüfende Folgen"

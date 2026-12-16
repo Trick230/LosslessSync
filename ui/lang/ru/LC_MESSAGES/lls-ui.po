@@ -253,3 +253,6 @@ msgstr "Разделение голоса"
 
 msgid "Audio track"
 msgstr "Звуковая дорожка"
+
+msgid "Episodes to check"
+msgstr "Эпизоды для проверки"

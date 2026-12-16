@@ -253,3 +253,6 @@ msgstr "Hangszétválasztás"
 
 msgid "Audio track"
 msgstr "Hangsáv"
+
+msgid "Episodes to check"
+msgstr "Ellenőrzendő epizódok"

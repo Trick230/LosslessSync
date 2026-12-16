@@ -253,3 +253,6 @@ msgstr "Ses ayrıştırma"
 
 msgid "Audio track"
 msgstr "Ses parçası"
+
+msgid "Episodes to check"
+msgstr "Kontrol edilecek bölümler"

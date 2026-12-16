@@ -253,3 +253,6 @@ msgstr "Séparation de la voix"
 
 msgid "Audio track"
 msgstr "Piste audio"
+
+msgid "Episodes to check"
+msgstr "Épisodes à vérifier"

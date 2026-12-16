@@ -76,7 +76,14 @@ the reference's music and effects (the default), the reference's audio with dial
 and, for a folder, the number of episodes at the same time).
 Video files work directly: when the reference or the dub has two or more audio tracks, an
 Audio track list appears under its path (one episode only); Automatic, the default, names the
-track the sync will pick, or choose another (`--ref-track` / `--src-track`).
+track the sync will pick, or choose another (`--ref-track` / `--src-track`). In folder mode
+the Audio track list names a KIND of track (language, codec, channels, title, with the number
+of episodes that have it) and every episode gets its best match; the episodes where that is
+not exactly the chosen kind (or, with Automatic, where the automatic track is another kind
+than most episodes get) are listed under Episodes to check, each with its own list to
+override (an episode whose file cannot be probed is listed there with its error), and Sync
+passes the chosen kind and the hand picks as `--track-map`; the run itself finds each
+episode's track, so the list is only a preview.
 The progress bar and status are at the bottom left, with Show log; Open folder and Open report
 (once there is one) sit next to Sync at the bottom right, and Sync becomes Cancel while a run
 goes. Dropping files onto the window is not supported.
@@ -116,6 +123,21 @@ two episodes at once (about 0.9 GB RAM each); the sync options above apply to ev
 episode. With `--keep-engine stems` and one job, the next episode's vocals separation
 starts on the GPU as soon as the current episode's is done, so it runs while the current
 one finishes on the CPU.
+
+`--list-tracks` only lists the audio tracks of every pair, and for each kind of track the
+track each episode would use (one TAB line per record; the window's source) and writes
+nothing. `--track-map FILE` takes JSON
+`{"ref": {"kind": KIND|null, "files": {PATH: {"aidx": N, "kind": KIND}}}, "src": ...}` with
+`KIND` = `[language, codec, channels, title]`: `kind` is the kind of track chosen for the
+folder, `files` only the hand picks. Each episode that runs is probed and gets, in this order,
+its hand pick (the track at `aidx` while it still is that kind, else the best match of that
+kind, with a warning), the best match of the folder's kind (a warning when no track is exactly
+that kind), or `--ref-track` / `--src-track` / the automatic pick. An episode whose file cannot
+be probed fails alone, never falling back to automatic; an invalid map stops the run before any
+episode starts. An episode skipped because its output exists is never redone alone: when it
+was made with another track than the one asked for (with a map, the one it would pick, if its
+file can be probed), a warning says so (`--overwrite` redoes it). Going back to Automatic asks
+for nothing, so it does not redo finished episodes either.
 
 ## Options
 

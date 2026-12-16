@@ -9,18 +9,36 @@ import sys
 from .. import MODELS, venv_python
 from ..audio import media
 from ..sync.pipeline import Options, auto_pick, sync
+from . import tracks
 
 
 def tracks_lines(role: str, streams, ref_langs) -> list[str]:
     """One TAB line per audio track: aidx, auto (1 = the sync's pick), language, codec,
     channels, layout, title."""
     auto = auto_pick(role, streams, ref_langs)
-    lines = []
-    for s in streams:
-        clean = [" ".join(x.split()) for x in (s.language, s.codec, s.layout, s.title)]
-        lines.append("\t".join((str(s.aidx), "1" if s is auto else "0", clean[0], clean[1],
-                                str(s.channels), clean[2], clean[3])))
-    return lines
+    return [track_line(tracks.info(s, s is auto)) for s in streams]
+
+
+def track_line(t: dict) -> str:
+    return "\t".join((str(t["aidx"]), "1" if t["auto"] else "0", t["language"], t["codec"],
+                      str(t["channels"]), t["layout"], t["title"]))
+
+
+def listing_lines(listing: dict) -> list[str]:
+    """The `batch --list-tracks` answer, one TAB line per record, the first field its type:
+    W warning; E n key ref src ref-error src-error; T n role + a track line; C role count + the track
+    fields (language codec channels layout title) + picks ("aidx:exact" per episode, -1 none)."""
+    out = [f"W\t{w}" for w in listing["warnings"]]
+    for n, e in enumerate(listing["episodes"]):
+        out.append("\t".join(("E", str(n), e["key"], e["ref"], e["src"], e["ref_error"], e["src_error"])))
+        for role in ("ref", "src"):
+            out += [f"T\t{n}\t{role}\t{track_line(t)}" for t in e[f"{role}_tracks"]]
+    for role in ("ref", "src"):
+        for c in listing[role]["choices"]:
+            picks = ",".join(f"{a}:{int(x)}" for a, x in c["picks"])
+            out.append("\t".join(("C", role, str(c["count"]), c["language"], c["codec"],
+                                  str(c["channels"]), c["layout"], c["title"], picks)))
+    return out
 
 
 def cmd_probe(args):
@@ -70,10 +88,20 @@ def cmd_sync(args):
 
 
 def cmd_batch(args):
-    from .batch import batch
+    from .batch import batch, list_tracks, load_track_map
+    if args.list_tracks:
+        langs = tuple(x.strip() for x in args.ref_lang.split(",") if x.strip())
+        track_map = load_track_map(args.track_map) if args.track_map else None
+        print("\n".join(listing_lines(list_tracks(args.ref_dir, args.src_dir or args.ref_dir,
+                                                  args.ref_glob, args.src_glob, langs,
+                                                  track_map=track_map))))
+        return
+    if not args.out_dir:
+        sys.exit("error: --out-dir is required")
+    track_map = load_track_map(args.track_map) if args.track_map else None
     summary = batch(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
                     fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
-                    jobs=args.jobs, overwrite=args.overwrite, mux=args.mux,
+                    jobs=args.jobs, overwrite=args.overwrite, mux=args.mux, track_map=track_map,
                     dry_run=args.dry_run, progress=_emit() if args.progress else None)
     if any(e["status"] == "error" for e in summary["episodes"]):
         sys.exit(1)
@@ -202,7 +230,16 @@ def main(argv=None):
     b.add_argument("--ref-dir", required=True, help="folder with the reference files")
     b.add_argument("--src-dir", help="folder with the sources (default: same as --ref-dir; "
                                      "then EN/PT in the names tells them apart)")
-    b.add_argument("--out-dir", required=True, help="folder for outputs, reports and logs")
+    b.add_argument("--out-dir", help="folder for outputs, reports and logs (required, except "
+                                     "with --list-tracks)")
+    b.add_argument("--list-tracks", action="store_true",
+                   help="only list the audio tracks of every pair and the best match of each "
+                        "kind of track (TAB lines, see listing_lines); writes nothing")
+    b.add_argument("--track-map", help="JSON {\"ref\": {\"kind\": [lang, codec, channels, title]|null, "
+                                       "\"files\": {PATH: {\"aidx\": N, \"kind\": KIND}}}, \"src\": ...}: "
+                                       "the kind of track chosen for the folder and the hand picks, "
+                                       "resolved per episode when it runs (others: "
+                                       "--ref-track/--src-track or the automatic pick)")
     b.add_argument("--ref-glob", help="only reference files matching this, e.g. '* EN.*'")
     b.add_argument("--src-glob", help="only source files matching this, e.g. '* PT.*'")
     b.add_argument("--format", default="flac", help="output extension (default flac)")
