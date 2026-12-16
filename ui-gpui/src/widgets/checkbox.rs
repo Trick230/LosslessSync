@@ -68,7 +68,7 @@ impl RenderOnce for CheckBox {
         let tick = canvas(
             |_, _, _| (),
             move |b, _, window, _| {
-                // the check of the Slint one: viewbox 12x10 drawn into 10x8 at (3, 4) of the box
+                // the check mark: viewbox 12x10 drawn into 10x8 at (3, 4) of the box
                 let at = |x: f32, y: f32| b.origin + point(px(3. + x * 10. / 12.), px(4. + y * 8. / 10.));
                 let mut path = PathBuilder::stroke(px(1.8)).with_style(PathStyle::Stroke(StrokeOptions {
                     line_width: 1.8,

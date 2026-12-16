@@ -70,7 +70,7 @@ impl RenderOnce for Stepper {
                         line_join: LineJoin::Round,
                         ..StrokeOptions::default()
                     }));
-                    // the 8x5 chevron of the Slint one
+                    // the 8x5 chevron
                     if up {
                         path.move_to(at(1., 4.));
                         path.line_to(at(4., 1.));
