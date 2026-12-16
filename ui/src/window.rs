@@ -11,10 +11,10 @@ use gpui::{
     KeyDownEvent, SharedString, Subscription, Task, TextRun, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
-use lls_ui_gpui::core::{self, DialogKind, Field, Options, SettingsFile, MEDIA};
-use lls_ui_gpui::fit;
-use lls_ui_gpui::i18n::{self, tr};
-use lls_ui_gpui::run::{self, Run};
+use lls_ui::core::{self, DialogKind, Field, Options, SettingsFile, MEDIA};
+use lls_ui::fit;
+use lls_ui::i18n::{self, tr};
+use lls_ui::run::{self, Run};
 
 use crate::theme::{self, Theme};
 use crate::widgets::{

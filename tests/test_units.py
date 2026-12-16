@@ -256,7 +256,7 @@ class Translations(unittest.TestCase):
 
     def test_complete(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        base = os.path.join(root, "ui-gpui")
+        base = os.path.join(root, "ui")
 
         def read(*parts):
             with open(os.path.join(base, *parts), encoding="utf-8") as f:

@@ -1,10 +1,10 @@
 // The single-line text box: Windows 11 style (a darker bottom border, accent while it has the
-// focus). The editing is lls_ui_gpui::editor; this draws it, takes the keys and the mouse and
+// focus). The editing is lls_ui::editor; this draws it, takes the keys and the mouse and
 // speaks to the IME.
 //
 // The element is derived from the text input of gpui's examples/input.rs.
 // Copyright 2022 - 2025 Zed Industries, Inc. Licensed under the Apache License, Version 2.0
-// (see LICENSE-APACHE next to Cargo.toml). Modified: it draws lls_ui_gpui::editor::Editor, scrolls
+// (see LICENSE-APACHE next to Cargo.toml). Modified: it draws lls_ui::editor::Editor, scrolls
 // horizontally, blinks its cursor, selects with the mouse beyond its edges and emits events.
 use std::ops::Range;
 use std::time::Duration;
@@ -15,8 +15,8 @@ use gpui::{
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Role, ShapedLine, SharedString, Style,
     Subscription, Task, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, relative,
 };
-use lls_ui_gpui::core::clean_path;
-use lls_ui_gpui::editor::Editor;
+use lls_ui::core::clean_path;
+use lls_ui::editor::Editor;
 
 use super::set_keyboard;
 use crate::theme;
