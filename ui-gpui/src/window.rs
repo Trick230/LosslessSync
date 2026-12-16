@@ -47,7 +47,7 @@ struct MainWindow {
     boxes: [Entity<TextBox>; 6], // in Field::ALL order
     dub_base: String,            // the dub the output was made for: what a typed dub is compared with
     browsing: bool,              // a file dialog is open
-    // what the Slint window's properties hold for a run
+    // the current run
     running: bool,
     state: &'static str,
     detail: String,
@@ -226,7 +226,7 @@ impl MainWindow {
         }
     }
 
-    /// What Slint's 100 ms timer does: the worker threads' results into the window. False: the run is over.
+    /// What the 100 ms timer does: the worker threads' results into the window. False: the run is over.
     fn poll(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(run) = self.live_run() else { return false };
         let mut r = run.lock().unwrap();

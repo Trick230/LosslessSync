@@ -1,10 +1,10 @@
-// Translations: the .po files of ui/lang compiled in by build.rs. Texts are the English
+// Translations: the .po files of lang compiled in by build.rs. Texts are the English
 // originals; a text a language lacks (or English itself) falls back to the original.
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 include!(concat!(env!("OUT_DIR"), "/po.rs"));
 
-/// The window's languages: the folder in ui/lang ("en": the texts in the code) and its own name.
+/// The window's languages: the folder in lang ("en": the texts in the code) and its own name.
 /// English is the default whatever the system's language; the choice is saved.
 pub const LANGUAGES: [(&str, &str); 24] = [
     ("en", "English"), ("id", "Bahasa Indonesia"), ("cs", "Čeština"), ("de", "Deutsch"),

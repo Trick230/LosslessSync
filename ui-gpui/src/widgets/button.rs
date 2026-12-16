@@ -279,7 +279,7 @@ impl RenderOnce for IconButton {
     }
 }
 
-/// The settings gear: 8 teeth around a hub, in a 16px box (the Slint glyph's path, 24-unit viewbox).
+/// The settings gear: 8 teeth around a hub, in a 16px box (24-unit viewbox path).
 pub fn gear(color: Rgba) -> impl IntoElement {
     const TEETH: [(f32, f32); 32] = [
         (19.27, 9.79), (21.81, 10.05), (21.81, 13.95), (19.27, 14.21), (18.70, 15.58), (20.31, 17.56), (17.56, 20.31),

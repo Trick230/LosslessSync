@@ -2,7 +2,7 @@
 name = "lls-ui-gpui"
 version = "0.1.0"
 edition = "2021"
-description = "Native front end for LosslessSync on GPUI (replaces the Slint window): picks files and options, runs the lls CLI, shows its progress"
+description = "Native front end for LosslessSync on GPUI: picks files and options, runs the lls CLI, shows its progress"
 license = "MIT AND Apache-2.0"
 publish = false
 
@@ -15,7 +15,7 @@ gpui = "=0.3.0"
 gpui_platform = "=0.3.0"
 # graphemes for the text box (already in Cargo.lock, through gpui)
 unicode-segmentation = "1"
-# the file dialogs; the version of ui/Cargo.lock, pinned
+# the file dialogs; pinned
 rfd = { version = "=0.18.0", default-features = false }
 
 [target.'cfg(windows)'.dependencies]

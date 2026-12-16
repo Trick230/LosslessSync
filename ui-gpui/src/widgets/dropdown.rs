@@ -220,7 +220,7 @@ impl RenderOnce for Dropdown {
             )
             .child(chevron)
             .child(
-                // the border, drawn over the content like Slint's: 2px accent with the keyboard focus
+                // the border, drawn over the content: 2px accent with the keyboard focus
                 div()
                     .absolute()
                     .inset_0()

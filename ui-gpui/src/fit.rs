@@ -1,6 +1,5 @@
 // The window's height rules (no GUI): what the content needs, when a height the user chose is left
-// alone, and keeping the window above the screen's bottom. Copied from fit_window in ui/src/main.rs
-// and wanted-height in ui/ui/app.slint.
+// alone, and keeping the window above the screen's bottom.
 
 /// The status line and the bar (30px), and the detail's two lines under them when there is one.
 pub fn footer_h(show_detail: bool) -> f32 {

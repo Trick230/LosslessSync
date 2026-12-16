@@ -1,4 +1,4 @@
-// The colours of `global Theme` in ui/ui/app.slint, light and dark, and the title bar's scheme.
+// The colours of the window's theme, light and dark, and the title bar's scheme.
 use gpui::{rgb, rgba, App, Global, Rgba, Window, WindowAppearance};
 
 /// The colours of one scheme. Only what the controls in use draw with.
@@ -147,7 +147,7 @@ mod tests {
     }
 
     #[test]
-    fn the_colours_are_the_slint_ones() {
+    fn the_colours_are_the_theme_ones() {
         let (d, l) = (Colors::of(true), Colors::of(false));
         assert_eq!(d.window, rgb(0x202020));
         assert_eq!(l.accent, rgb(0x0067c0));

@@ -1,4 +1,4 @@
-// The window's own controls, copying the look and the keys of the Slint ones in ui/ui/app.slint.
+// The window's own controls: their look and keys.
 mod button;
 mod checkbox;
 mod dropdown;
@@ -19,8 +19,8 @@ pub use textbox::{bind_keys, TextBox, TextBoxEvent};
 
 use gpui::{App, Global};
 
-/// Whether the last input was a key: only then do the focus rectangles show (Env.keyboard in
-/// app.slint). gpui's own flag also flips on a mouse move, which Slint's does not.
+/// Whether the last input was a key: only then do the focus rectangles show (keyboard mode).
+/// gpui's own flag also flips on a mouse move, which is not wanted here.
 struct KeyboardMode(bool);
 
 impl Global for KeyboardMode {}

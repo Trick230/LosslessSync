@@ -1,4 +1,4 @@
-// Compiles ../ui/lang/<code>/LC_MESSAGES/lls-ui.po into a static table (OUT_DIR/po.rs): one
+// Compiles lang/<code>/LC_MESSAGES/lls-ui.po into a static table (OUT_DIR/po.rs): one
 // sorted (msgid, msgstr) slice per language, looked up by src/i18n.rs.
 use std::path::PathBuf;
 
@@ -53,9 +53,9 @@ fn parse(text: &str) -> Vec<(String, String)> {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    let lang = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("..").join("ui").join("lang");
+    let lang = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("lang");
     println!("cargo:rerun-if-changed={}", lang.display());
-    let mut dirs: Vec<_> = std::fs::read_dir(&lang).expect("ui/lang").flatten().map(|e| e.path()).collect();
+    let mut dirs: Vec<_> = std::fs::read_dir(&lang).expect("lang").flatten().map(|e| e.path()).collect();
     dirs.sort();
     let mut code = String::from("pub static TABLES: &[(&str, &[(&str, &str)])] = &[\n");
     for d in dirs {

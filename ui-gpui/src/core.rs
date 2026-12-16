@@ -1,5 +1,5 @@
 // The window's state and rules without any GUI: the options, their settings file, the `lls`
-// command line they make and the path helpers. Copied from ui/src/main.rs (same behaviour).
+// command line they make and the path helpers.
 use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};

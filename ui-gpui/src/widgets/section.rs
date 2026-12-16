@@ -37,7 +37,7 @@ impl RenderOnce for Section {
                     .gap(px(6.))
                     .p(px(10.))
                     .children(self.children)
-                    // the border is drawn over the padding, as Slint's is: it adds nothing to the size
+                    // the border is drawn over the padding, like the others: it adds nothing to the size
                     .child(div().absolute().inset_0().rounded(px(2.)).border_1().border_color(c.panel_line)),
             )
     }
