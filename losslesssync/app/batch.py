@@ -12,16 +12,17 @@ import threading
 import time
 import traceback
 import unicodedata
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 from ..audio import media
 from ..stretch import stems
-from ..sync.pipeline import Options, sync, uses_stems
-from . import report_html
+from ..sync.pipeline import Options, auto_pick, sync, uses_stems
+from . import report_html, tracks
 from .progress import overall
 
 MEDIA_EXT = {".mkv", ".m2ts", ".mts", ".ts", ".mp4", ".m4v", ".mka", ".wav", ".w64", ".flac",
-             ".ac3", ".eac3", ".ec3", ".dts", ".thd", ".m4a", ".aac", ".opus", ".mp2", ".mpg"}
+             ".ac3", ".eac3", ".ec3", ".dts", ".thd", ".m4a", ".aac", ".opus", ".mp2", ".mpg",
+             ".mp3", ".mov", ".avi", ".webm", ".vob", ".mpeg", ".wmv", ".ogg"}   # the window's MEDIA
 REF_TOKENS = {"en", "eng", "english", "ingles"}
 SRC_TOKENS = {"pt", "por", "ptpt", "portugues", "portuguese", "dub", "dobrado", "tv"}
 _EP_RES = [re.compile(r"(?i)(?<![a-z0-9])[st](\d{1,2})[ ._-]?e(\d{1,3})(?!\d)"),
@@ -102,6 +103,152 @@ def pair_files(ref_dir: str, src_dir: str, ref_glob: str | None = None,
     return pairs, warn
 
 
+def _key(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _kind(v, what: str) -> tuple:
+    """A kind of track as the map spells it, [language, codec, channels, title], as a signature."""
+    if not (isinstance(v, list) and len(v) == 4 and isinstance(v[0], str) and isinstance(v[1], str)
+            and type(v[2]) is int and isinstance(v[3], str)):
+        raise ValueError(f"{what}: a kind is [language, codec, channels, title]")
+    return (v[0].strip().lower(), v[1], v[2], " ".join(v[3].split()).casefold())
+
+
+def load_track_map(path: str) -> dict[str, dict]:
+    """--track-map FILE: {"ref": {"kind": KIND|null, "files": {PATH: {"aidx": N, "kind": KIND}}},
+    "src": same}. "kind" is the folder's choice, "files" only the hand picks. Paths are normalised.
+    Returns {role: {"kind": signature|None, "files": {path: (aidx, signature, path as given)}}}."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        out = {}
+        for role in ("ref", "src"):
+            m = raw.get(role) or {}
+            kind = m.get("kind")
+            files = {}
+            for p, v in (m.get("files") or {}).items():
+                if type(v["aidx"]) is not int or v["aidx"] < 0:
+                    raise ValueError(f"{role}: a track must be a whole number >= 0")
+                files[_key(p)] = (v["aidx"], _kind(v["kind"], role), p)
+            out[role] = {"kind": None if kind is None else _kind(kind, role), "files": files}
+        return out
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:
+        raise media.MediaError(f"cannot read the track map {path}: {e}") from e
+
+
+def _resolve(role: str, key: str, path: str, spec: dict, ref_langs, warn: list[str]) -> int | None:
+    """The audio track of `path` the map asks for: the hand pick (the track at its index while it
+    is still that kind, else the best match of that kind), else the best match of the folder's
+    kind; None when the map asks nothing of this file. Raises when the file cannot be probed."""
+    pick = spec["files"].get(_key(path))
+    if spec["kind"] is None and pick is None:
+        return None
+    streams = media.audio_streams(path)
+    if not streams:
+        raise media.MediaError(f"{os.path.basename(path)} has no audio track")
+    auto = auto_pick(role, streams, ref_langs)
+    if pick is not None:
+        aidx, kind, _ = pick
+        if any(s.aidx == aidx and tracks.signature(s) == kind for s in streams):
+            return aidx
+        got, _ = tracks.match(streams, kind, auto)
+        warn.append(f"warning: {key}: the {role} track picked by hand (a:{aidx}) is not there any "
+                    f"more, using a:{got}")
+        return got
+    got, exact = tracks.match(streams, spec["kind"], auto)
+    if not exact:
+        label = next(s.describe() for s in streams if s.aidx == got)
+        warn.append(f"warning: {key}: no exact match for the chosen {role} track, using {label}")
+    return got
+
+
+def _resolve_tracks(todo: list, track_map: dict, results: dict, log_fn, n_tasks: int) -> list:
+    """The tracks of the episodes about to run (probed in a small thread pool), put in their
+    Options. An episode whose file cannot be probed fails alone (never automatic): it gets its
+    error result and leaves the list."""
+    def one(t):
+        warn: list[str] = []
+        try:
+            got = {r: _resolve(r, t[0], t[i], track_map[r], t[6].ref_langs, warn)
+                   for r, i in (("ref", 1), ("src", 2))}
+            return t, got, warn, None
+        except Exception as e:
+            lines = str(e).strip().splitlines()
+            return t, {}, warn, f"{type(e).__name__}: {lines[-1][:200] if lines else ''}"
+    with ThreadPoolExecutor(max_workers=4) as ex:
+        done = list(ex.map(one, todo))
+    out = []
+    for t, got, warn, err in done:
+        for w in warn:
+            log_fn(w)
+        if err:
+            msg = f"cannot choose the audio track: {err}"
+            with open(t[5], "w", encoding="utf-8") as f:
+                f.write(msg + "\n")
+            results[t[0]] = {"status": "error", "seconds": 0.0, "error": msg}
+            log_fn(f"[{len(results)}/{n_tasks}] {t[0]} error {msg}")
+            continue
+        o = dataclasses.replace(t[6], ref_track=got["ref"] if got["ref"] is not None else t[6].ref_track,
+                                src_track=got["src"] if got["src"] is not None else t[6].src_track)
+        out.append((*t[:6], o))
+    return out
+
+
+def _short(e: Exception, path: str) -> str:
+    """The reason a file failed, in one short line: its last line without the file's path."""
+    lines = [x for x in str(e).strip().splitlines() if x.strip()]
+    text = lines[-1].replace(path, "").strip(" :") if lines else ""
+    return (text or type(e).__name__)[:200]
+
+
+def list_tracks(ref_dir: str, src_dir: str, ref_glob: str | None, src_glob: str | None,
+                ref_langs: tuple[str, ...], workers: int = 4, track_map: dict | None = None) -> dict:
+    """The audio tracks of every pair, and for each kind of track (signature) the track each
+    episode would use: {warnings, episodes: [{key, ref, src, ref_tracks, src_tracks, error}],
+    ref: {choices: [{language, codec, channels, layout, title, count, picks: [[aidx, exact]
+    per episode]}]}, src: same}. An unreadable file gets its error, never fails the listing."""
+    pairs, warn = pair_files(ref_dir, src_dir, ref_glob, src_glob)
+    paths = sorted({p for _, r, s in pairs for p in (r, s)})
+
+    def probe(path):
+        try:
+            return media.audio_streams(path), None
+        except Exception as e:
+            return [], _short(e, path)
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        probed = dict(zip(paths, ex.map(probe, paths)))
+    out: dict = {"warnings": warn, "episodes": []}
+    streams: dict[str, list] = {"ref": [], "src": []}
+    for k, ref, src in pairs:
+        ep: dict = {"key": k, "ref": ref, "src": src}
+        for role, path in (("ref", ref), ("src", src)):
+            ss, err = probed[path]
+            ep[f"{role}_error"] = err or ""
+            auto = auto_pick(role, ss, ref_langs) if ss else None
+            ep[f"{role}_tracks"] = [tracks.info(s, s is auto) for s in ss]
+            streams[role].append((ss, auto))
+        out["episodes"].append(ep)
+    for role in ("ref", "src"):
+        files = streams[role]
+        out[role] = {"choices": [
+            {"language": c["language"], "codec": c["codec"], "channels": c["channels"],
+             "layout": c["layout"], "title": c["title"], "count": n,
+             "picks": [list(tracks.match(ss, sig, auto)) if ss else [-1, False]
+                       for ss, auto in files]}
+            for sig, n, ex in tracks.choices([ss for ss, _ in files])
+            for c in (tracks.info(ex, False),)]}
+        kind = track_map[role]["kind"] if track_map else None
+        if kind is not None and all(tracks.signature(ex) != kind for _, _, ex in
+                                    tracks.choices([ss for ss, _ in files])):
+            out[role]["choices"].append(
+                {"language": kind[0], "codec": kind[1], "channels": kind[2], "layout": "",
+                 "title": kind[3], "count": 0,
+                 "picks": [list(tracks.match(ss, kind, auto)) if ss else [-1, False]
+                           for ss, auto in files]})
+    return out
+
+
 def summarize(report: dict) -> dict:
     v = report.get("verify") or {}
     return {"coverage_pct": report.get("coverage_pct"), "speed": report.get("speed_fraction"),
@@ -171,7 +318,7 @@ class _Prefetch:
 
     def _start(self, src, opt):
         try:
-            st = media.pick_stream(media.audio_streams(src), opt.src_track, ("por",))
+            st = auto_pick("src", media.audio_streams(src), opt.ref_langs, opt.src_track)
             self.split = stems.start_split(src, st, self.dir, opt, lambda m: None)
         except Exception:   # the episode's own sync starts it again and reports the error
             self.split = None
@@ -245,13 +392,20 @@ def _pipeline(todo, done, log_fn, prog=None):
 def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
           ref_glob: str | None = None, src_glob: str | None = None, jobs: int = 1,
           overwrite: bool = False, mux: bool = False, check_p95_ms: float = 1.0,
-          dry_run: bool = False, log_fn=print, progress=None) -> dict:
+          dry_run: bool = False, log_fn=print, progress=None, track_map: dict | None = None) -> dict:
     """progress(fraction, label): the whole batch's progress (stage by stage when the
     episodes run in this process, -j 1; per finished episode otherwise)."""
     pairs, warn = pair_files(ref_dir, src_dir, ref_glob, src_glob)
     for w in warn:
         log_fn(f"warning: {w}")
     log_fn(f"{len(pairs)} episode(s)")
+    for role, i in (("ref", 1), ("src", 2)):
+        if track_map:
+            here = {_key(p[i]) for p in pairs}
+            for key, (_, _, given) in track_map[role]["files"].items():
+                if key not in here:
+                    log_fn(f"warning: {os.path.basename(given)}: hand-picked track ignored, "
+                           f"the file is not in this batch")
     tasks = []
     for k, ref, src in pairs:
         stem = os.path.splitext(os.path.basename(src))[0] + "_synced"
@@ -266,17 +420,38 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
 
     results: dict[str, dict] = {}
     todo = []
+
+    def _wanted(role, t):
+        """The track asked for a skipped episode (None: nothing asked, or its file cannot be probed
+        for the map). Probes only with a map."""
+        i = 1 if role == "ref" else 2
+        if track_map:
+            try:
+                got = _resolve(role, t[0], t[i], track_map[role], t[6].ref_langs, [])
+            except Exception:
+                return None
+            if got is not None:
+                return got
+        return t[6].ref_track if role == "ref" else t[6].src_track
     for t in tasks:
         k, ref, src, out, rep = t[:5]
         if not overwrite and os.path.exists(out) and os.path.exists(rep):
             try:
                 with open(rep, encoding="utf-8") as f:
-                    old = summarize(json.load(f))
+                    old_rep = json.load(f)
+                old = summarize(old_rep)
                 results[k] = {"status": "skipped (exists)", "seconds": 0.0, **old}
+                other = [f"a:{old_rep.get(n)}" for n, asked in (("reference_track", _wanted("ref", t)),
+                         ("source_track", _wanted("src", t))) if asked is not None and old_rep.get(n) != asked]
+                if other:
+                    log_fn(f"warning: {k} was made with another track ({', '.join(other)}); "
+                           f"use --overwrite to redo it")
                 continue
             except (OSError, ValueError):
                 log_fn(f"warning: unreadable report {rep}, redoing {k}")
         todo.append(t)
+    if track_map and todo:
+        todo = _resolve_tracks(todo, track_map, results, log_fn, len(tasks))
     jobs = max(1, min(jobs, len(todo) or 1))
     # --enhance decodes and pitch-shifts the reference in an ffmpeg next to the analysis
     extra = 1 if any(t[6].enhance for t in todo) else 0

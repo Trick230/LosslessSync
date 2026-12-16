@@ -253,3 +253,6 @@ msgstr "Röstseparering"
 
 msgid "Audio track"
 msgstr "Ljudspår"
+
+msgid "Episodes to check"
+msgstr "Avsnitt att kontrollera"

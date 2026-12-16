@@ -1,5 +1,6 @@
 """Unit tests of the pure building blocks (fast, no media, no lls-dsp): `lls test` runs them
 next to the synthetic cases."""
+import json
 import os
 import re
 import struct
@@ -13,8 +14,10 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from losslesssync.app import batch as batch_mod  # noqa: E402
+from losslesssync.app import tracks  # noqa: E402
 from losslesssync.app.batch import _lang, episode_key, needs_check, summarize  # noqa: E402
-from losslesssync.app.cli import _gb, tracks_lines  # noqa: E402
+from losslesssync.app.cli import _gb, listing_lines, tracks_lines  # noqa: E402
 from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
@@ -24,7 +27,7 @@ from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: 
 from losslesssync.sync.cuts import best_cut  # noqa: E402
 from losslesssync.sync.features import frame_positions, mel_filterbank, pool  # noqa: E402
 from losslesssync.sync.gaps import offset_runs  # noqa: E402
-from losslesssync.sync.pipeline import apply_fill_match, fill_match, flux_lag, split_point  # noqa: E402
+from losslesssync.sync.pipeline import Options, apply_fill_match, fill_match, flux_lag, split_point  # noqa: E402
 from losslesssync.sync.segments import FLUX_BLOCK, FLUX_HOP, Segment, _flux_bands, fine_measure, flux_slice  # noqa: E402
 from losslesssync.sync.speed import Anchor  # noqa: E402
 
@@ -977,6 +980,267 @@ class NoSetup(unittest.TestCase):
         with mock.patch.dict(os.environ, env, clear=True):
             code, repairs, _ = self.run_ensure({}, stale=True)
         self.assertEqual((code, repairs), (None, ["relocate", "venv", "ffmpeg"]))
+
+
+def _st(i, lang, codec="ac3", ch=6, title=""):
+    return AudioStream(index=i + 1, aidx=i, codec=codec, channels=ch, sample_rate=48000,
+                       layout="", language=lang, title=title, duration=60.0, start_time=0.0)
+
+
+class TrackMatch(unittest.TestCase):
+    def pick(self, streams, want, fallback=0):
+        return tracks.match(streams, tracks.signature(want), streams[fallback])
+
+    def test_exact(self):
+        want = _st(0, "por", "ac3", 6, "Dobragem")
+        ss = [_st(0, "eng"), _st(1, "por", "ac3", 6, " dobragem ")]
+        self.assertEqual(self.pick(ss, want), (1, True))
+
+    def test_reordered(self):
+        want = _st(1, "por", "ac3", 6)
+        self.assertEqual(self.pick([_st(0, "por", "ac3", 6), _st(1, "eng")], want), (0, True))
+
+    def test_other_codec_and_channels(self):
+        want = _st(0, "por", "ac3", 6)
+        ss = [_st(0, "eng"), _st(1, "por", "aac", 2), _st(2, "por", "eac3", 6)]
+        self.assertEqual(self.pick(ss, want), (2, False))
+        ss = [_st(0, "por", "eac3", 2), _st(1, "por", "aac", 6)]
+        self.assertEqual(self.pick(ss, want), (1, False))   # channels before codec
+
+    def test_commentary_first_is_avoided(self):
+        want = _st(0, "por", "ac3", 6)
+        ss = [_st(0, "por", "aac", 2, "Comentario / Commentary"), _st(1, "por", "eac3", 6)]
+        self.assertEqual(self.pick(ss, want), (1, False))
+        ss = [_st(0, "por", "ac3", 6, "Audio Description"), _st(1, "por", "aac", 2)]
+        self.assertEqual(self.pick(ss, want), (1, False))
+        # wanted is the commentary itself
+        want = _st(0, "por", "aac", 2, "Commentary")
+        self.assertEqual(self.pick(ss + [_st(2, "por", "aac", 2, "Commentary x")], want), (2, False))
+
+    def test_untagged(self):
+        want = _st(0, "", "ac3", 6)
+        ss = [_st(0, "eng", "ac3", 6), _st(1, "und", "aac", 2)]
+        self.assertEqual(self.pick(ss, want), (1, False))
+        self.assertEqual(tracks.signature(ss[1])[0], "")
+
+    def test_language_missing_uses_the_automatic_pick(self):
+        want = _st(0, "por")
+        ss = [_st(0, "jpn"), _st(1, "eng")]
+        self.assertEqual(self.pick(ss, want, fallback=1), (1, False))
+
+    def test_duplicates(self):
+        want = _st(0, "por", "ac3", 6)
+        self.assertEqual(self.pick([_st(0, "por"), _st(1, "por")], want), (0, False))
+
+    def test_choices_counts(self):
+        files = [[_st(0, "eng"), _st(1, "por")], [_st(0, "por"), _st(1, "por", "aac", 2)],
+                 [_st(0, "por")], []]
+        ch = tracks.choices(files)
+        self.assertEqual([(sig[:2], n) for sig, n, _ in ch], [(("por", "ac3"), 3), (("eng", "ac3"), 1),
+                                                              (("por", "aac"), 1)])
+
+
+class BatchTracks(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.d = self.dir.name
+        self.streams = {}
+        for n in (1, 2, 3):
+            for lang in ("EN", "PT"):
+                p = os.path.join(self.d, f"Show S01E0{n} {lang}.mkv")
+                open(p, "wb").close()
+                self.streams[os.path.normcase(p)] = (
+                    [_st(0, "eng"), _st(1, "jpn")] if lang == "EN" else
+                    [_st(0, "por", "ac3", 6)] if n == 1 else
+                    [_st(0, "por", "aac", 2, "Commentary"), _st(1, "por", "eac3", 6)] if n == 2 else
+                    [_st(0, "eng")])
+        patch = mock.patch.object(batch_mod.media, "audio_streams", side_effect=self.probe)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def probe(self, p):
+        ss = self.streams[os.path.normcase(p)]
+        if ss is None:   # what ffprobe says about a corrupt file
+            raise MediaError(f"command failed (1): ffprobe -show_streams {p}\n{p}: Invalid data found "
+                             f"when processing input")
+        return ss
+
+    def path(self, name):
+        return os.path.join(self.d, name)
+
+    def break_file(self, name):
+        self.streams[os.path.normcase(self.path(name))] = None
+
+    def test_listing(self):
+        got = batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"))
+        self.assertEqual([e["key"] for e in got["episodes"]], ["s1e1", "s1e2", "s1e3"])
+        c = got["src"]["choices"][0]
+        self.assertEqual((c["language"], c["codec"], c["count"]), ("por", "ac3", 1))
+        picks = {(x["language"], x["codec"]): x["picks"] for x in got["src"]["choices"]}
+        self.assertEqual(picks[("por", "ac3")], [[0, True], [1, False], [0, False]])
+        self.assertEqual(got["ref"]["choices"][0]["picks"], [[0, True]] * 3)
+        text = listing_lines(got)
+        self.assertEqual(sum(x.startswith("E\t") for x in text), 3)
+        self.assertTrue(any(x.startswith("C\tsrc\t1\tpor\tac3\t6\t") and x.endswith("0:1,1:0,0:0")
+                            for x in text))
+
+    def test_unreadable_file_does_not_fail_the_listing(self):
+        self.break_file("Show S01E02 PT.mkv")
+        got = batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"))
+        ep = got["episodes"][1]
+        # the short reason only: no path, no command line
+        self.assertEqual((ep["ref_error"], ep["src_error"]), ("", "Invalid data found when processing input"))
+        self.assertEqual(ep["src_tracks"], [])
+        self.assertEqual(got["src"]["choices"][0]["picks"][1], [-1, False])
+        # both files of a pair bad: each role has its own error
+        self.break_file("Show S01E02 EN.mkv")
+        ep = batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"))["episodes"][1]
+        self.assertTrue(ep["ref_error"] and ep["src_error"])
+        line = [x for x in listing_lines(batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn")))
+                if x.startswith("E\t1\t")][0]
+        self.assertEqual(line.split("\t")[5:], [ep["ref_error"], ep["src_error"]])
+
+    def test_listing_adds_a_chosen_kind_nobody_has(self):
+        m = self.map_file(self.src_map(["por", "ac3", 2, "x"]))
+        got = batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"), track_map=m)
+        c = got["src"]["choices"][-1]
+        self.assertEqual((c["language"], c["codec"], c["channels"], c["title"], c["count"]), ("por", "ac3", 2, "x", 0))
+        self.assertEqual([p[0] for p in c["picks"]], [0, 1, 0])
+        # a kind that is there is not added twice; no map: nothing added
+        m = self.map_file(self.src_map(self.POR_AC3))
+        n = len(batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"))["src"]["choices"])
+        got = batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"), track_map=m)
+        self.assertEqual(len(got["src"]["choices"]), n)
+
+    def run_batch(self, data, **kw):
+        """Runs the batch with the map `data` (None: no map); the episodes are faked."""
+        seen, logs = {}, []
+
+        def fake(ref, src, out, rep, lp, opt, *a):
+            seen[os.path.basename(src)] = (opt.ref_track, opt.src_track)
+            return {"status": "ok", "seconds": 0.0, "coverage_pct": 100.0, "median_ms": 0.1,
+                    "p95_ms": 0.2, "dropouts": 0}
+        track_map = self.map_file(data) if data is not None else None
+        with mock.patch.object(batch_mod, "run_episode", side_effect=fake), \
+                mock.patch.object(batch_mod, "episode_html", return_value=None):
+            summary = batch_mod.batch(self.d, self.d, os.path.join(self.d, "out"),
+                                      Options(pitch="resample", src_track=kw.pop("src_track", None)),
+                                      track_map=track_map, log_fn=logs.append, **kw)
+        return seen, logs, summary
+
+    def map_file(self, data):
+        p = self.path("map.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        return batch_mod.load_track_map(p)
+
+    POR_AC3 = ["por", "ac3", 6, ""]
+    POR_EAC3 = ["por", "eac3", 6, ""]
+
+    def src_map(self, kind=None, files=None):
+        return {"ref": {"kind": None, "files": {}}, "src": {"kind": kind, "files": files or {}}}
+
+    def test_hand_pick_is_kept(self):
+        pick = {self.path("show s01e02 pt.MKV"): {"aidx": 1, "kind": self.POR_EAC3}}
+        seen, logs, _ = self.run_batch(self.src_map(None, pick), src_track=0)
+        self.assertEqual(seen["Show S01E02 PT.mkv"], (None, 1))
+        self.assertEqual(seen["Show S01E01 PT.mkv"], (None, 0))     # the option for the rest
+        self.assertFalse([x for x in logs if "warning" in x])
+
+    def test_stale_hand_pick_is_found_by_kind(self):
+        # the pick said a:0, but a:0 is the commentary now: the eac3 one is found
+        pick = {self.path("Show S01E02 PT.mkv"): {"aidx": 0, "kind": self.POR_EAC3}}
+        seen, logs, _ = self.run_batch(self.src_map(None, pick))
+        self.assertEqual(seen["Show S01E02 PT.mkv"], (None, 1))
+        self.assertEqual([x for x in logs if "by hand" in x][0][:34], "warning: s1e2: the src track picke")
+
+    def test_kind_reaches_every_file_and_warns_when_not_exact(self):
+        seen, logs, _ = self.run_batch(self.src_map(self.POR_AC3))
+        self.assertEqual([seen[f"Show S01E0{n} PT.mkv"][1] for n in (1, 2, 3)], [0, 1, 0])
+        warns = [x for x in logs if "no exact match" in x]
+        self.assertEqual(len(warns), 2)
+        self.assertTrue(warns[0].startswith("warning: s1e2: no exact match for the chosen src track, using a:1"))
+
+    def test_unprobeable_file_fails_alone(self):
+        self.break_file("Show S01E02 PT.mkv")
+        seen, logs, summary = self.run_batch(self.src_map(self.POR_AC3))
+        self.assertTrue([x for x in logs if x.startswith("[") and "/3] s1e2 error" in x])
+        self.assertEqual(sorted(seen), ["Show S01E01 PT.mkv", "Show S01E03 PT.mkv"])
+        status = {e["episode"]: e["status"] for e in summary["episodes"]}
+        self.assertEqual(status, {"s1e1": "ok", "s1e2": "error", "s1e3": "ok"})
+        # a file the map asks nothing of is not probed, so it does not fail
+        seen, _, _ = self.run_batch(self.src_map(None, {}))
+        self.assertEqual(len(seen), 3)
+
+    def test_hand_pick_of_a_file_not_in_the_batch_warns(self):
+        pick = {self.path("Show S09E09 PT.mkv"): {"aidx": 0, "kind": self.POR_AC3}}
+        _, logs, _ = self.run_batch(self.src_map(None, pick))
+        self.assertIn("warning: Show S09E09 PT.mkv: hand-picked track ignored, the file is not in this batch", logs)
+
+    def test_no_map_probes_nothing(self):
+        self.streams.clear()
+        seen, _, _ = self.run_batch(None)
+        self.assertEqual(set(seen.values()), {(None, None)})
+
+    def test_invalid_map_stops(self):
+        for bad in ({"src": {"kind": ["por", "ac3"], "files": {}}},
+                    {"src": {"kind": None, "files": {"x": {"aidx": "1", "kind": self.POR_AC3}}}},
+                    {"src": {"kind": None, "files": {"x": {"aidx": 1}}}}):
+            with self.subTest(bad), self.assertRaises(MediaError):
+                self.map_file(bad)
+        bad = self.path("bad.json")
+        with open(bad, "w") as f:
+            f.write("{nope")
+        with self.assertRaises(MediaError):
+            batch_mod.load_track_map(bad)
+        with self.assertRaises(MediaError):
+            batch_mod.load_track_map(self.path("missing.json"))
+
+    def test_skipped_episode_made_with_another_track_warns(self):
+        out = os.path.join(self.d, "out")
+        os.makedirs(out)
+        for n in (1, 2, 3):
+            base = os.path.join(out, f"Show S01E0{n} PT_synced")
+            open(base + ".flac", "wb").close()
+            with open(base + ".json", "w") as f:
+                json.dump({"reference_track": 0, "source_track": 0}, f)
+        _, logs, _ = self.run_batch(self.src_map(self.POR_AC3))
+        warns = [x for x in logs if "another track" in x]
+        self.assertEqual(warns, ["warning: s1e2 was made with another track (a:0); "
+                                 "use --overwrite to redo it"])
+        self.assertTrue(os.path.exists(os.path.join(out, "Show S01E02 PT_synced.flac")))
+        # nothing asked: nothing probed, nothing said
+        self.streams.clear()
+        _, logs, _ = self.run_batch(None)
+        self.assertFalse([x for x in logs if "another track" in x])
+        # asked for, but the file cannot be probed: ignored
+        _, logs, _ = self.run_batch(self.src_map(self.POR_AC3))
+        self.assertFalse([x for x in logs if "another track" in x])
+
+
+class TrackLanguages(unittest.TestCase):
+    def test_same_language_other_tag(self):
+        want = _st(0, "pt", "ac3", 6)
+        ss = [_st(0, "eng"), _st(1, "por", "ac3", 6)]
+        self.assertEqual(tracks.match(ss, tracks.signature(want), ss[0]), (1, False))
+        self.assertEqual(tracks.lang_base("pt-BR"), "por")
+        for a, b in (("ger", "deu"), ("de", "deu"), ("fre", "fra"), ("en", "eng"), ("ja", "jpn")):
+            self.assertEqual(tracks.lang_base(a), tracks.lang_base(b))
+        self.assertEqual(tracks.lang_base("und"), "")
+
+    def test_exact_tag_before_channels_and_codec(self):
+        want = _st(0, "pt-PT", "ac3", 6)
+        ss = [_st(0, "pt-BR", "ac3", 6), _st(1, "pt-PT", "aac", 2)]
+        self.assertEqual(tracks.match(ss, tracks.signature(want), ss[0]), (1, False))
+        # the title rule stays ahead of the tag
+        ss = [_st(0, "pt-BR", "ac3", 6, "Dobragem"), _st(1, "pt-PT", "ac3", 6)]
+        self.assertEqual(tracks.match(ss, tracks.signature(_st(0, "pt-PT", "ac3", 6, "dobragem")), ss[1]), (0, False))
+
+    def test_comentarios_is_an_extra_track(self):
+        want = _st(0, "por", "ac3", 6)
+        ss = [_st(0, "por", "ac3", 6, "Comentários do realizador"), _st(1, "por", "aac", 2)]
+        self.assertEqual(tracks.match(ss, tracks.signature(want), ss[0]), (1, False))
 
 
 if __name__ == "__main__":

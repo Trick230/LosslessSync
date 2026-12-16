@@ -253,3 +253,6 @@ msgstr "فصل الصوت"
 
 msgid "Audio track"
 msgstr "مسار الصوت"
+
+msgid "Episodes to check"
+msgstr "الحلقات للمراجعة"

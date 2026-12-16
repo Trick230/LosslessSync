@@ -253,3 +253,6 @@ msgstr "आवाज़ अलग करना"
 
 msgid "Audio track"
 msgstr "ऑडियो ट्रैक"
+
+msgid "Episodes to check"
+msgstr "जाँचने के लिए एपिसोड"

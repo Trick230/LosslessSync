@@ -253,3 +253,6 @@ msgstr "语音分离"
 
 msgid "Audio track"
 msgstr "音轨"
+
+msgid "Episodes to check"
+msgstr "需要检查的剧集"

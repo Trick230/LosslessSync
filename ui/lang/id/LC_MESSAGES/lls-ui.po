@@ -253,3 +253,6 @@ msgstr "Pemisahan suara"
 
 msgid "Audio track"
 msgstr "Trek audio"
+
+msgid "Episodes to check"
+msgstr "Episode yang perlu diperiksa"

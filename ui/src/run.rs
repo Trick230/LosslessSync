@@ -163,6 +163,117 @@ pub fn probe_tracks(root: &Path, role: &str, path: &str) -> Vec<core::Track> {
     }
 }
 
+static LISTING_LOCK: Mutex<()> = Mutex::new(());
+/// A folder listing that takes longer than this ends as failed.
+const LISTING_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A file removed when it goes out of scope (on every way out of a listing).
+struct TempFile(PathBuf);
+
+impl Drop for TempFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+/// The tracks of every pair of the folders (`lls batch --list-tracks`; `src_dir` empty: the same
+/// folder). Blocking (run it off the UI thread). None: no such folder, no setup, a failed or timed
+/// out listing, or `stale()` became true (a newer listing, the window closing): then the process
+/// tree is killed, through its job object on Windows. One at a time. Passive like `probe_tracks`
+/// (LLS_NO_SETUP).
+pub fn list_folder(root: &Path, ref_dir: &str, src_dir: &str, track_map: Option<&str>, stale: impl Fn() -> bool) -> Option<core::Listing> {
+    let (r, s) = (core::abs(ref_dir), core::abs(src_dir));
+    let own_src = !src_dir.trim().is_empty();
+    if !Path::new(&r).is_dir() || (own_src && !Path::new(&s).is_dir()) {
+        return None;
+    }
+    let uv = core::local(root).join("bin").join(if cfg!(windows) { "uv.exe" } else { "uv" });
+    if !uv.is_file() {
+        return None;
+    }
+    let mut args = vec!["batch".to_string(), "--ref-dir".into(), r];
+    if own_src {
+        args.extend(["--src-dir".into(), s]);
+    }
+    args.push("--list-tracks".into());
+    let _one = LISTING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if stale() {
+        return None;
+    }
+    // the chosen kinds, so a kind no file has exactly is listed with its picks; the file goes with this call
+    let _map = match track_map {
+        Some(m) => {
+            let dir = core::local(root).join("cache");
+            let _ = std::fs::create_dir_all(&dir);
+            let path = dir.join(format!("lls-ui-listing-{}.json", std::process::id()));
+            std::fs::write(&path, m).ok()?;
+            args.extend(["--track-map".into(), path.to_string_lossy().into_owned()]);
+            Some(TempFile(path))
+        }
+        None => None,
+    };
+    let mut cmd = lls_command(root, &args)?;
+    cmd.env("LLS_NO_SETUP", "1").env("UV_PYTHON_DOWNLOADS", "never");
+    #[cfg(windows)]
+    let job = job::Job::new();
+    let mut child = cmd.spawn().ok()?;
+    #[cfg(windows)]
+    let job = job.and_then(|j| j.assign(&child).map(|_| j)).ok();
+    // both pipes are drained while it runs; the Child stays alive until the end, so a kill never
+    // meets a reused pid
+    let drain = |mut p: Box<dyn Read + Send>| {
+        std::thread::spawn(move || {
+            let mut v = vec![];
+            let _ = p.read_to_end(&mut v);
+            v
+        })
+    };
+    let out = drain(Box::new(child.stdout.take()?));
+    let err = drain(Box::new(child.stderr.take()?));
+    let t0 = Instant::now();
+    let mut ok = false;
+    loop {
+        if stale() || t0.elapsed() > LISTING_TIMEOUT {
+            #[cfg(windows)]
+            match &job {
+                Some(j) => j.terminate(),
+                None => {
+                    let _ = child.kill();
+                }
+            }
+            #[cfg(not(windows))]
+            kill_tree(child.id(), true);
+            let _ = child.wait();
+            break;
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                ok = st.success();
+                break;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
+            Err(_) => break,
+        }
+    }
+    #[cfg(windows)]
+    drop(job);
+    let out = out.join().unwrap_or_default();
+    let _ = err.join();
+    ok.then(|| core::parse_listing(&String::from_utf8_lossy(&out)))
+}
+
+/// Waits until a running folder listing is over (it ends within moments once its `stale()` is
+/// true); gives up after 3 s.
+pub fn wait_listing() {
+    let t0 = Instant::now();
+    while t0.elapsed() < Duration::from_secs(3) {
+        if LISTING_LOCK.try_lock().is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 pub fn kill_tree(pid: u32, hard: bool) {
     let pid = pid.to_string();
     if cfg!(windows) {
@@ -357,7 +468,7 @@ pub fn finish(ok: bool, cancelled: bool, batch: bool, report_written: bool, log:
 
 /// Starts `lls` for the options: Err is the state and detail to show. The settings are saved
 /// once the arguments are good. The returned run is live: its threads fill it in.
-pub fn start_run(o: &Options, root: &Path, file: &SettingsFile) -> Result<Arc<Mutex<Run>>, (&'static str, String)> {
+pub fn start_run(o: &Options, root: &Path, file: &SettingsFile, track_map: Option<&str>) -> Result<Arc<Mutex<Run>>, (&'static str, String)> {
     let (mut args, report, out_dir) = core::build_args(o).map_err(|s| (s, String::new()))?;
     if let Err(e) = file.save(o) {
         eprintln!("settings: cannot save: {e}");
@@ -365,8 +476,17 @@ pub fn start_run(o: &Options, root: &Path, file: &SettingsFile) -> Result<Arc<Mu
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let tmp = make_tmp(&out_dir, stamp).map_err(|e| ("no-write", e))?;
     args.extend(["--tmp".into(), tmp.to_string_lossy().into_owned()]);
+    // the folder's track choices, in the run's temp folder (it goes with it)
+    if let Some(m) = track_map {
+        let path = tmp.join("track-map.json");
+        if let Err(e) = std::fs::write(&path, m) {
+            remove_tmp(&tmp);
+            return Err(("no-write", format!("{}: {e}", path.display())));
+        }
+        args.extend(["--track-map".into(), path.to_string_lossy().into_owned()]);
+    }
     let Some(mut cmd) = lls_command(root, &args) else {
-        let _ = std::fs::remove_dir(&tmp);
+        remove_tmp(&tmp);
         return Err(("no-setup", root.to_string_lossy().into_owned()));
     };
     let report_before = modified(&report);
@@ -375,7 +495,7 @@ pub fn start_run(o: &Options, root: &Path, file: &SettingsFile) -> Result<Arc<Mu
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
-            let _ = std::fs::remove_dir(&tmp);
+            remove_tmp(&tmp);
             return Err(("no-start", e.to_string()));
         }
     };

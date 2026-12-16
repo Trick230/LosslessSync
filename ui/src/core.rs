@@ -28,6 +28,7 @@ pub struct Options {
     pub out_file: String, // empty: next to the dub
     pub ref_track: Option<u32>, // audio track of the reference file, None: automatic
     pub src_track: Option<u32>, // audio track of the dub file, None: automatic
+    pub batch_track: [Option<Sig>; 2], // the kind of audio track of the reference and dub folders, None: automatic
     pub ref_dir: String,
     pub src_dir: String,
     pub out_dir: String,
@@ -58,6 +59,7 @@ impl Default for Options {
             out_file: String::new(),
             ref_track: None,
             src_track: None,
+            batch_track: [None, None],
             ref_dir: String::new(),
             src_dir: String::new(),
             out_dir: String::new(),
@@ -97,6 +99,7 @@ impl Options {
         let track = |k: &str| s.get(k).and_then(|v| v.parse::<u32>().ok());
         o.ref_track = track("ref-track");
         o.src_track = track("src-track");
+        o.batch_track = ["batch-ref-track", "batch-src-track"].map(|k| s.get(k).and_then(|v| Sig::from_setting(v)));
         if let Some(v) = text("ref-dir") { o.ref_dir = v }
         if let Some(v) = text("src-dir") { o.src_dir = v }
         if let Some(v) = text("out-dir") { o.out_dir = v }
@@ -177,6 +180,8 @@ impl Options {
             ("out-file", self.out_file.clone()),
             ("ref-track", self.ref_track.map_or("auto".to_string(), |v| v.to_string())),
             ("src-track", self.src_track.map_or("auto".to_string(), |v| v.to_string())),
+            ("batch-ref-track", self.batch_track[0].as_ref().map_or("auto".to_string(), Sig::to_setting)),
+            ("batch-src-track", self.batch_track[1].as_ref().map_or("auto".to_string(), Sig::to_setting)),
             ("ref-dir", self.ref_dir.clone()),
             ("src-dir", self.src_dir.clone()),
             ("out-dir", self.out_dir.clone()),
@@ -558,6 +563,11 @@ impl Track {
     /// "1: ENG, AC3, 5.1, Title": the number is the index + 1, the language and codec upper-case,
     /// the layout without "(side)" (else "N ch"); what is empty is left out.
     pub fn label(&self) -> String {
+        format!("{}: {}", self.aidx + 1, self.kind_label())
+    }
+
+    /// The label without the number: what a kind of track is called in a folder's list.
+    pub fn kind_label(&self) -> String {
         let mut parts: Vec<String> = vec![];
         let lang = self.language.trim().to_uppercase();
         if !lang.is_empty() && lang != "UND" {
@@ -575,27 +585,253 @@ impl Track {
         if !self.title.trim().is_empty() {
             parts.push(self.title.trim().to_string());
         }
-        format!("{}: {}", self.aidx + 1, parts.join(", "))
+        parts.join(", ")
     }
 }
 
 /// The tracks in the output of `lls probe --tracks`; lines that are not a track are skipped.
 pub fn parse_tracks(out: &str) -> Vec<Track> {
-    out.lines()
-        .filter_map(|l| {
-            let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
-            let field = |i: usize| f.get(i).map(|s| s.trim().to_string()).unwrap_or_default();
-            Some(Track {
-                aidx: f.first()?.trim().parse().ok()?,
-                auto: field(1) == "1",
-                language: field(2),
-                codec: field(3),
-                channels: field(4).parse().unwrap_or(0),
-                layout: field(5),
-                title: field(6),
-            })
-        })
-        .collect()
+    out.lines().filter_map(parse_track_line).collect()
+}
+
+/// One TAB line of tracks: aidx, auto, language, codec, channels, layout, title.
+fn parse_track_line(l: &str) -> Option<Track> {
+    let f: Vec<&str> = l.trim_end_matches('\r').split('\t').collect();
+    let field = |i: usize| f.get(i).map(|s| s.trim().to_string()).unwrap_or_default();
+    Some(Track {
+        aidx: f.first()?.trim().parse().ok()?,
+        auto: field(1) == "1",
+        language: field(2),
+        codec: field(3),
+        channels: field(4).parse().unwrap_or(0),
+        layout: field(5),
+        title: field(6),
+    })
+}
+
+/// A KIND of audio track (the numbers differ between a folder's files): language (lower case, empty:
+/// untagged), codec, channels and title (lower case). What the folder's choice remembers.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sig {
+    pub language: String,
+    pub codec: String,
+    pub channels: u32,
+    pub title: String,
+}
+
+impl Sig {
+    pub fn of(t: &Track) -> Sig {
+        let language = t.language.trim().to_lowercase();
+        Sig {
+            language: if language == "und" { String::new() } else { language },
+            codec: t.codec.trim().to_string(),
+            channels: t.channels,
+            title: t.title.trim().to_lowercase(),
+        }
+    }
+
+    /// The settings file's value: the four fields TAB-separated.
+    fn to_setting(&self) -> String {
+        format!("{}\t{}\t{}\t{}", self.language, self.codec, self.channels, self.title)
+    }
+
+    fn from_setting(v: &str) -> Option<Sig> {
+        let mut f = v.splitn(4, '\t');
+        Some(Sig { language: f.next()?.to_string(), codec: f.next()?.to_string(), channels: f.next()?.parse().ok()?, title: f.next()?.to_string() })
+    }
+
+    /// "POR, AC3, 6 ch, title": how it is named when no listing is there to take a label from.
+    pub fn label(&self) -> String {
+        Track { aidx: 0, auto: false, language: self.language.clone(), codec: self.codec.clone(), channels: self.channels, layout: String::new(), title: self.title.clone() }
+            .kind_label()
+    }
+}
+
+/// One episode of a folder listing: its two files and their tracks (reference, dub).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Episode {
+    pub key: String,
+    pub files: [String; 2],
+    pub errors: [String; 2], // per file (reference, dub): why it could not be probed, else empty
+    pub tracks: [Vec<Track>; 2],
+}
+
+/// A kind of track found in a folder: in `count` of the files; `picks`: per episode the track
+/// the engine would use for it (-1: none) and whether that is exactly this kind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub track: Track, // an example (its aidx is meaningless)
+    pub count: u32,
+    pub picks: Vec<(i32, bool)>,
+}
+
+/// What `lls batch --list-tracks` answers (one TAB line per record: W warning; E n key ref src ref-error src-error;
+/// T n role + a track line; C role count language codec channels layout title picks).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Listing {
+    pub warnings: Vec<String>,
+    pub episodes: Vec<Episode>,
+    pub choices: [Vec<Choice>; 2],
+    common: [Option<Sig>; 2], // per role the kind most episodes' automatic track has (made once, when parsed)
+}
+
+/// The overrides: (role, the episode's file as the listing spells it) -> the track chosen by hand
+/// and its kind (the run finds the track again by the kind if the numbers moved).
+pub type Overrides = HashMap<(usize, String), (u32, Sig)>;
+
+/// One line of the "Episodes to check" list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CheckRow {
+    pub ep: usize,
+    pub role: usize,
+    pub key: String,
+    pub file: String,
+    pub tracks: Vec<Track>, // the file's own
+    pub pick: u32,
+    pub error: String, // the file could not be probed: no tracks, this is shown instead of a list
+}
+
+fn role_of(s: &str) -> Option<usize> {
+    match s {
+        "ref" => Some(0),
+        "src" => Some(1),
+        _ => None,
+    }
+}
+
+pub fn parse_listing(out: &str) -> Listing {
+    let mut l = Listing::default();
+    for line in out.lines() {
+        let f: Vec<&str> = line.trim_end_matches('\r').split('\t').collect();
+        match f[0] {
+            "W" if f.len() >= 2 => l.warnings.push(f[1].to_string()),
+            "E" if f.len() >= 5 => l.episodes.push(Episode {
+                key: f[2].to_string(),
+                files: [f[3].to_string(), f[4].to_string()],
+                errors: [5, 6].map(|i| f.get(i).map_or(String::new(), |e| e.to_string())),
+                tracks: Default::default(),
+            }),
+            "T" if f.len() >= 4 => {
+                let ep = f[1].parse::<usize>().ok().and_then(|n| l.episodes.get_mut(n));
+                if let (Some(ep), Some(role), Some(t)) = (ep, role_of(f[2]), parse_track_line(&f[3..].join("\t"))) {
+                    ep.tracks[role].push(t);
+                }
+            }
+            "C" if f.len() >= 9 => {
+                let Some(role) = role_of(f[1]) else { continue };
+                let picks = f[8]
+                    .split(',')
+                    .filter_map(|p| p.split_once(':').and_then(|(a, x)| Some((a.parse().ok()?, x == "1"))))
+                    .collect();
+                let track = Track {
+                    aidx: 0,
+                    auto: false,
+                    language: f[3].to_string(),
+                    codec: f[4].to_string(),
+                    channels: f[5].parse().unwrap_or(0),
+                    layout: f[6].to_string(),
+                    title: f[7].to_string(),
+                };
+                l.choices[role].push(Choice { track, count: f[2].parse().unwrap_or(0), picks });
+            }
+            _ => {}
+        }
+    }
+    l.common = [l.common_auto(0), l.common_auto(1)];
+    l
+}
+
+impl Listing {
+    /// Some episode has 2 or more tracks for the role: only then is there anything to choose.
+    pub fn has_choice(&self, role: usize) -> bool {
+        self.episodes.iter().any(|e| e.tracks[role].len() >= 2)
+    }
+
+    pub fn choice_of(&self, role: usize, sig: &Sig) -> Option<usize> {
+        self.choices[role].iter().position(|c| Sig::of(&c.track) == *sig)
+    }
+
+    /// "POR, AC3, 5.1, Title (22/24)": the kind and the number of files that have it.
+    pub fn choice_label(&self, role: usize, i: usize) -> String {
+        let c = &self.choices[role][i];
+        format!("{} ({}/{})", c.track.kind_label(), c.count, self.episodes.len())
+    }
+
+    /// The most common kind of the episodes' automatic tracks of a role (equal: the first seen).
+    fn common_auto(&self, role: usize) -> Option<Sig> {
+        let autos: Vec<Sig> = self.episodes.iter().filter_map(|e| e.tracks[role].iter().find(|t| t.auto).map(Sig::of)).collect();
+        autos.iter().max_by_key(|s| (autos.iter().filter(|x| x == s).count(), std::cmp::Reverse(autos.iter().position(|x| x == *s)))).cloned()
+    }
+
+    /// The episodes where a role's track is not exactly the chosen kind (with Automatic: not the
+    /// kind most episodes get), with the track each will use; a hand-picked one stays listed.
+    pub fn check_rows(&self, chosen: &[Option<Sig>; 2], over: &Overrides) -> Vec<CheckRow> {
+        let mut rows = vec![];
+        let picked: [Option<usize>; 2] = [0, 1].map(|r| chosen[r].as_ref().and_then(|s| self.choice_of(r, s)));
+        for (ep, e) in self.episodes.iter().enumerate() {
+            for role in 0..2 {
+                if e.tracks[role].is_empty() {
+                    if !e.errors[role].is_empty() {
+                        rows.push(CheckRow { ep, role, key: e.key.clone(), file: e.files[role].clone(), tracks: vec![], pick: 0, error: e.errors[role].clone() });
+                    }
+                    continue;
+                }
+                let by_hand = over.get(&(role, e.files[role].clone())).map(|h| h.0);
+                let (listed, pick) = match (&chosen[role], picked[role]) {
+                    (_, Some(ci)) => match self.choices[role][ci].picks.get(ep) {
+                        Some(&(a, exact)) if a >= 0 => (!exact, a as u32),
+                        _ => continue,
+                    },
+                    // a kind is chosen but this listing has no picks for it: never show automatic ones
+                    (Some(_), None) => (false, 0),
+                    (None, None) => {
+                        let auto = e.tracks[role].iter().find(|t| t.auto);
+                        (auto.map(Sig::of) != self.common[role], auto.map_or(e.tracks[role][0].aidx, |t| t.aidx))
+                    }
+                };
+                if listed || by_hand.is_some() {
+                    rows.push(CheckRow { ep, role, key: e.key.clone(), file: e.files[role].clone(), tracks: e.tracks[role].clone(), pick: by_hand.unwrap_or(pick), error: String::new() });
+                }
+            }
+        }
+        rows
+    }
+}
+
+/// `--track-map`'s JSON: per role the chosen kind and the hand picks (the run resolves the tracks
+/// itself); None when everything is automatic. Needs no listing.
+pub fn track_map(chosen: &[Option<Sig>; 2], over: &Overrides) -> Option<String> {
+    if chosen.iter().all(Option::is_none) && over.is_empty() {
+        return None;
+    }
+    let kind = |s: &Sig| format!("[{}, {}, {}, {}]", json_str(&s.language), json_str(&s.codec), s.channels, json_str(&s.title));
+    let role = |r: usize| {
+        let mut files: Vec<_> = over.iter().filter(|((role, _), _)| *role == r).collect();
+        files.sort_by(|a, b| a.0.cmp(b.0));
+        let files: Vec<String> = files.iter().map(|((_, f), (a, k))| format!("{}: {{\"aidx\": {a}, \"kind\": {}}}", json_str(f), kind(k))).collect();
+        format!("{{\"kind\": {}, \"files\": {{{}}}}}", chosen[r].as_ref().map_or("null".to_string(), kind), files.join(", "))
+    };
+    Some(format!("{{\"ref\": {}, \"src\": {}}}", role(0), role(1)))
+}
+
+/// Whether a folder's Audio track row is shown: some file has 2 or more tracks, or a kind is chosen
+/// that cannot be listed (folder unavailable, listing failed; not while it is pending).
+pub fn show_folder_row(listing: Option<&Listing>, role: usize, chosen: bool, pending: bool) -> bool {
+    listing.is_some_and(|l| l.has_choice(role)) || (chosen && !pending)
+}
+
+fn json_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            c if (c as u32) < 0x20 => o.push_str(&format!("\\u{:04x}", c as u32)),
+            c => o.push(c),
+        }
+    }
+    o.push('"');
+    o
 }
 
 /// What a browse dialog is: pick a file, save one (with the output's extension and a first name),
@@ -1020,6 +1256,7 @@ mod tests {
             out_file: "o.wav".into(),
             ref_track: Some(1),
             src_track: Some(0),
+            batch_track: [None, Some(Sig { language: "por".into(), codec: "ac3".into(), channels: 6, title: "dob".into() })],
             ref_dir: "r".into(),
             src_dir: "s".into(),
             out_dir: "o".into(),
@@ -1203,5 +1440,122 @@ mod tests {
         o.src_file = p("ep2.mkv");
         o.file_changed(Field::SrcFile, &p("ep1.mkv"));
         assert_eq!(o.src_track, None);
+    }
+
+    /// Four episodes: the dub is POR AC3 in 1 (alone), 2 (second, after an ENG), 3 (EAC3 instead, after
+    /// a commentary) and missing in 4; the reference has its ENG first everywhere.
+    fn listing() -> Listing {
+        let mut out = String::from("W\twarning\n");
+        let src = [
+            vec!["0\t1\tpor\tac3\t6\t5.1(side)\tDobragem"],
+            vec!["0\t0\teng\tac3\t6\t5.1(side)\t", "1\t1\tpor\tac3\t6\t5.1(side)\tDobragem"],
+            vec!["0\t0\tpor\taac\t2\tstereo\tComentario", "1\t1\tpor\teac3\t6\t5.1(side)\tDobragem"],
+            vec!["0\t1\teng\tac3\t6\t5.1(side)\t", "1\t0\tjpn\tac3\t2\tstereo\t"],
+        ];
+        for (n, tracks) in src.iter().enumerate() {
+            out += &format!("E\t{n}\ts1e{n}\tD:\\r\\{n}.mkv\tD:\\s\\{n}.mkv\t\t{}\n", if n == 3 { "boom" } else { "" });
+            out += &format!("T\t{n}\tref\t0\t1\teng\tac3\t6\t5.1(side)\tMain\n");
+            for t in tracks {
+                out += &format!("T\t{n}\tsrc\t{t}\n");
+            }
+        }
+        out += "C\tref\t4\teng\tac3\t6\t5.1(side)\tMain\t0:1,0:1,0:1,0:1\n";
+        out += "C\tsrc\t2\tpor\tac3\t6\t5.1(side)\tDobragem\t0:1,1:1,1:0,0:0\n";
+        out += "C\tsrc\t1\teng\tac3\t6\t5.1(side)\t\t0:0,0:1,0:0,0:1\n";
+        parse_listing(&out)
+    }
+
+    fn sig(l: &Listing, role: usize, i: usize) -> Option<Sig> {
+        Some(Sig::of(&l.choices[role][i].track))
+    }
+
+    #[test]
+    fn listing_parse_and_labels() {
+        let l = listing();
+        assert_eq!((l.warnings.len(), l.episodes.len(), l.choices[0].len(), l.choices[1].len()), (1, 4, 1, 2));
+        assert_eq!(l.episodes[1].files[1], "D:\\s\\1.mkv");
+        assert_eq!((l.episodes[3].errors[0].as_str(), l.episodes[3].errors[1].as_str()), ("", "boom"));
+        assert_eq!(l.episodes[2].tracks[1].len(), 2);
+        assert_eq!(l.choices[1][0].picks, vec![(0, true), (1, true), (1, false), (0, false)]);
+        assert_eq!(l.choice_label(1, 0), "POR, AC3, 5.1, Dobragem (2/4)");
+        assert_eq!(l.choice_label(1, 1), "ENG, AC3, 5.1 (1/4)");
+        assert!(l.has_choice(1) && !l.has_choice(0));
+        assert_eq!(parse_listing("garbage\nT\tx\tref\t1\n\n"), Listing::default());
+    }
+
+    #[test]
+    fn folder_checks_and_map() {
+        let l = listing();
+        let (none, por) = ([None, None], [None, sig(&l, 1, 0)]);
+        let mut over = Overrides::new();
+        // POR AC3 chosen: episodes 3 and 4 are not exact (the EAC3 after a commentary / no POR: the automatic pick)
+        let rows = l.check_rows(&por, &over);
+        assert_eq!(rows.iter().map(|r| (r.ep, r.role, r.pick)).collect::<Vec<_>>(), [(2, 1, 1), (3, 1, 0)]);
+        assert_eq!(rows[0].tracks.len(), 2);
+        // a hand pick changes the row's pick, and stays listed even when exact
+        let kind = Sig::of(&l.episodes[1].tracks[1][0]);
+        over.insert((1, l.episodes[1].files[1].clone()), (0, kind.clone()));
+        over.insert((1, l.episodes[2].files[1].clone()), (0, kind));
+        let rows = l.check_rows(&por, &over);
+        assert_eq!(rows.iter().map(|r| (r.ep, r.pick)).collect::<Vec<_>>(), [(1, 0), (2, 0), (3, 0)]);
+        // a file that could not be probed (no tracks, an error) is listed with the error, even with Automatic
+        let mut bad = l.clone();
+        bad.episodes[0].tracks[1].clear();
+        bad.episodes[0].errors[1] = "broken".into();
+        let rows = bad.check_rows(&none, &Overrides::new());
+        assert_eq!((rows[0].ep, rows[0].role, rows[0].error.as_str()), (0, 1, "broken"));
+        assert!(rows[0].tracks.is_empty());
+        // both files of a pair bad: each role has its own error
+        bad.episodes[0].tracks[0].clear();
+        bad.episodes[0].errors[0] = "other".into();
+        let rows: Vec<_> = bad.check_rows(&none, &Overrides::new()).into_iter().filter(|r| r.ep == 0).map(|r| (r.role, r.error)).collect();
+        assert_eq!(rows, [(0, "other".to_string()), (1, "broken".to_string())]);
+        // Automatic: the most common automatic kind is POR AC3; the EAC3 one and the ENG one differ
+        let rows = l.check_rows(&none, &Overrides::new());
+        assert_eq!(rows.iter().map(|r| (r.ep, r.role)).collect::<Vec<_>>(), [(2, 1), (3, 1)]);
+    }
+
+    #[test]
+    fn the_track_map_needs_no_listing() {
+        let l = listing();
+        let (none, por) = ([None, None], [None, sig(&l, 1, 0)]);
+        assert!(track_map(&none, &Overrides::new()).is_none());
+        // a kind alone
+        assert_eq!(
+            track_map(&por, &Overrides::new()).unwrap(),
+            "{\"ref\": {\"kind\": null, \"files\": {}}, \"src\": {\"kind\": [\"por\", \"ac3\", 6, \"dobragem\"], \"files\": {}}}"
+        );
+        // hand picks alone (a path with a backslash and a quote)
+        let mut over = Overrides::new();
+        over.insert((0, "D:\\r\\a\"b.mkv".into()), (1, Sig::of(&l.episodes[0].tracks[0][0])));
+        let m = track_map(&none, &over).unwrap();
+        assert!(m.contains("\"kind\": null, \"files\": {\"D:\\\\r\\\\a\\\"b.mkv\": {\"aidx\": 1, \"kind\": [\"eng\", \"ac3\", 6, \"main\"]}}"), "{m}");
+        assert!(m.ends_with("\"src\": {\"kind\": null, \"files\": {}}}"));
+    }
+
+    #[test]
+    fn folder_choice_in_settings() {
+        let l = listing();
+        let mut o = Options { batch_track: [None, sig(&l, 1, 0)], ..Options::default() };
+        assert!(o.to_text().contains("batch-ref-track=auto\nbatch-src-track=por\tac3\t6\tdobragem\n"));
+        let back = Options::from_map(&map(&[("batch-src-track", "por\tac3\t6\tdobragem"), ("batch-ref-track", "x")]));
+        assert_eq!(back.batch_track, o.batch_track);
+        // a kind no file has exactly stays chosen and is sent; the listing shows no guessed picks for it
+        let none_has = Sig { language: "fra".into(), ..o.batch_track[1].clone().unwrap() };
+        o.batch_track[0] = Some(none_has.clone());
+        assert!(l.choice_of(0, &none_has).is_none());
+        assert!(l.check_rows(&o.batch_track, &Overrides::new()).iter().all(|r| r.role != 0));
+        let m = track_map(&o.batch_track, &Overrides::new()).unwrap();
+        assert!(m.starts_with("{\"ref\": {\"kind\": [\"fra\", \"ac3\", 6, \"dobragem\"]"), "{m}");
+        // ... and a hand pick of that role still shows, with its own track
+        let mut over = Overrides::new();
+        over.insert((0, l.episodes[1].files[0].clone()), (0, Sig::of(&l.episodes[1].tracks[0][0])));
+        assert_eq!(l.check_rows(&o.batch_track, &over).iter().filter(|r| r.role == 0).map(|r| r.ep).collect::<Vec<_>>(), [1]);
+        assert!(show_folder_row(Some(&l), 1, false, false) && !show_folder_row(Some(&l), 0, false, false));
+        assert!(show_folder_row(None, 0, true, false) && !show_folder_row(None, 0, true, true) && !show_folder_row(None, 0, false, false));
+        // the command line of a folder run does not change
+        let f = Options { mode: 1, ref_dir: p("refs"), out_dir: p("out"), ..Options::default() };
+        let g = Options { batch_track: [None, sig(&l, 1, 0)], ..f.clone() };
+        assert_eq!(build_args(&f).unwrap().0, build_args(&g).unwrap().0);
     }
 }

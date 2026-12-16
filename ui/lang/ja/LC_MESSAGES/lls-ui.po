@@ -253,3 +253,6 @@ msgstr "音声の分離"
 
 msgid "Audio track"
 msgstr "音声トラック"
+
+msgid "Episodes to check"
+msgstr "確認するエピソード"

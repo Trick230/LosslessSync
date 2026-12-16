@@ -3,6 +3,7 @@
 use std::cell::Cell;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,7 +12,7 @@ use gpui::{
     KeyDownEvent, SharedString, Subscription, Task, TextRun, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
-use lls_ui::core::{self, DialogKind, Field, Options, SettingsFile, Track, MEDIA};
+use lls_ui::core::{self, DialogKind, Field, Listing, Options, Overrides, SettingsFile, Sig, Track, MEDIA};
 use lls_ui::fit;
 use lls_ui::i18n::{self, tr};
 use lls_ui::run::{self, Run};
@@ -50,6 +51,12 @@ struct MainWindow {
     track_gen: [u64; 2],         // per role: an answer of an older probe is dropped
     probing: [Option<Task<()>>; 2],
     probe_pending: [bool; 2],    // a probe is waiting or running
+    listing: Option<Listing>,    // the audio tracks of the folders' files (None: unknown)
+    list_gen: u64,               // an answer of an older listing is dropped
+    list_stamp: Arc<AtomicU64>,  // list_gen for the listing's thread: a superseded one stops at once
+    list_task: Option<Task<()>>,
+    list_pending: bool,          // a listing is waiting or running
+    overrides: Overrides,        // the tracks picked by hand in "Episodes to check"
     browsing: bool,              // a file dialog is open
     // the current run
     running: bool,
@@ -145,6 +152,12 @@ impl MainWindow {
             track_gen: [0; 2],
             probing: [None, None],
             probe_pending: [false; 2],
+            listing: None,
+            list_gen: 0,
+            list_stamp: Arc::default(),
+            list_task: None,
+            list_pending: false,
+            overrides: Overrides::new(),
             browsing: false,
             running: false,
             state: "ready",
@@ -175,6 +188,7 @@ impl MainWindow {
         };
         this.probe(0, 0, cx);
         this.probe(1, 0, cx);
+        this.list_folders(0, cx);
         this
     }
 
@@ -235,6 +249,54 @@ impl MainWindow {
         }));
     }
 
+    /// The folder of `f` was set: the hand picks of its files go, the listing starts again.
+    fn folder_changed(&mut self, f: Field, delay_ms: u64, cx: &mut Context<Self>) {
+        let shared = self.options.src_dir.trim().is_empty(); // the dub's files are in the reference's folder
+        match f {
+            Field::RefDir => self.overrides.retain(|(role, _), _| *role == 1 && !shared),
+            Field::SrcDir => self.overrides.retain(|(role, _), _| *role == 0),
+            _ => return,
+        }
+        self.list_folders(delay_ms, cx);
+    }
+
+    /// Lists the audio tracks of the folders' pairs in the background, `delay_ms` after the last call
+    /// (typing). One at a time: a newer call makes the running listing kill itself; the old answer goes at once.
+    fn list_folders(&mut self, delay_ms: u64, cx: &mut Context<Self>) {
+        self.list_gen += 1;
+        let generation = self.list_gen;
+        self.list_stamp.store(generation, Ordering::SeqCst);
+        self.list_task = None;
+        self.list_pending = false;
+        self.listing = None;
+        if self.options.mode != 1 || self.options.ref_dir.trim().is_empty() {
+            return;
+        }
+        self.list_pending = true;
+        let (root, r, s) = (self.root.clone(), self.options.ref_dir.clone(), self.options.src_dir.clone());
+        // the saved kinds go along: a kind no file has exactly comes back as a choice with its picks
+        let kinds = core::track_map(&self.options.batch_track, &Overrides::new());
+        let stamp = self.list_stamp.clone();
+        self.list_task = Some(cx.spawn(async move |this, cx| {
+            if delay_ms > 0 {
+                cx.background_executor().timer(Duration::from_millis(delay_ms)).await;
+            }
+            let found = cx
+                .background_executor()
+                .spawn(async move { run::list_folder(&root, &r, &s, kinds.as_deref(), || stamp.load(Ordering::SeqCst) != generation) })
+                .await;
+            this.update(cx, |t, cx| {
+                if t.list_gen != generation {
+                    return;
+                }
+                t.list_pending = false;
+                t.listing = found;
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
     fn set_state(&mut self, state: &'static str, detail: String) {
         self.state = state;
         self.detail = detail;
@@ -255,7 +317,9 @@ impl MainWindow {
         self.episode.clear();
         self.seconds = 0;
         self.report_ready = false;
-        match run::start_run(&self.options, &self.root, &self.file) {
+        // the run resolves the tracks itself: the map holds the chosen kinds and hand picks, listing or not
+        let map = if self.options.mode == 1 { core::track_map(&self.options.batch_track, &self.overrides) } else { None };
+        match run::start_run(&self.options, &self.root, &self.file, map.as_deref()) {
             Err((state, detail)) => self.set_state(state, detail),
             Ok(r) => {
                 *self.slot.lock().unwrap() = Some(r); // the old run (finished) goes with its job
@@ -430,6 +494,9 @@ impl MainWindow {
                 f.set(&mut self.options, text);
                 self.options.file_changed(f, &old);
                 self.track_probe(f, 400, cx);
+                if f.get(&self.options) != old {
+                    self.folder_changed(f, 400, cx);
+                }
                 if f == Field::OutFile {
                     self.options.out_set(&mut self.dub_base);
                 }
@@ -499,6 +566,9 @@ impl MainWindow {
                     t.options.browsed(f, &p.path().to_string_lossy());
                     t.options.file_changed(f, &old);
                     t.track_probe(f, 0, cx);
+                    if f.get(&t.options) != old {
+                        t.folder_changed(f, 0, cx);
+                    }
                     if f == Field::OutFile {
                         t.options.out_set(&mut t.dub_base);
                     }
@@ -703,6 +773,66 @@ impl Render for MainWindow {
                     })),
             )
         };
+        // a folder's kinds of audio track (the engine matched each file); one shared folder: both rows under the first
+        let shared = o.src_dir.trim().is_empty();
+        let show_frow = |role: usize| core::show_folder_row(self.listing.as_ref(), role, o.batch_track[role].is_some(), self.list_pending);
+        let folder_row = |role: usize| {
+            let chosen = &o.batch_track[role];
+            let (mut labels, mut sigs): (Vec<String>, Vec<Sig>) = match self.listing.as_ref().filter(|l| !l.choices[role].is_empty()) {
+                Some(l) => ((0..l.choices[role].len()).map(|i| l.choice_label(role, i)).collect(), l.choices[role].iter().map(|c| Sig::of(&c.track)).collect()),
+                // no list (folder unavailable, listing failed): the saved kind alone, so it can be seen and reset
+                None => chosen.iter().map(|s| (s.label(), s.clone())).unzip(),
+            };
+            // the chosen kind stays visible whatever the listing says (older than the choice, failed ...)
+            if let Some(c) = chosen.as_ref().filter(|c| !sigs.contains(c)) {
+                labels.push(c.label());
+                sigs.push(c.clone());
+            }
+            let items: Vec<SharedString> = std::iter::once(tr("Automatic").to_string()).chain(labels).map(SharedString::from).collect();
+            let index = chosen.as_ref().and_then(|c| sigs.iter().position(|s| s == c)).map_or(0, |i| i + 1);
+            let caption = if !shared { tr("Audio track") } else if role == 0 { tr("Reference") } else { tr("Dub") };
+            row().child(wide(caption)).child(
+                Dropdown::new(["batch-ref-track", "batch-src-track"][role], tr("Audio track"), items, index)
+                    .stretch(120.)
+                    .enabled(!running)
+                    .on_select(setter(&this, move |o, i: usize| {
+                        o.batch_track[role] = if i == 0 { None } else { sigs.get(i - 1).cloned() };
+                    })),
+            )
+        };
+        // the episodes whose track is not exactly the kind chosen: each with its own list
+        let checks = match (&self.listing, folder) {
+            (Some(l), true) => l.check_rows(&o.batch_track, &self.overrides),
+            _ => vec![],
+        };
+        let check_row = |r: &core::CheckRow| {
+            let labels: Vec<SharedString> = r.tracks.iter().map(|t| SharedString::from(t.label())).collect();
+            let index = r.tracks.iter().position(|t| t.aidx == r.pick).unwrap_or(0);
+            let (role, file, t, tracks) = (r.role, r.file.clone(), this.downgrade(), r.tracks.clone());
+            let head = row()
+                .h(px(30.))
+                .flex_none()
+                .child(div().flex_none().w(px(70.)).truncate().child(r.key.clone()))
+                .child(div().flex_none().w(px(90.)).truncate().child(if role == 0 { tr("Reference") } else { tr("Dub") }));
+            if !r.error.is_empty() {
+                // the file could not be probed: the run will fail on it alone
+                return head.child(div().flex_1().min_w_0().truncate().text_color(c.warn).child(r.error.clone()));
+            }
+            head
+                .child(
+                    Dropdown::new(format!("check-{}-{}", r.ep, role), tr("Episodes to check"), labels, index).stretch(120.).enabled(!running).on_select(
+                        move |i, _, cx| {
+                            t.update(cx, |t, cx| {
+                                if let Some(tr) = tracks.get(i) {
+                                    t.overrides.insert((role, file.clone()), (tr.aidx, Sig::of(tr)));
+                                }
+                                cx.notify();
+                            })
+                            .ok();
+                        },
+                    ),
+                )
+        };
         let (f_ref, f_src, f_out) = if folder {
             (Field::RefDir, Field::SrcDir, Field::OutDir)
         } else {
@@ -712,6 +842,8 @@ impl Render for MainWindow {
         let reference = Section::new(tr("Reference"))
             .child(path_row(f_ref, tr("Reference"), if folder { tr("Folder with the original episodes") } else { tr("The original release") }, "browse-ref"))
             .when(!folder && show_row(0), |s| s.child(track_row(0)))
+            .when(folder && show_frow(0), |s| s.child(folder_row(0)))
+            .when(folder && shared && show_frow(1), |s| s.child(folder_row(1)))
             .child(
                 row()
                     .child(wide(tr("Speed")))
@@ -725,6 +857,7 @@ impl Render for MainWindow {
         let dub = Section::new(tr("Dub"))
             .child(path_row(f_src, tr("Dub"), if folder { tr("Same folder (EN/PT in the names)") } else { tr("The recording to sync") }, "browse-src"))
             .when(!folder && show_row(1), |s| s.child(track_row(1)))
+            .when(folder && !shared && show_frow(1), |s| s.child(folder_row(1)))
             .child(
                 row()
                     .child(wide(tr("Speed")))
@@ -866,6 +999,7 @@ impl Render for MainWindow {
                                     // the file rows come back: their track lists are looked at again
                                     t.probe(0, 0, cx);
                                     t.probe(1, 0, cx);
+                                    t.list_folders(0, cx);
                                     cx.notify();
                                 })
                                 .ok();
@@ -885,7 +1019,8 @@ impl Render for MainWindow {
         let has_run = run::has_run(self.state);
         // the wanted height changed (a toggled log, a detail line): fit after this frame
         let shown = |r: usize| !folder && core::show_track_row(self.tracks[r].len(), [self.options.ref_track, self.options.src_track][r], self.probe_pending[r]);
-        let rows = u8::from(shown(0)) | (u8::from(shown(1)) << 1);
+        let fshown = |r: usize| folder && core::show_folder_row(self.listing.as_ref(), r, self.options.batch_track[r].is_some(), self.list_pending);
+        let rows = u8::from(shown(0)) | (u8::from(shown(1)) << 1) | (u8::from(fshown(0)) << 2) | (u8::from(fshown(1)) << 3) | ((checks.len().min(15) as u8) << 4);
         let key = (self.content_h.get().round() as i32, self.show_log, show_detail, rows);
         if self.want_key.get() != key {
             self.want_key.set(key);
@@ -902,9 +1037,21 @@ impl Render for MainWindow {
                 });
             })
             .child(reference)
-            .child(dub)
-            .child(output)
-            .child(options);
+            .child(dub);
+        let sections = if checks.is_empty() {
+            sections
+        } else {
+            // up to 6 rows show; more scroll
+            let n = checks.len();
+            let list = if n <= 3 {
+                div().flex().flex_col().gap(px(8.)).children(checks.iter().map(check_row)).into_any_element()
+            } else {
+                let h = n.min(6) as f32 * 38. - 8.;
+                div().flex().flex_col().flex_none().h(px(h)).child(ScrollView::new("checks").children(checks.iter().map(check_row))).into_any_element()
+            };
+            sections.child(Section::new(tr("Episodes to check")).child(list))
+        };
+        let sections = sections.child(output).child(options);
 
         // the latest lines, anchored at the bottom (a batch's full logs are in its output folder)
         let log_panel = div()
@@ -1142,7 +1289,10 @@ pub fn run(hidden: bool) {
                     saved.update(cx, |t, cx| {
                         t.settle_dub(window, cx);
                         t.save();
+                        // nothing spawns after this; a running listing kills itself, and is gone before the window is
+                        t.list_stamp.store(u64::MAX, Ordering::SeqCst);
                     });
+                    run::wait_listing();
                     true
                 });
                 // Runs on every quit. At logoff gpui exits the process right after it, so run() never returns and
@@ -1152,6 +1302,8 @@ pub fn run(hidden: bool) {
                 cx.on_app_quit(move |cx| {
                     if !cx.windows().is_empty() {
                         quit_view.read(cx).save();
+                        quit_view.read(cx).list_stamp.store(u64::MAX, Ordering::SeqCst);
+                        run::wait_listing();
                         let live = quit_slot.lock().unwrap().clone();
                         if let Some(r) = live {
                             run::shutdown(&r, Duration::from_secs(3));
@@ -1209,6 +1361,7 @@ pub fn run(hidden: bool) {
             cx.activate(true);
         }
     });
+    run::wait_listing();
     // closing the window while a sync runs stops it too, and waits for its tmp folder to go
     let live = after.lock().unwrap().clone();
     if let Some(r) = live {

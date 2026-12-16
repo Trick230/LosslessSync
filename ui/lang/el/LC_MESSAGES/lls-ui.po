@@ -253,3 +253,6 @@ msgstr "Διαχωρισμός φωνής"
 
 msgid "Audio track"
 msgstr "Κομμάτι ήχου"
+
+msgid "Episodes to check"
+msgstr "Επεισόδια προς έλεγχο"

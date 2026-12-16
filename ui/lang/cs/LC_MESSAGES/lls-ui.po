@@ -253,3 +253,6 @@ msgstr "Oddělení hlasu"
 
 msgid "Audio track"
 msgstr "Zvuková stopa"
+
+msgid "Episodes to check"
+msgstr "Epizody ke kontrole"

@@ -253,3 +253,6 @@ msgstr "Tách giọng nói"
 
 msgid "Audio track"
 msgstr "Bản âm thanh"
+
+msgid "Episodes to check"
+msgstr "Các tập cần kiểm tra"

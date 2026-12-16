@@ -253,3 +253,6 @@ msgstr "Stemscheiding"
 
 msgid "Audio track"
 msgstr "Audiospoor"
+
+msgid "Episodes to check"
+msgstr "Te controleren afleveringen"

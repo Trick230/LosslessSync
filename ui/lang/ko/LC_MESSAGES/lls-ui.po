@@ -253,3 +253,6 @@ msgstr "음성 분리"
 
 msgid "Audio track"
 msgstr "오디오 트랙"
+
+msgid "Episodes to check"
+msgstr "확인할 에피소드"
