@@ -12,6 +12,7 @@ use crate::theme;
 struct State {
     handle: ScrollHandle,
     drag: Rc<Cell<Option<(Pixels, Pixels)>>>, // the mouse's y and the offset's y when the thumb was grabbed
+    seen: Rc<Cell<Pixels>>,                   // the content height last reported
 }
 
 /// A vertical scroll view that fills the room it is given. Its bar is drawn in the margin right
@@ -20,11 +21,19 @@ struct State {
 pub struct ScrollView {
     id: SharedString,
     children: Vec<AnyElement>,
+    on_content: Option<Rc<dyn Fn(Pixels, &mut Window, &mut App)>>,
 }
 
 impl ScrollView {
     pub fn new(id: impl Into<SharedString>) -> Self {
-        ScrollView { id: id.into(), children: vec![] }
+        ScrollView { id: id.into(), children: vec![], on_content: None }
+    }
+
+    /// Called with the height the content needs (whatever the view shows of it) when it changes
+    /// by more than a pixel. Called while painting: the callback only stores it or defers.
+    pub fn on_content_height(mut self, f: impl Fn(Pixels, &mut Window, &mut App) + 'static) -> Self {
+        self.on_content = Some(Rc::new(f));
+        self
     }
 }
 
@@ -54,11 +63,13 @@ impl RenderOnce for ScrollView {
         let state = window.use_keyed_state(ElementId::from(self.id.clone()), cx, |_, _| State {
             handle: ScrollHandle::new(),
             drag: Rc::default(),
+            seen: Rc::new(Cell::new(px(-1.))),
         });
-        let (handle, drag) = {
+        let (handle, drag, seen) = {
             let s = state.read(cx);
-            (s.handle.clone(), s.drag.clone())
+            (s.handle.clone(), s.drag.clone(), s.seen.clone())
         };
+        let on_content = self.on_content.clone();
 
         // The bar is painted here, after the view has been laid out in this same frame, so it
         // shows at once and never lags a wheel step.
@@ -117,6 +128,23 @@ impl RenderOnce for ScrollView {
             .w(px(BAR))
         };
 
+        // as high as the content, whatever the view shows: it only stores what it sees (a callback defers)
+        let measure = canvas(
+            move |b, window, cx| {
+                if (seen.get() - b.size.height).abs() > px(1.) {
+                    seen.set(b.size.height);
+                    if let Some(f) = &on_content {
+                        f(b.size.height, window, cx);
+                    }
+                }
+            },
+            |_, _, _, _| (),
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+
         div()
             .relative()
             .flex_1()
@@ -127,7 +155,17 @@ impl RenderOnce for ScrollView {
                     .size_full()
                     .overflow_y_scroll()
                     .track_scroll(&handle)
-                    .child(div().flex().flex_col().flex_none().w_full().gap(px(8.)).children(self.children)),
+                    .child(
+                        div()
+                            .relative()
+                            .flex()
+                            .flex_col()
+                            .flex_none()
+                            .w_full()
+                            .gap(px(8.))
+                            .children(self.children)
+                            .child(measure),
+                    ),
             )
             .child(bar)
     }

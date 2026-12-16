@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use gpui::{
     canvas, div, point, prelude::*, px, AnyElement, App, ElementId, IntoElement, KeyDownEvent, LineJoin, MouseButton, PathBuilder,
-    PathStyle, Rgba, Role, SharedString, StrokeOptions, Window,
+    PathStyle, Rgba, Role, SharedString, StrokeOptions, Toggled, Window,
 };
 
 use super::set_keyboard;
@@ -11,31 +11,40 @@ use crate::theme;
 type OnClick = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// The control's focus handle, kept between frames; a disabled control hands the focus on.
-fn focus_of(id: &ElementId, enabled: bool, window: &mut Window, cx: &mut App) -> gpui::FocusHandle {
-    let focus = window.use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
+fn focus_of(id: &ElementId, own: Option<gpui::FocusHandle>, enabled: bool, window: &mut Window, cx: &mut App) -> gpui::FocusHandle {
+    let focus = match own {
+        Some(f) => f,
+        None => window.use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone(),
+    };
     if !enabled && focus.is_focused(window) {
         window.defer(cx, |window, cx| window.focus_next(cx));
     }
     focus
 }
 
-/// The one button style: 30px, flat, with a border (the primary one comes with Sync). Enter and
-/// Space press it.
+/// The one button style: 30px, flat. The primary one is the solid accent, the other has a border.
+/// Enter and Space press it.
 #[derive(IntoElement)]
 pub struct Btn {
     id: ElementId,
     text: SharedString,
     enabled: bool,
+    primary: bool,
     on_click: Option<OnClick>,
 }
 
 impl Btn {
     pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Self {
-        Btn { id: id.into(), text: text.into(), enabled: true, on_click: None }
+        Btn { id: id.into(), text: text.into(), enabled: true, primary: false, on_click: None }
     }
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    pub fn primary(mut self, primary: bool) -> Self {
+        self.primary = primary;
         self
     }
 
@@ -48,8 +57,8 @@ impl Btn {
 impl RenderOnce for Btn {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = theme::colors(cx);
-        let Btn { id, text, enabled, on_click } = self;
-        let focus = focus_of(&id, enabled, window, cx);
+        let Btn { id, text, enabled, primary, on_click } = self;
+        let focus = focus_of(&id, None, enabled, window, cx);
         let ring = enabled && focus.is_focused(window) && super::keyboard(cx);
         let press = move |window: &mut Window, cx: &mut App| {
             if let Some(f) = &on_click {
@@ -57,24 +66,27 @@ impl RenderOnce for Btn {
             }
         };
         let click = press.clone();
+        let (rest, hover, down) = if primary { (c.accent, c.accent_hover, c.accent_press) } else { (c.ctl, c.ctl_hover, c.ctl_press) };
         div()
             .id(id)
             .group("btn")
             .relative()
             .flex_none()
             .h(px(30.))
-            .min_w(px(80.))
+            .min_w(px(if primary { 96. } else { 80. }))
             .px(px(12.))
             .rounded(px(4.))
             .flex()
             .items_center()
             .justify_center()
-            .bg(c.ctl)
+            .bg(rest)
+            // a disabled primary one fades; the other greys its text
+            .when(primary && !enabled, |d| d.opacity(0.5))
             .role(Role::Button)
             .aria_label(text.clone())
             .when(enabled, |d| {
-                d.group_hover("btn", |s| s.bg(c.ctl_hover))
-                    .group_active("btn", |s| s.bg(c.ctl_press))
+                d.group_hover("btn", |s| s.bg(hover))
+                    .group_active("btn", |s| s.bg(down))
                     .track_focus(&focus)
                     .on_mouse_down(MouseButton::Left, |_, _, cx| set_keyboard(false, cx))
                     // Enter and Space act on key down; gpui also clicks when they are released
@@ -95,18 +107,94 @@ impl RenderOnce for Btn {
                 div()
                     .id("btn-text")
                     .whitespace_nowrap()
-                    .text_color(if enabled { c.text } else { c.disabled })
-                    .when(enabled, |d| d.group_active("btn", |s| s.text_color(c.dim)))
+                    .text_color(if !enabled {
+                        c.disabled
+                    } else if primary {
+                        c.on_accent
+                    } else {
+                        c.text
+                    })
+                    .when(enabled && !primary, |d| d.group_active("btn", |s| s.text_color(c.dim)))
                     .child(text),
             )
-            .child(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .rounded(px(4.))
-                    .border(px(if ring { 2. } else { 1. }))
-                    .border_color(if ring { c.accent } else { c.ctl_line }),
-            )
+            .child({
+                let line = div().absolute().inset_0().rounded(px(4.));
+                if ring {
+                    line.border(px(2.)).border_color(if primary { c.text } else { c.accent })
+                } else if primary {
+                    line
+                } else {
+                    line.border(px(1.)).border_color(c.ctl_line)
+                }
+            })
+    }
+}
+
+/// A quiet text button that stays pressed: "Show log" (20px high).
+#[derive(IntoElement)]
+pub struct TextToggle {
+    id: ElementId,
+    text: SharedString,
+    checked: bool,
+    on_toggle: Option<OnClick>,
+}
+
+impl TextToggle {
+    pub fn new(id: impl Into<ElementId>, text: impl Into<SharedString>, checked: bool) -> Self {
+        TextToggle { id: id.into(), text: text.into(), checked, on_toggle: None }
+    }
+
+    pub fn on_toggle(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_toggle = Some(Rc::new(f));
+        self
+    }
+}
+
+impl RenderOnce for TextToggle {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let c = theme::colors(cx);
+        let TextToggle { id, text, checked, on_toggle } = self;
+        let focus = focus_of(&id, None, true, window, cx);
+        let ring = focus.is_focused(window) && super::keyboard(cx);
+        let press = move |window: &mut Window, cx: &mut App| {
+            if let Some(f) = &on_toggle {
+                f(window, cx);
+            }
+        };
+        let click = press.clone();
+        div()
+            .id(id)
+            .group("text-toggle")
+            .relative()
+            .flex_none()
+            .h(px(20.))
+            .px(px(8.))
+            .rounded(px(3.))
+            .flex()
+            .items_center()
+            .whitespace_nowrap()
+            .text_color(if checked { c.text } else { c.dim })
+            .group_hover("text-toggle", |s| s.bg(c.ctl_hover).text_color(c.text))
+            .group_active("text-toggle", |s| s.bg(c.ctl_press))
+            .role(Role::Button)
+            .aria_label(text.clone())
+            .aria_toggled(if checked { Toggled::True } else { Toggled::False })
+            .track_focus(&focus)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| set_keyboard(false, cx))
+            .on_click(move |e, window, cx| {
+                if !e.is_keyboard() {
+                    click(window, cx);
+                }
+            })
+            .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                set_keyboard(true, cx);
+                if matches!(e.keystroke.key.as_str(), "enter" | "space") {
+                    press(window, cx);
+                    cx.stop_propagation();
+                }
+            })
+            .child(text)
+            .when(ring, |d| d.child(div().absolute().inset_0().rounded(px(3.)).border_2().border_color(c.accent)))
     }
 }
 
@@ -115,19 +203,19 @@ impl RenderOnce for Btn {
 pub struct IconButton {
     id: ElementId,
     label: SharedString,
-    enabled: bool,
     glyph: Option<AnyElement>,
+    focus: Option<gpui::FocusHandle>,
     on_click: Option<OnClick>,
 }
 
 impl IconButton {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Self {
-        IconButton { id: id.into(), label: label.into(), enabled: true, glyph: None, on_click: None }
+        IconButton { id: id.into(), label: label.into(), glyph: None, focus: None, on_click: None }
     }
 
-    #[allow(dead_code)] // the Settings page (phase 3) greys the gear while it is open
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
+    /// The window keeps the handle, so it can move the focus here (Esc on the Settings page).
+    pub fn focus_handle(mut self, focus: gpui::FocusHandle) -> Self {
+        self.focus = Some(focus);
         self
     }
 
@@ -145,8 +233,9 @@ impl IconButton {
 impl RenderOnce for IconButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = theme::colors(cx);
-        let IconButton { id, label, enabled, glyph, on_click } = self;
-        let focus = focus_of(&id, enabled, window, cx);
+        let IconButton { id, label, glyph, focus, on_click } = self;
+        let enabled = true;
+        let focus = focus_of(&id, focus, enabled, window, cx);
         let ring = enabled && focus.is_focused(window) && super::keyboard(cx);
         let press = move |window: &mut Window, cx: &mut App| {
             if let Some(f) = &on_click {

@@ -8,7 +8,7 @@ mod section;
 mod stepper;
 mod textbox;
 
-pub use button::{gear, Btn, IconButton};
+pub use button::{gear, Btn, IconButton, TextToggle};
 pub use checkbox::CheckBox;
 pub use dropdown::Dropdown;
 pub use radios::Radios;

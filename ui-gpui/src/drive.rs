@@ -4,6 +4,7 @@
 //   wait:MS  key:KEYSTROKE (tab, shift-tab, space, down, ctrl-a ...)  move:X,Y  click:X,Y  wheel:X,Y,DY
 //   text:STRING (typed through the focused text box's input handler; no ";")  dblclick:X,Y
 //   drag:X1,Y1,X2,Y2 (button down, moves, up, with a frame between)  resize:W,H
+//   close (WM_CLOSE to the window, as the title bar's X does; Windows only)
 //   shot:NAME (writes DIR/NAME.req, then waits for DIR/NAME.ack: the caller takes
 //   the screenshot)  and, after the last step, DIR/done. Positions are logical pixels in the window.
 // The clipboard is never touched: no ctrl-c, ctrl-x or ctrl-v in a script.
@@ -83,6 +84,8 @@ fn play(name: &str, arg: &str, n: &[f32], window: &mut Window, cx: &mut App) {
             );
         }
         "resize" => window.resize(size(px(n[0]), px(n[1]))),
+        #[cfg(windows)]
+        "close" => crate::winapi::post_close(window),
         _ => eprintln!("drive: unknown step {name}"),
     }
 }
