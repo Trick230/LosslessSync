@@ -12,6 +12,7 @@ use crate::theme;
 struct State {
     handle: ScrollHandle,
     drag: Rc<Cell<Option<(Pixels, Pixels)>>>, // the mouse's y and the offset's y when the thumb was grabbed
+    shown: Cell<Option<usize>>,               // what was last brought into view
     seen: Rc<Cell<Pixels>>,                   // the content height last reported
 }
 
@@ -22,11 +23,25 @@ pub struct ScrollView {
     id: SharedString,
     children: Vec<AnyElement>,
     on_content: Option<Rc<dyn Fn(Pixels, &mut Window, &mut App)>>,
+    gap: f32,
+    reveal: Option<(usize, f32)>,
 }
 
 impl ScrollView {
     pub fn new(id: impl Into<SharedString>) -> Self {
-        ScrollView { id: id.into(), children: vec![], on_content: None }
+        ScrollView { id: id.into(), children: vec![], on_content: None, gap: 8., reveal: None }
+    }
+
+    /// Brings a child into view, some way down, when it is another than before: its number and its place.
+    pub fn reveal(mut self, child: Option<(usize, f32)>) -> Self {
+        self.reveal = child;
+        self
+    }
+
+    /// No space between the children.
+    pub fn tight(mut self) -> Self {
+        self.gap = 0.;
+        self
     }
 
     /// Called with the height the content needs (whatever the view shows of it) when it changes
@@ -63,12 +78,24 @@ impl RenderOnce for ScrollView {
         let state = window.use_keyed_state(ElementId::from(self.id.clone()), cx, |_, _| State {
             handle: ScrollHandle::new(),
             drag: Rc::default(),
+            shown: Cell::new(None),
             seen: Rc::new(Cell::new(px(-1.))),
         });
         let (handle, drag, seen) = {
             let s = state.read(cx);
             (s.handle.clone(), s.drag.clone(), s.seen.clone())
         };
+        if let Some((child, top)) = self.reveal {
+            let s = state.read(cx);
+            if s.shown.replace(Some(child)) != Some(child) {
+                let view = handle.bounds().size.height;
+                let at = -handle.offset().y;
+                // only when it is not there already
+                if view > px(0.) && (px(top) < at || px(top) > at + view * 0.7) {
+                    handle.set_offset(point(handle.offset().x, -(px(top) - view * 0.3).max(px(0.))));
+                }
+            }
+        }
         let on_content = self.on_content.clone();
 
         // The bar is painted here, after the view has been laid out in this same frame, so it
@@ -175,7 +202,7 @@ impl RenderOnce for ScrollView {
                             .flex_col()
                             .flex_none()
                             .w_full()
-                            .gap(px(8.))
+                            .gap(px(self.gap))
                             .children(self.children)
                             .child(measure),
                     ),

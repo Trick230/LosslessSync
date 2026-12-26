@@ -642,7 +642,8 @@ impl Sig {
     }
 }
 
-/// One episode of a folder listing: its two files and their tracks (reference, dub).
+/// One episode of a folder listing: its two files and their tracks (reference, dub). A file without the
+/// other is an episode too, the other's path empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Episode {
     pub key: String,
@@ -674,7 +675,7 @@ pub struct Listing {
 /// and its kind (the run finds the track again by the kind if the numbers moved).
 pub type Overrides = HashMap<(usize, String), (u32, Sig)>;
 
-/// One line of the "Episodes to check" list.
+/// A file whose audio track is worth a look.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CheckRow {
     pub ep: usize,
@@ -749,7 +750,41 @@ impl Listing {
     /// "POR, AC3, 5.1, Title (22/24)": the kind and the number of files that have it.
     pub fn choice_label(&self, role: usize, i: usize) -> String {
         let c = &self.choices[role][i];
-        format!("{} ({}/{})", c.track.kind_label(), c.count, self.episodes.len())
+        let files = self.episodes.iter().filter(|e| !e.files[role].is_empty()).count();
+        format!("{} ({}/{files})", c.track.kind_label(), c.count)
+    }
+
+    /// The episodes' dubs (some empty).
+    pub fn dubs(&self) -> Vec<String> {
+        self.episodes.iter().map(|e| e.files[1].clone()).collect()
+    }
+
+    /// The track an episode uses for a role: picked by hand, of the chosen kind, or the automatic one.
+    pub fn pick_of(&self, ep: usize, role: usize, chosen: &Option<Sig>, over: &Overrides) -> Option<u32> {
+        let e = &self.episodes[ep];
+        if let Some(h) = over.get(&(role, e.files[role].clone())) {
+            return Some(h.0);
+        }
+        match chosen {
+            Some(s) => self.choices[role][self.choice_of(role, s)?].picks.get(ep).and_then(|p| u32::try_from(p.0).ok()),
+            None => e.tracks[role].iter().find(|t| t.auto).map(|t| t.aidx),
+        }
+    }
+
+    /// Two episodes trade their file of a role, with what is known of it.
+    pub fn swap(&mut self, role: usize, a: usize, b: usize) {
+        let mut side = |i: usize, new: (String, String, Vec<Track>)| {
+            let e = &mut self.episodes[i];
+            (std::mem::replace(&mut e.files[role], new.0), std::mem::replace(&mut e.errors[role], new.1), std::mem::replace(&mut e.tracks[role], new.2))
+        };
+        let of_a = side(a, Default::default());
+        let of_b = side(b, of_a);
+        side(a, of_b);
+        for c in &mut self.choices[role] {
+            if a.max(b) < c.picks.len() {
+                c.picks.swap(a, b);
+            }
+        }
     }
 
     /// The most common kind of the episodes' automatic tracks of a role (equal: the first seen).
@@ -815,7 +850,7 @@ pub fn show_folder_row(listing: Option<&Listing>, role: usize, chosen: bool, pen
     listing.is_some_and(|l| l.has_choice(role)) || (chosen && !pending)
 }
 
-fn json_str(s: &str) -> String {
+pub fn json_str(s: &str) -> String {
     let mut o = String::from("\"");
     for c in s.chars() {
         match c {

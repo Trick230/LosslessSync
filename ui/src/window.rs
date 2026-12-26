@@ -12,6 +12,7 @@ use gpui::{
     KeyDownEvent, SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
+use lls_ui::batch::{self, Jobs, Plan, PlanRow, State};
 use lls_ui::core::{self, DialogKind, Field, Listing, Options, Overrides, SettingsFile, Sig, Track, MEDIA};
 use lls_ui::fit;
 use lls_ui::run::{self, Run};
@@ -21,6 +22,8 @@ use crate::widgets::{
     self, Btn, CheckBox, Dropdown, IconButton, Radios, ScrollView, Section, Stepper, TextBox, TextBoxEvent,
 };
 use crate::winapi;
+
+mod episodes;
 
 actions!(lls_ui, [Tab, TabPrev]);
 #[cfg(feature = "drive")]
@@ -55,7 +58,19 @@ struct MainWindow {
     list_stamp: Arc<AtomicU64>,  // list_gen for the listing's thread: a superseded one stops at once
     list_task: Option<Task<()>>,
     list_pending: bool,          // a listing is waiting or running
-    overrides: Overrides,        // the tracks picked by hand in "Episodes to check"
+    overrides: Overrides,        // the tracks picked by hand in the episodes' rows
+    plan: Option<Plan>,          // the folder's episodes before a run (with a listing)
+    done_task: Option<Task<()>>, // looks which of them are done already
+    start_next: bool,            // Sync was pressed while the folder was read
+    options_open: bool,          // a folder's options are shown
+    jobs: Option<Jobs>,          // the episodes of the run that is live or was the last one
+    show_jobs: bool,             // ... are shown in place of the files and options
+    only: bool,                  // only the rows that need a look
+    stopping: bool,              // the run ends after the episode at work
+    skip: Option<usize>,         // the job whose run is being ended, to go on with the next
+    before: (f32, i32),          // the jobs' progress when this run began, the seconds of the runs before it
+    opening: Option<(usize, usize)>,       // the job and the stretch whose clip is being made
+    trouble: Option<(usize, String)>,      // the job whose clip or mark failed, and why
     browsing: bool,              // a file dialog is open
     advanced: bool,              // the less used options are shown
     // the current run
@@ -158,6 +173,18 @@ impl MainWindow {
             list_task: None,
             list_pending: false,
             overrides: Overrides::new(),
+            plan: None,
+            done_task: None,
+            start_next: false,
+            options_open: false,
+            jobs: None,
+            show_jobs: false,
+            only: false,
+            stopping: false,
+            skip: None,
+            before: (0., 0),
+            opening: None,
+            trouble: None,
             browsing: false,
             advanced: false,
             running: false,
@@ -270,6 +297,8 @@ impl MainWindow {
         self.list_task = None;
         self.list_pending = false;
         self.listing = None;
+        self.plan = None;
+        self.only = false;
         if self.options.mode != 1 || self.options.ref_dir.trim().is_empty() {
             return;
         }
@@ -278,20 +307,26 @@ impl MainWindow {
         // the saved kinds go along: a kind no file has exactly comes back as a choice with its picks
         let kinds = core::track_map(&self.options.batch_track, &Overrides::new());
         let stamp = self.list_stamp.clone();
+        let (out, ext) = (self.options.out_dir.clone(), self.options.ext());
         self.list_task = Some(cx.spawn(async move |this, cx| {
             if delay_ms > 0 {
                 cx.background_executor().timer(Duration::from_millis(delay_ms)).await;
             }
             let found = cx
                 .background_executor()
-                .spawn(async move { run::list_folder(&root, &r, &s, kinds.as_deref(), || stamp.load(Ordering::SeqCst) != generation) })
+                .spawn(async move {
+                    let l = run::list_folder(&root, &r, &s, kinds.as_deref(), || stamp.load(Ordering::SeqCst) != generation)?;
+                    let done = batch::done_before(&l.dubs(), &out, ext);
+                    Some((l, done))
+                })
                 .await;
             this.update(cx, |t, cx| {
                 if t.list_gen != generation {
                     return;
                 }
                 t.list_pending = false;
-                t.listing = found;
+                t.plan = found.as_ref().map(|(l, done)| Plan::new(l, done.clone()));
+                t.listing = found.map(|f| f.0);
                 cx.notify();
             })
             .ok();
@@ -313,26 +348,43 @@ impl MainWindow {
             return;
         }
         self.settle_dub(window, cx);
+        if self.options.mode == 1 {
+            return self.start_folder(window, cx);
+        }
+        self.jobs = None;
+        self.begin(window, cx);
+    }
+
+    /// Starts `lls` for the options (a folder: for the jobs that wait, or all of it without a list).
+    fn begin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.progress = 0.;
         self.stage = "start".into();
         self.episode.clear();
         self.seconds = 0;
         self.report_ready = false;
+        self.stopping = false;
         // the run resolves the tracks itself: the map holds the chosen kinds and hand picks, listing or not
         let map = if self.options.mode == 1 { core::track_map(&self.options.batch_track, &self.overrides) } else { None };
-        match run::start_run(&self.options, &self.root, &self.file, map.as_deref()) {
-            Err((state, detail)) => self.set_state(state, detail),
+        let pairs = self.jobs.as_mut().map(|j| j.pairs());
+        match run::start_run(&self.options, &self.root, &self.file, map.as_deref(), pairs.as_deref()) {
+            Err((state, detail)) => {
+                self.set_state(state, detail);
+                if let Some(j) = &mut self.jobs {
+                    j.ended();
+                }
+            }
             Ok(r) => {
                 *self.slot.lock().unwrap() = Some(r); // the old run (finished) goes with its job
                 self.log_shown = false;
                 self.set_state("running", String::new());
                 self.run_batch = self.options.mode != 0;
                 self.running = true;
+                self.show_jobs = self.jobs.is_some();
                 self.poll = Some(cx.spawn_in(window, async move |this, cx| {
                     // only while a run is live: it ends after it has handed over how the run finished
                     loop {
                         cx.background_executor().timer(Duration::from_millis(100)).await;
-                        match this.update_in(cx, |t, _, cx| t.poll(cx)) {
+                        match this.update_in(cx, |t, window, cx| t.poll(window, cx)) {
                             Ok(true) => {}
                             _ => break,
                         }
@@ -354,7 +406,7 @@ impl MainWindow {
     }
 
     /// What the 100 ms timer does: the worker threads' results into the window. False: the run is over.
-    fn poll(&mut self, cx: &mut Context<Self>) -> bool {
+    fn poll(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(run) = self.live_run() else { return false };
         let mut r = run.lock().unwrap();
         let mut changed = false;
@@ -371,6 +423,11 @@ impl MainWindow {
             r.dirty = false;
             self.progress = r.progress;
             changed = true;
+            for line in std::mem::take(&mut r.events) {
+                if let Some(j) = &mut self.jobs {
+                    j.event(&line);
+                }
+            }
             if let Some(f) = r.finished.take() {
                 self.seconds = f.seconds;
                 self.running = false;
@@ -381,12 +438,20 @@ impl MainWindow {
             } else if r.running {
                 self.stage = r.stage.clone();
                 self.episode = r.episode.clone();
-                self.seconds = r.started.map(|s| s.elapsed().as_secs() as i32).unwrap_or(0);
             }
+        }
+        // the time goes on while the engine is quiet
+        if r.running && more {
+            let seconds = r.started.map(|s| s.elapsed().as_secs() as i32).unwrap_or(0);
+            changed |= seconds != self.seconds;
+            self.seconds = seconds;
         }
         drop(r);
         if finished {
             (self.cache_used, self.cache_has) = run::cache_usage(&self.root); // not under the run's lock
+            if self.jobs.is_some() {
+                self.jobs_ended(window, cx);
+            }
         }
         if changed {
             cx.notify();
@@ -463,7 +528,7 @@ impl MainWindow {
         if fit::user_chose(height, last, before) {
             return;
         }
-        let show_detail = run::show_detail(self.state, &self.detail, self.run_batch);
+        let show_detail = self.show_detail();
         let mut target = fit::wanted(content, self.show_log, fit::footer_h(show_detail));
         let mut moved = None;
         if let Some(f) = frame.as_ref().filter(|_| !HIDDEN.load(std::sync::atomic::Ordering::Relaxed)) {
@@ -497,6 +562,9 @@ impl MainWindow {
                 self.track_probe(f, 400, cx);
                 if f.get(&self.options) != old {
                     self.folder_changed(f, 400, cx);
+                    if f == Field::OutDir {
+                        self.look_done(400, cx);
+                    }
                 }
                 if f == Field::OutFile {
                     self.options.out_set(&mut self.dub_base);
@@ -579,6 +647,9 @@ impl MainWindow {
         self.track_probe(f, 0, cx);
         if f.get(&self.options) != old {
             self.folder_changed(f, 0, cx);
+            if f == Field::OutDir {
+                self.look_done(0, cx);
+            }
         }
         if f == Field::OutFile {
             self.options.out_set(&mut self.dub_base);
@@ -592,7 +663,7 @@ impl MainWindow {
     /// Files (one episode) or folders dropped on the row of `onto`, or elsewhere: then they fill the
     /// reference and the dub that are still empty, in that order.
     fn dropped(&mut self, onto: Option<Field>, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
-        if self.running || self.settings_open {
+        if self.running || self.settings_open || self.show_jobs {
             return;
         }
         // typed text that has not left its box yet
@@ -698,6 +769,15 @@ const LEAD: f32 = 110.;
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Sync was pressed while the folder was read
+        if self.start_next && !self.list_pending {
+            self.start_next = false;
+            self.set_state("ready", String::new());
+            let t = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                t.update(cx, |t, cx| t.start(window, cx)).ok();
+            });
+        }
         let c = theme::colors(cx);
         let this = cx.entity();
         let o = &self.options;
@@ -776,7 +856,7 @@ impl Render for MainWindow {
             }
             let items: Vec<SharedString> = std::iter::once("Automatic".to_string()).chain(labels).map(SharedString::from).collect();
             let index = chosen.as_ref().and_then(|c| sigs.iter().position(|s| s == c)).map_or(0, |i| i + 1);
-            row().child(lead("Audio track")).child(
+            row().child(lead(["Reference track", "Dub track"][role])).child(
                 Dropdown::new(["batch-ref-track", "batch-src-track"][role], "Audio track", items, index)
                     .stretch(120.)
                     .enabled(!running)
@@ -784,39 +864,6 @@ impl Render for MainWindow {
                         o.batch_track[role] = if i == 0 { None } else { sigs.get(i - 1).cloned() };
                     })),
             )
-        };
-        // the episodes whose track is not exactly the kind chosen: each with its own list
-        let checks = match (&self.listing, folder) {
-            (Some(l), true) => l.check_rows(&o.batch_track, &self.overrides),
-            _ => vec![],
-        };
-        let check_row = |r: &core::CheckRow| {
-            let labels: Vec<SharedString> = r.tracks.iter().map(|t| SharedString::from(t.label())).collect();
-            let index = r.tracks.iter().position(|t| t.aidx == r.pick).unwrap_or(0);
-            let (role, file, t, tracks) = (r.role, r.file.clone(), this.downgrade(), r.tracks.clone());
-            let head = row()
-                .h(px(theme::HEIGHT))
-                .flex_none()
-                .child(div().flex_none().w(px(70.)).truncate().child(r.key.clone()))
-                .child(div().flex_none().w(px(90.)).truncate().child(if role == 0 { "Reference" } else { "Dub" }));
-            if !r.error.is_empty() {
-                // the file could not be probed: the run will fail on it alone
-                return head.child(div().flex_1().min_w_0().truncate().text_color(c.warn).child(r.error.clone()));
-            }
-            head
-                .child(
-                    Dropdown::new(format!("check-{}-{}", r.ep, role), "Episodes to check", labels, index).stretch(120.).enabled(!running).on_select(
-                        move |i, _, cx| {
-                            t.update(cx, |t, cx| {
-                                if let Some(tr) = tracks.get(i) {
-                                    t.overrides.insert((role, file.clone()), (tr.aidx, Sig::of(tr)));
-                                }
-                                cx.notify();
-                            })
-                            .ok();
-                        },
-                    ),
-                )
         };
         let (f_ref, f_src, f_out) = if folder {
             (Field::RefDir, Field::SrcDir, Field::OutDir)
@@ -833,6 +880,7 @@ impl Render for MainWindow {
                 t.update(cx, |t, cx| {
                     t.options.format = i as i32;
                     t.options.format_changed();
+                    t.look_done(0, cx);
                     t.sync_boxes(window, cx);
                 })
                 .ok();
@@ -846,14 +894,28 @@ impl Render for MainWindow {
         let files = group()
             .child(takes("ref-row", f_ref, path_row(f_ref, "Reference", ref_hint, "browse-ref", None)))
             .when(!folder && show_row(0), |d| d.child(track_row(0)))
-            .when(folder && show_frow(0), |d| d.child(folder_row(0)))
             .child(takes("dub-row", f_src, path_row(f_src, "Dub", src_hint, "browse-src", None)))
             .when(!folder && show_row(1), |d| d.child(track_row(1)))
-            .when(folder && show_frow(1), |d| d.child(folder_row(1)))
             .child(path_row(f_out, "Output", out_hint, "browse-out", Some(format)));
 
+        let sum = {
+            let mut sum = vec![["Keep the pitch", "Restore the pitch"][(o.pitch != 0) as usize].to_string(), fills[(o.fill.max(0) as usize).min(fills.len() - 1)].to_string()];
+            sum.extend(o.batch_track.iter().flatten().filter(|_| folder).map(|s| s.label()));
+            sum.extend(o.enhance.then(|| "Enhance the dub".to_string()));
+            sum.extend((!o.loudness).then(|| "Loudness as it is".to_string()));
+            sum
+        };
         let voices = stems || o.fill == 0 || o.enhance; // what needs the separated voices
+        let needs_voices = |indented: bool| {
+            (voices && !self.stems_ready).then(|| {
+                let text = "Separating the voice needs “lls setup --stems” first";
+                row().when(indented, |d| d.child(indent())).child(div().flex_1().min_w_0().text_color(c.warn).child(text))
+            })
+        };
+        let no_voices = needs_voices(false);
         let options = group()
+            .when(folder && show_frow(0), |d| d.child(folder_row(0)))
+            .when(folder && show_frow(1), |d| d.child(folder_row(1)))
             .child(
                 row()
                     .child(lead("Pitch"))
@@ -892,10 +954,7 @@ impl Render for MainWindow {
                     .enabled(!running)
                     .on_change(setter(&this, |o, v| o.enhance = v)),
             ))
-            .when(voices && !self.stems_ready, |d| {
-                let text = "Separating the voice needs “lls setup --stems” first";
-                d.child(row().child(indent()).child(div().flex_1().min_w_0().text_color(c.warn).child(text)))
-            });
+            .children(needs_voices(true));
 
         // what is set behind the closed line
         let advanced = self.advanced;
@@ -920,6 +979,7 @@ impl Render for MainWindow {
             }
             set.join("\u{2003}")
         };
+        let sum = sum.into_iter().chain((!set.is_empty()).then(|| set.clone())).collect::<Vec<_>>().join("\u{2003}");
         let t = this.downgrade();
         let options = options.child(
             row()
@@ -1032,12 +1092,12 @@ impl Render for MainWindow {
                 )
         };
 
-        let show_detail = run::show_detail(self.state, &self.detail, self.run_batch);
+        let show_detail = self.show_detail();
         let has_run = run::has_run(self.state);
         // the wanted height changed (a toggled log, a detail line): fit after this frame
         let shown = |r: usize| !folder && core::show_track_row(self.tracks[r].len(), [self.options.ref_track, self.options.src_track][r], self.probe_pending[r]);
         let fshown = |r: usize| folder && core::show_folder_row(self.listing.as_ref(), r, self.options.batch_track[r].is_some(), self.list_pending);
-        let rows = u8::from(shown(0)) | (u8::from(shown(1)) << 1) | (u8::from(fshown(0)) << 2) | (u8::from(fshown(1)) << 3) | ((checks.len().min(15) as u8) << 4);
+        let rows = u8::from(shown(0)) | (u8::from(shown(1)) << 1) | (u8::from(fshown(0)) << 2) | (u8::from(fshown(1)) << 3);
         let key = (self.content_h.get().round() as i32, self.show_log, show_detail, rows);
         if self.want_key.get() != key {
             self.want_key.set(key);
@@ -1045,30 +1105,50 @@ impl Render for MainWindow {
         }
         let content = self.content_h.clone();
         let t = this.downgrade();
-        let sections = ScrollView::new("sections")
-            .on_content_height(move |h, window, cx| {
+        let new_sections = || {
+            let (content, t) = (content.clone(), t.clone());
+            ScrollView::new(if self.show_jobs { "jobs" } else { "sections" }).on_content_height(move |h, window, cx| {
                 content.set(f32::from(h));
                 let t = t.clone();
                 window.defer(cx, move |window, cx| {
                     t.update(cx, |t, cx| t.fit(window, cx)).ok();
                 });
             })
-            .child(files);
-        let sections = if checks.is_empty() {
-            sections
+        };
+        let sections = new_sections().child(files);
+        let sections = sections.children(folder.then(|| self.plan_list(c, cx)));
+        let options = if folder {
+            let t = this.downgrade();
+            let open = self.options_open;
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(
+                    row()
+                        .child(Btn::new("options", "Options").disclosure(open, widgets::chevron(!open, c.dim)).on_click(move |_, cx| {
+                            t.update(cx, |t, cx| {
+                                t.options_open = !t.options_open;
+                                cx.notify();
+                            })
+                            .ok();
+                        }))
+                        .when(!open, |d| d.child(div().flex_1().min_w_0().pl(px(8.)).truncate().text_color(c.dim).child(sum))),
+                )
+                .children(no_voices.filter(|_| !open))
+                .when(open, |d| d.child(options))
         } else {
-            // up to 6 rows show; more scroll
-            let n = checks.len();
-            let list = if n <= 3 {
-                div().flex().flex_col().gap(px(8.)).children(checks.iter().map(check_row)).into_any_element()
-            } else {
-                let h = n.min(6) as f32 * (theme::HEIGHT + 8.) - 8.;
-                div().flex().flex_col().flex_none().h(px(h)).child(ScrollView::new("checks").children(checks.iter().map(check_row))).into_any_element()
-            };
-            sections.child(Section::new("Episodes to check").child(list))
+            options
         };
         // the options stand a little apart from the files
         let sections = sections.child(options.pt(px(8.)));
+        // a run's page takes the place of the files and the options
+        let (top, sections) = if self.show_jobs {
+            let (head, list) = self.jobs_page(c, cx);
+            (head, new_sections().reveal(self.at_work()).child(div().flex().flex_col().children(list)))
+        } else {
+            (top, sections)
+        };
 
         // the latest lines, anchored at the bottom (a batch's full logs are in its output folder)
         let log_panel = div()
@@ -1106,6 +1186,14 @@ impl Render for MainWindow {
             .child(div().absolute().inset_0().rounded(px(theme::RADIUS)).border_1().border_color(c.edit_line));
 
         // the status on the left, the rail while a sync runs, the buttons on the right; the detail under them
+        let listed = folder && self.jobs.is_some();
+        let (sync, some) = match (folder, self.plan.is_some()) {
+            (true, true) => {
+                let n = self.plan_rows().iter().filter(|r| r.on).count();
+                (format!("Sync {n}"), n > 0)
+            }
+            _ => ("Sync".to_string(), true),
+        };
         let status = run::status_text(self.state, self.progress, &self.episode, &self.stage, self.seconds);
         let (tw, tc) = (this.downgrade(), this.downgrade());
         let footer = div()
@@ -1114,7 +1202,8 @@ impl Render for MainWindow {
             .flex()
             .flex_col()
             .gap(px(6.))
-            .child(
+            .when(self.show_jobs, |d| d.child(self.jobs_footer(c, cx)))
+            .when(!self.show_jobs, |d| d.child(
                 row()
                     .flex_none()
                     .child(div().flex_1().min_w_0().truncate().text_color(c.dim).child(status))
@@ -1132,13 +1221,25 @@ impl Render for MainWindow {
                             ),
                         )
                     })
-                    .when(has_run || self.show_log, |d| {
+                    .when(!listed && (has_run || self.show_log), |d| {
                         let chevron = widgets::chevron(!self.show_log, c.dim);
                         d.child(Btn::new("show-log", "Show log").disclosure(self.show_log, chevron).on_click(move |_, cx| {
                             tw.update(cx, |t, cx| t.toggle_log(cx)).ok();
                         }))
                     })
-                    .when(has_run && !running, |d| {
+                    .when(listed && !running, |d| {
+                        let t = this.downgrade();
+                        d.child(Btn::new("results", "Results").on_click(move |_, cx| {
+                            t.update(cx, |t, cx| {
+                                t.show_jobs = true;
+                                t.only = t.jobs.as_ref().is_some_and(|j| j.jobs.iter().any(|x| x.flagged()));
+                                t.set_state("done", String::new());
+                                cx.notify();
+                            })
+                            .ok();
+                        }))
+                    })
+                    .when(!listed && has_run && !running, |d| {
                         let t = this.downgrade();
                         d.child(Btn::new("open-folder", "Open folder").on_click(move |_, cx| {
                             t.update(cx, |t, _| {
@@ -1150,7 +1251,7 @@ impl Render for MainWindow {
                             .ok();
                         }))
                     })
-                    .when(self.report_ready && !running, |d| {
+                    .when(!listed && self.report_ready && !running, |d| {
                         let t = this.downgrade();
                         d.child(Btn::new("open-report", "Open report").on_click(move |_, cx| {
                             t.update(cx, |t, _| {
@@ -1163,8 +1264,9 @@ impl Render for MainWindow {
                         }))
                     })
                     .child(
-                        Btn::new("sync", if running { "Cancel" } else { "Sync" })
+                        Btn::new("sync", if running { "Cancel".to_string() } else { sync })
                             .solid(!running)
+                            .enabled(running || some)
                             .min_width(120.)
                             .on_click(move |window, cx| {
                                 tc.update(cx, |t, cx| {
@@ -1177,7 +1279,7 @@ impl Render for MainWindow {
                                 .ok();
                             }),
                     ),
-            )
+            ))
             .when(show_detail, |d| {
                 d.child(div().flex_none().h(px(30.)).overflow_hidden().text_color(c.dim).line_clamp(2).child(self.detail.clone()))
             });
@@ -1209,7 +1311,7 @@ impl Render for MainWindow {
                 if e.keystroke.key != "enter" || !m.secondary(cx) || m.shift || m.alt {
                     return;
                 }
-                if !e.is_held && !t.running && !t.settings_open {
+                if !e.is_held && !t.running && !t.settings_open && !t.show_jobs {
                     t.start(window, cx);
                 }
                 cx.stop_propagation();

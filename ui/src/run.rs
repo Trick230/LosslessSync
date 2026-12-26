@@ -75,6 +75,7 @@ pub struct Run {
     pub progress: f32,
     pub stage: String,   // the pipeline's stage key (worded by stage_text)
     pub episode: String, // batch: the episode it is at
+    pub events: Vec<String>, // batch: what the engine said of each episode, not taken yet
     pub log: String,
     pub dirty: bool,
     pub log_dirty: bool,
@@ -396,6 +397,10 @@ pub fn reader<R: Read + Send + 'static>(pipe: R, run: Arc<Mutex<Run>>) -> std::t
                 let (episode, stage) = label.rsplit_once(' ').unwrap_or(("", label));
                 (r.episode, r.stage) = (episode.to_string(), stage.to_string());
                 r.dirty = true;
+            } else if let Some(rest) = line.strip_prefix("@episode\t") {
+                let mut r = run.lock().unwrap();
+                r.events.push(rest.to_string());
+                r.dirty = true;
             } else {
                 push_log(&run, line);
             }
@@ -465,9 +470,50 @@ pub fn finish(ok: bool, cancelled: bool, batch: bool, report_written: bool, log:
     }
 }
 
+/// The file whose being there ends a batch after the episode at work.
+const STOP: &str = "stop";
+
+/// Asks a batch to end after the episode at work, or takes that back. False: it could not be said.
+pub fn stop_after(run: &Mutex<Run>, on: bool) -> bool {
+    let Some(tmp) = run.lock().unwrap().tmp.clone() else { return false };
+    let path = tmp.join(STOP);
+    if on { std::fs::write(&path, "").is_ok() } else { std::fs::remove_file(&path).is_ok() }
+}
+
+/// Runs a short `lls` command to its end: what it printed, or the last line of what went wrong. Blocking.
+pub fn lls_output(root: &Path, args: &[String]) -> Result<String, String> {
+    let mut cmd = lls_command(root, args).ok_or("lls setup was not run")?;
+    let o = cmd.env("LLS_NO_SETUP", "1").output().map_err(|e| e.to_string())?;
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_string();
+    if o.status.success() {
+        Ok(text(&o.stdout))
+    } else {
+        Err(text(&o.stderr).lines().last().unwrap_or("failed").to_string())
+    }
+}
+
+/// Makes the clip of a stretch (`lls clip`) and gives its path; the clips made before go, those a player
+/// still holds later. Blocking.
+pub fn clip(root: &Path, reference: &str, dub: &Path, start: f32, end: f32) -> Result<PathBuf, String> {
+    let dir = core::local(root).join("cache").join("listen");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().starts_with("clip-") {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+    let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+    let out = dir.join(format!("clip-{stamp}")).to_string_lossy().into_owned();
+    let dub = dub.to_string_lossy().into_owned();
+    let args = ["clip", "--ref", reference, "--dub", &dub, "--start", &start.to_string(), "--end", &end.to_string(), "-o", &out];
+    let said = lls_output(root, &args.map(String::from))?;
+    said.lines().last().map(PathBuf::from).filter(|p| p.is_file()).ok_or_else(|| "no clip was made".into())
+}
+
 /// Starts `lls` for the options: Err is the state and detail to show. The settings are saved
-/// once the arguments are good. The returned run is live: its threads fill it in.
-pub fn start_run(o: &Options, root: &Path, file: &SettingsFile, track_map: Option<&str>) -> Result<Arc<Mutex<Run>>, (&'static str, String)> {
+/// once the arguments are good. The returned run is live: its threads fill it in. `pairs`: the
+/// episodes of a folder to sync (None: all of them).
+pub fn start_run(o: &Options, root: &Path, file: &SettingsFile, track_map: Option<&str>, pairs: Option<&str>) -> Result<Arc<Mutex<Run>>, (&'static str, String)> {
     let (mut args, report, out_dir) = core::build_args(o).map_err(|s| (s, String::new()))?;
     if let Err(e) = file.save(o) {
         eprintln!("settings: cannot save: {e}");
@@ -475,14 +521,18 @@ pub fn start_run(o: &Options, root: &Path, file: &SettingsFile, track_map: Optio
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
     let tmp = make_tmp(&out_dir, stamp).map_err(|e| ("no-write", e))?;
     args.extend(["--tmp".into(), tmp.to_string_lossy().into_owned()]);
-    // the folder's track choices, in the run's temp folder (it goes with it)
-    if let Some(m) = track_map {
-        let path = tmp.join("track-map.json");
-        if let Err(e) = std::fs::write(&path, m) {
+    // the folder's track choices and its episodes, in the run's temp folder (they go with it)
+    for (flag, name, text) in [("--track-map", "track-map.json", track_map), ("--pairs", "pairs.json", pairs)] {
+        let Some(text) = text else { continue };
+        let path = tmp.join(name);
+        if let Err(e) = std::fs::write(&path, text) {
             remove_tmp(&tmp);
             return Err(("no-write", format!("{}: {e}", path.display())));
         }
-        args.extend(["--track-map".into(), path.to_string_lossy().into_owned()]);
+        args.extend([flag.into(), path.to_string_lossy().into_owned()]);
+    }
+    if o.mode != 0 {
+        args.extend(["--stop-file".into(), tmp.join(STOP).to_string_lossy().into_owned()]);
     }
     let Some(mut cmd) = lls_command(root, &args) else {
         remove_tmp(&tmp);
@@ -611,10 +661,12 @@ pub fn status_text(state: &str, progress: f32, episode: &str, stage: &str, secon
             format!("{}%\u{2003}{ep}{}\u{2003}{seconds} s", (progress * 100.0).round(), stage_text(stage))
         }
         "cancelled" => "Cancelled".into(),
-        "done" => format!("Done in {seconds} s"),
+        "done" => format!("Done in {}", crate::batch::duration(seconds)),
         "errors" => "Finished with errors: see the report".into(),
         "need-files" => "Choose the reference and the dub".into(),
         "need-folders" => "Choose the reference and output folders".into(),
+        "reading" => "Reading the folder...".into(),
+        "nothing" => "No episode is ticked".into(),
         "same-file" => "The output cannot be one of the input files".into(),
         "no-write" => "Cannot write to the output folder".into(),
         "no-setup" => "Run “lls setup” in the LosslessSync folder first".into(),

@@ -82,16 +82,27 @@ there, elsewhere they fill the ones of the two that are still empty, the referen
 Ctrl+Enter is Sync; it never cancels.
 Video files work directly: when the reference or the dub has two or more audio tracks, an
 Audio track list appears under its path (one episode only); Automatic, the default, names the
-track the sync will pick, or choose another (`--ref-track` / `--src-track`). In folder mode
-the Audio track list names a KIND of track (language, codec, channels, title, with the number
-of episodes that have it) and every episode gets its best match; the episodes where that is
-not exactly the chosen kind (or, with Automatic, where the automatic track is another kind
-than most episodes get) are listed under Episodes to check, each with its own list to
-override (an episode whose file cannot be probed is listed there with its error), and Sync
-passes the chosen kind and the hand picks as `--track-map`; the run itself finds each
-episode's track, so the list is only a preview. A chosen kind stays chosen until you change
-it, even in a folder where no file has exactly that kind (another season, another codec): it
-then shows `(0/N)` and every episode is listed under Episodes to check with its best match.
+track the sync will pick, or choose another (`--ref-track` / `--src-track`). 
+
+**A folder** shows its episodes under the paths, one row each, ticked when ready. A row says what
+needs a look: no dub or no reference found, two dubs to choose from, a file that cannot be read, or
+another audio track than the rest. Click it to see its two files and their audio tracks, and choose
+others; a file that another episode had is traded for this one's. An episode that is done (its track
+and its report are in the output folder) is not ticked; tick it to sync it again. The options are
+behind one line, the same for every episode, with what is set beside it. There, Reference track and
+Dub track name a KIND of track (language, codec, channels, title, with the number of episodes that
+have it) and every episode gets its best match; a chosen kind stays chosen until you change it, even
+in a folder where no file has exactly that kind. The window passes the list as `--pairs` and the
+tracks as `--track-map`; the run itself finds each episode's track.
+
+During a run the list shows each episode's stage. **Skip this one** ends the episode at work and goes
+on with the next, **Stop after this one** ends the run when it is done, Cancel ends it at once. After
+it, the list opens on what is to review (see the batch's OK / REVIEW below). **Listen** plays a short
+clip of a stretch: the reference's picture with the synced dub (and the reference's audio as a second
+track), or, without a picture, the reference in the left ear and the dub in the right. **Mark as OK**
+takes the episode off the list, in the reports too, and **Retry failed** runs the failed ones again.
+**Back** returns to the files; Results shows the last run again.
+
 The status is at the bottom left, with the progress bar while a run goes; Show log, Open folder
 and Open report (once there is one) sit next to Sync at the bottom right, and Sync becomes Cancel
 while a run goes.
@@ -127,7 +138,12 @@ one finishes on the CPU.
 
 `--list-tracks` only lists the audio tracks of every pair, and for each kind of track the
 track each episode would use (one TAB line per record; the window's source) and writes
-nothing. `--track-map FILE` takes JSON
+nothing. `--pairs FILE` takes JSON
+`[{"key": NAME, "ref": PATH, "src": PATH, "redo": BOOL}]`, the episodes to sync instead of the
+folders' (`redo` syncs again one that is done), and `--stop-file FILE` starts no other episode once
+that file exists. `lls accept REPORT.json` marks an episode as listened to, so that it is `OK` from
+then on, and `lls clip --ref REF --dub SYNCED --start S --end S -o NAME` makes a clip to judge a
+stretch by. `--track-map FILE` takes JSON
 `{"ref": {"kind": KIND|null, "files": {PATH: {"aidx": N, "kind": KIND}}}, "src": ...}` with
 `KIND` = `[language, codec, channels, title]`: `kind` is the kind of track chosen for the
 folder, `files` only the hand picks. Each episode that runs is probed and gets, in this order,

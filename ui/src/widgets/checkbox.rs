@@ -17,16 +17,23 @@ pub struct CheckBox {
     label: SharedString,
     checked: bool,
     enabled: bool,
+    bare: bool,
     on_change: Option<OnChange>,
 }
 
 impl CheckBox {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, checked: bool) -> Self {
-        CheckBox { id: id.into(), label: label.into(), checked, enabled: true, on_change: None }
+        CheckBox { id: id.into(), label: label.into(), checked, enabled: true, bare: false, on_change: None }
     }
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    /// Only the box is drawn: the label is said by a screen reader.
+    pub fn bare(mut self) -> Self {
+        self.bare = true;
         self
     }
 
@@ -39,7 +46,7 @@ impl CheckBox {
 impl RenderOnce for CheckBox {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = theme::colors(cx);
-        let CheckBox { id, label, checked, enabled, on_change } = self;
+        let CheckBox { id, label, checked, enabled, bare, on_change } = self;
         let focus = window.use_keyed_state(id.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let ring = enabled && focus.is_focused(window) && super::keyboard(cx);
         if !enabled && focus.is_focused(window) {
@@ -124,7 +131,7 @@ impl RenderOnce for CheckBox {
                     })
             })
             .child(div().w(px(24.)).h_full().pl(px(2.)).flex().items_center().child(mark.child(outline).child(filled)))
-            .child(div().text_color(if enabled { c.text } else { c.disabled }).whitespace_nowrap().child(label))
+            .when(!bare, |d| d.child(div().text_color(if enabled { c.text } else { c.disabled }).whitespace_nowrap().child(label)))
             .when(ring, |d| d.child(div().absolute().inset_0().rounded(px(3.)).border_1().border_color(c.text)))
     }
 }

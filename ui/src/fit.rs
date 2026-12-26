@@ -7,9 +7,9 @@ pub fn footer_h(show_detail: bool) -> f32 {
 }
 
 /// The height that shows everything (capped): the padding, the top row, the sections, the log and
-/// the footer, with the 12px between them.
+/// the footer, with the 12px between them. The sections never get less than 120.
 pub fn wanted(content: f32, show_log: bool, footer: f32) -> f32 {
-    (32. + 32. + 12. + content + 12. + if show_log { 162. } else { 0. } + footer).min(760.)
+    (32. + 32. + 12. + content.max(120.) + 12. + if show_log { 162. } else { 0. } + footer).min(760.)
 }
 
 /// A height other than the last two fits is one the user chose: it is left alone. (The size may
