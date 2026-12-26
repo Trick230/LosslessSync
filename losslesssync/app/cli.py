@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import math
 import os
 import sys
@@ -9,7 +10,7 @@ import sys
 from .. import MODELS, venv_python
 from ..audio import media
 from ..sync.pipeline import Options, auto_pick, sync
-from . import tracks
+from . import config, tracks
 
 
 def tracks_lines(role: str, streams, ref_langs) -> list[str]:
@@ -53,14 +54,98 @@ def cmd_probe(args):
             print("  " + s.describe())
 
 
+def langs_of(args) -> tuple[str, ...]:
+    return tuple(x.strip() for x in args.ref_lang.split(",") if x.strip())
+
+
+def cmd_tracks(args):
+    from . import show
+    if all(os.path.isfile(p) for p in args.paths):
+        lines = [x for p in args.paths for x in show.file_tracks(p, langs_of(args))]
+    elif len(args.paths) <= 2:
+        lines = show.folder_tracks(args.paths[0], args.paths[-1], langs_of(args))
+    else:
+        raise media.MediaError("files, or one folder, or the references' folder and the dubs'")
+    print("\n".join(lines))
+
+
+def cmd_review(args):
+    from . import show
+    from .listen import accept
+    eps = show.results(args.folder)
+    if args.open:
+        page = os.path.join(args.folder, "index.html")
+        if not os.path.isfile(page):
+            raise media.MediaError(f"no index.html in {args.folder}")
+        print(page)
+        show.open_file(page)
+        return
+    if not args.episodes:
+        if args.ok or args.listen:
+            sys.exit("error: which episodes? (S01E02 ..., or all)")
+        print("\n".join(show.review_text(args.folder, eps)))
+        return
+    chosen = [e for e in show.choose(eps, args.episodes) if e["report"]]
+    if args.listen:
+        made = show.clips(chosen, args.clips_dir)
+        print("\n".join(made) or "nothing to listen to")
+        if made and not args.clips_dir:
+            show.open_file(made[0] if len(made) == 1 else os.path.dirname(made[0]))
+    elif args.ok:
+        for e in chosen:
+            accept(e["report"])
+            print(f"{show.label(e['key'])}  OK")
+    else:
+        print("\n".join(show.review_text(args.folder, show.choose(eps, args.episodes))))
+
+
+def cmd_config(args):
+    if args.changes == ["reset"]:
+        config.save(config.DEFAULTS)
+    elif args.changes:
+        pairs = [c.partition("=") for c in args.changes]
+        if any(not eq for _, eq, _ in pairs):
+            sys.exit("error: lls config NAME=VALUE ..., or lls config reset")
+        config.save({k.strip(): v for k, _, v in pairs})
+    print(config.show())
+
+
+def cmd_cache(args):
+    from . import show
+    print(show.cache(args.action == "clear"))
+
+
+def voices_ready(args) -> None:
+    """Refuses before the long work what needs the separated voices when nothing here separates."""
+    why = ("--fill me" if args.fill == "me" else "--enhance" if args.enhance
+           else "--keep-engine stems" if args.pitch == "keep" and args.keep_engine == "stems" else "")
+    ready = (args.ext_python or os.environ.get("LOSSLESSSYNC_EXT_PYTHON") or os.path.isfile(venv_python("venv-sep"))
+             or importlib.util.find_spec("soundfile"))
+    if why and not ready:
+        saved = " (saved: lls config)" if args.saved else ""
+        other = "; or --fill silence" if why == "--fill me" else ""
+        raise media.MediaError(f"{why}{saved} separates the voice: run `lls setup --stems` first{other}")
+
+
+def use_saved(args, out_ext: str) -> None:
+    """What the saved options changed, said once; and none of them where it cannot apply."""
+    if "bit_depth" in args.saved and args.bit_depth == "32f" and (args.codec or out_ext) != "wav":
+        args.bit_depth = None
+    said = [f"{k.replace('_', '-')} {v}" for k, v in args.saved.items()
+            if getattr(args, k, None) == v and v != PLAIN.get(k)
+            and (args.pitch == "keep" or k not in ("keep_engine", "verify_deep"))]
+    if said:
+        print(f"saved options (lls config): {', '.join(said)}")
+
+
 def make_options(args, **extra) -> Options:
     # the helper Python for stems (flag, environment, or lls setup --stems)
     ext = args.ext_python or os.environ.get("LOSSLESSSYNC_EXT_PYTHON", "")
     if not ext and os.path.isfile(venv_python("venv-sep")):   # lls setup --stems
         ext = venv_python("venv-sep")
     return Options(
-        ref_track=args.ref_track, src_track=args.src_track,
-        ref_langs=tuple(x.strip() for x in args.ref_lang.split(",") if x.strip()),
+        ref_track=args.ref_track if isinstance(args.ref_track, int) else None,
+        src_track=args.src_track if isinstance(args.src_track, int) else None, ref_langs=langs_of(args),
         speed=args.speed, pitch=args.pitch, keep_engine=args.keep_engine,
         wsola_tol_ms=args.wsola_tol_ms, wsola_max_ms=args.wsola_max_ms,
         ext_python=ext or sys.executable, sep_model=args.sep_model,
@@ -74,11 +159,31 @@ def make_options(args, **extra) -> Options:
         language=args.language, tmp_dir=args.tmp, **extra)
 
 
+def _track(text: str) -> int | str:
+    return int(text) if text.strip().isdigit() else text
+
+
+def _by_words(role: str, path: str, want, langs) -> int | None:
+    if not isinstance(want, str):
+        return want
+    streams = media.audio_streams(path)
+    got = tracks.find(streams, want, auto_pick(role, streams, langs)) if streams else None
+    if got is None:
+        raise media.MediaError(f"{os.path.basename(path)} has no audio track like {want!r} (see lls tracks)")
+    return got
+
+
 def cmd_sync(args):
-    opt = make_options(args, mux=args.mux, report=args.report, keep_temp=args.keep_temp,
-                       analyze_only=args.analyze_only)
     if not args.output and not args.analyze_only:
         sys.exit("error: -o/--output is required (or use --analyze-only)")
+    if not args.progress:
+        use_saved(args, os.path.splitext(args.output or "")[1][1:].lower())
+        if not args.analyze_only:
+            voices_ready(args)
+    args.ref_track = _by_words("ref", args.ref, args.ref_track, langs_of(args))
+    args.src_track = _by_words("src", args.src, args.src_track, langs_of(args))
+    opt = make_options(args, mux=args.mux, report=args.report, keep_temp=args.keep_temp,
+                       analyze_only=args.analyze_only)
     prog = None
     if args.progress:
         from .progress import emit, overall
@@ -99,23 +204,43 @@ def cmd_accept(args):
 
 
 def cmd_batch(args):
-    from .batch import batch, list_tracks, load_pairs, load_track_map
+    from . import console
+    from .batch import batch, list_tracks, load_pairs, load_track_map, only
+    track_map = load_track_map(args.track_map) if args.track_map else None
     if args.list_tracks:
-        langs = tuple(x.strip() for x in args.ref_lang.split(",") if x.strip())
-        track_map = load_track_map(args.track_map) if args.track_map else None
         print("\n".join(listing_lines(list_tracks(args.ref_dir, args.src_dir or args.ref_dir,
-                                                  args.ref_glob, args.src_glob, langs,
+                                                  args.ref_glob, args.src_glob, langs_of(args),
                                                   track_map=track_map))))
         return
     if not args.out_dir:
         sys.exit("error: --out-dir is required")
-    track_map = load_track_map(args.track_map) if args.track_map else None
-    summary = batch(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
-                    fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
-                    jobs=args.jobs, overwrite=args.overwrite, mux=args.mux, track_map=track_map,
-                    dry_run=args.dry_run, progress=_emit() if args.progress else None,
-                    event=_event if args.progress else None, stop_file=args.stop_file,
-                    given=load_pairs(args.pairs) if args.pairs else None)
+    words = {"ref": args.ref_track, "src": args.src_track}
+    if any(isinstance(w, str) for w in words.values()):
+        track_map = track_map or {r: {"kind": None, "files": {}} for r in words}
+        for role, w in words.items():
+            if isinstance(w, str):
+                track_map[role]["words"] = w
+    if not args.progress:
+        use_saved(args, args.format)
+        if not args.dry_run:
+            voices_ready(args)
+
+    def run(**watched) -> dict:
+        return batch(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
+                     fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
+                     jobs=args.jobs, overwrite=args.overwrite, mux=args.mux, track_map=track_map,
+                     dry_run=args.dry_run, stop_file=args.stop_file,
+                     given=load_pairs(args.pairs) if args.pairs else None,
+                     only=only(args.only) if args.only else None, **watched)
+    if args.progress:
+        summary = run(progress=_emit(), event=_event)
+    elif console.interactive() and not args.dry_run:
+        with console.Watch(args.jobs) as w:
+            summary = run(progress=w.progress, log_fn=w.log, stop_asked=w.stop, skip=w.skip)
+    else:
+        summary = run()
+    if any(e["check"] for e in summary["episodes"]) and not args.progress:
+        print(f"what to listen to: lls review \"{args.out_dir}\"")
     if any(e["status"] == "error" for e in summary["episodes"]):
         sys.exit(1)
 
@@ -142,16 +267,44 @@ def _gb(text: str) -> float:
 
 
 def add_common(s):
-    s.add_argument("--ref-track", type=int, help="reference audio track (a:N, see probe)")
-    s.add_argument("--ref-lang", default="eng,jpn", help="preferred reference languages")
-    s.add_argument("--src-track", type=int, help="source audio track (a:N)")
-    s.add_argument("--speed", default="auto",
-                   help="auto | pal (25 from 23.976) | pal24 | ntsc | 1 | ratio like 1001/960")
-    s.add_argument("--pitch", default="auto", choices=["auto", "resample", "tempo", "keep"],
+    """The options sync and batch share, what most people need first."""
+    g = s.add_argument_group("sound")
+    g.add_argument("--pitch", default="auto", choices=["auto", "resample", "tempo", "keep"],
                    help="resample = undo PAL speed-up incl. pitch; tempo = keep pitch; "
                         "keep = cut on the resampled source, render it time-stretched "
                         "keeping the original (PAL) pitch")
-    s.add_argument("--keep-engine", default="auto",
+    g.add_argument("--fill", default="silence", choices=["silence", "ref", "me"],
+                   help="what to put where the source has no matching content: silence, "
+                        "ref (the reference as it is, dialogue included) or me (the "
+                        "reference without its vocals: music and effects; separates only "
+                        "around the gaps, needs the helper Python or a cloud GPU); the "
+                        "track's fades cross-fade into the fill")
+    g.add_argument("--enhance", action=argparse.BooleanOptionalAction, default=False,
+                   help="bring a TV dub's sound closer to the reference's: EQ against the TV "
+                        "chain, the highs it cut, its compression undone on the music and "
+                        "effects; the voices keep their timbre (separates both tracks: about "
+                        "a minute of GPU per episode)")
+    g.add_argument("--match-loudness", action=argparse.BooleanOptionalAction, default=True,
+                   help="--no-match-loudness keeps the source's level (default: one constant gain so the synced "
+                        "track has the reference's integrated loudness, EBU R128)")
+    g = s.add_argument_group("tracks")
+    g.add_argument("--ref-track", type=_track, metavar="N|WORDS",
+                   help="the reference's audio track: its number (a:N in `lls tracks`), or words its "
+                        "language, codec, channels or title hold, e.g. \"eng 5.1\"")
+    g.add_argument("--src-track", type=_track, metavar="N|WORDS", help="the dub's audio track, the same way")
+    g.add_argument("--ref-lang", default="eng,jpn", help="preferred reference languages")
+    g.add_argument("--language", default="por", help="language tag of the output track")
+    g = s.add_argument_group("output format")
+    g.add_argument("--bit-depth", choices=["16", "24", "32f"],
+                   help="FLAC/WAV bit depth (default 24; 16 is dithered; 32f, float, is WAV only)")
+    g.add_argument("--sample-rate", type=int,
+                   help="resample the output to this rate in Hz, e.g. 48000 (default: the dub's)")
+    g.add_argument("--codec", choices=list(media.CODECS), help="override output codec")
+    g.add_argument("--bitrate", help="bitrate for lossy codecs, e.g. 448k")
+    g = s.add_argument_group("advanced")
+    g.add_argument("--speed", default="auto",
+                   help="auto | pal (25 from 23.976) | pal24 | ntsc | 1 | ratio like 1001/960")
+    g.add_argument("--keep-engine", default="auto",
                    choices=["auto", "signalsmith", "wsola", "rubberband", "stems"],
                    help="stretcher for --pitch keep: signalsmith (Signalsmith Stretch on the "
                         "whole mix, through lls-dsp), wsola (no phase-vocoder smearing, "
@@ -159,140 +312,180 @@ def add_common(s):
                         "(vocals separated and stretched with WSOLA, the rest with Signalsmith "
                         "Stretch; needs the helper Python and a GPU). auto (default): "
                         "signalsmith when lls-dsp has it, else wsola")
-    s.add_argument("--ext-python",
-                   help="Python with audio-separator and python-stretch, for --keep-engine "
-                        "stems (default $LOSSLESSSYNC_EXT_PYTHON, else .lls/<platform>/venv-sep, else "
-                        "this Python)")
-    s.add_argument("--sep-model", default="vocals_mel_band_roformer.ckpt",
-                   help="audio-separator vocals model for --keep-engine stems")
-    s.add_argument("--sep-model-dir", default=MODELS,
-                   help="where separation models are kept (downloaded on first use)")
-    s.add_argument("--stem-cache", type=_gb, default=10.0, metavar="GB",
+    g.add_argument("--verify-deep", action=argparse.BooleanOptionalAction, default=False,
+                   help="stems: also separate the reference's vocals, so verify measures "
+                        "more of the windows its dialogue hides (about a minute of GPU)")
+    g.add_argument("--stem-cache", type=_gb, default=10.0, metavar="GB",
                    help="stems: keep the separated vocals of every separation done on this "
                         "machine (--keep-engine stems, --enhance, --verify-deep, --fill me) on "
                         "disk (.lls/stem-cache, 24-bit FLAC) up to GB, oldest-used deleted "
                         "first, so a repeat skips the GPU (default 10; 0 = off)")
-    s.add_argument("--vocal-engine", choices=("psola", "wsola"), default="wsola",
+    g.add_argument("--fade-ms", type=float, default=300.0,
+                   help="fade length (ms) where the track meets a gap (default 300)")
+    g.add_argument("--fade-opening", action="store_true",
+                   help="also fade into the opening titles (default: they start clean)")
+    g.add_argument("--vocal-engine", choices=("psola", "wsola"), default="wsola",
                    help="stems: stretcher for the vocals; wsola splices 24 ms frames "
                         "(default), psola repeats whole pitch periods")
-    s.add_argument("--hpss", action=argparse.BooleanOptionalAction, default=False,
+    g.add_argument("--hpss", action=argparse.BooleanOptionalAction, default=False,
                    help="stems: split the rest into tonal parts (Signalsmith) and attacks "
                         "(WSOLA, keeps them sharp); default off")
-    s.add_argument("--rest-block-ms", type=float, default=0.0,
+    g.add_argument("--rest-block-ms", type=float, default=0.0,
                    help="stems: Signalsmith block length for the rest (default 120)")
-    s.add_argument("--rest-interval-ms", type=float, default=0.0,
+    g.add_argument("--rest-interval-ms", type=float, default=0.0,
                    help="stems: Signalsmith block interval for the rest (default block / 4)")
-    s.add_argument("--wsola-tol-ms", type=float, default=5.0,
+    g.add_argument("--wsola-tol-ms", type=float, default=5.0,
                    help="WSOLA search tolerance in ms (default 5)")
-    s.add_argument("--wsola-max-ms", type=float, default=10.0,
+    g.add_argument("--wsola-max-ms", type=float, default=10.0,
                    help="WSOLA may widen its search up to this (ms) when that gives a "
                         "clearly better splice (default 10; set equal to --wsola-tol-ms "
                         "for a hard bound)")
-    s.add_argument("--fill", default="silence", choices=["silence", "ref", "me"],
-                   help="what to put where the source has no matching content: silence, "
-                        "ref (the reference as it is, dialogue included) or me (the "
-                        "reference without its vocals: music and effects; separates only "
-                        "around the gaps, needs the helper Python or a cloud GPU); the "
-                        "track's fades cross-fade into the fill")
-    s.add_argument("--enhance", action="store_true",
-                   help="bring a TV dub's sound closer to the reference's: EQ against the TV "
-                        "chain, the highs it cut, its compression undone on the music and "
-                        "effects; the voices keep their timbre (separates both tracks: about "
-                        "a minute of GPU per episode)")
-    s.add_argument("--fade-ms", type=float, default=300.0,
-                   help="fade length (ms) where the track meets a gap (default 300)")
-    s.add_argument("--fade-opening", action="store_true",
-                   help="also fade into the opening titles (default: they start clean)")
-    s.add_argument("--no-match-loudness", dest="match_loudness", action="store_false",
-                   help="keep the source's level (default: one constant gain so the synced "
-                        "track has the reference's integrated loudness, EBU R128)")
-    s.add_argument("--verify-deep", action="store_true",
-                   help="stems: also separate the reference's vocals, so verify measures "
-                        "more of the windows its dialogue hides (about a minute of GPU)")
-    s.add_argument("--codec", choices=list(media.CODECS), help="override output codec")
-    s.add_argument("--bitrate", help="bitrate for lossy codecs, e.g. 448k")
-    s.add_argument("--bit-depth", choices=["16", "24", "32f"],
-                   help="FLAC/WAV bit depth (default 24; 16 is dithered; 32f, float, is WAV only)")
-    s.add_argument("--sample-rate", type=int,
-                   help="resample the output to this rate in Hz, e.g. 48000 (default: the dub's)")
-    s.add_argument("--language", default="por", help="language tag of the output track")
-    s.add_argument("--tmp", help="directory for temporary files (default: next to output)")
-    s.add_argument("--progress", action="store_true",
+    g.add_argument("--sep-model", default="vocals_mel_band_roformer.ckpt",
+                   help="audio-separator vocals model for --keep-engine stems")
+    g.add_argument("--sep-model-dir", default=MODELS,
+                   help="where separation models are kept (downloaded on first use)")
+    g.add_argument("--ext-python",
+                   help="Python with audio-separator and python-stretch, for --keep-engine "
+                        "stems (default $LOSSLESSSYNC_EXT_PYTHON, else .lls/<platform>/venv-sep, else "
+                        "this Python)")
+    g.add_argument("--tmp", help="directory for temporary files (default: next to output)")
+    g = s.add_argument_group("for scripts")
+    g.add_argument("--progress", action="store_true",
                    help="also print machine-readable lines `@progress FRACTION LABEL` (front ends)")
+    return g
+
+
+USAGE = """\
+  sync      one episode
+  batch     a folder of episodes
+  tracks    the audio tracks of files or folders, and which one is used
+  review    what to listen to after a batch, clips of it, and marking it OK
+  config    the options you want every time (the window has the same)
+  cache     the separated voices kept on disk
+  gui       the window
+
+`lls COMMAND --help` for the options of one; `lls help` for setup and development."""
+PLAIN: dict[str, object] = {}     # the shared options' own defaults, before the saved ones
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="losslesssync",
+    p = argparse.ArgumentParser(prog="lls", formatter_class=argparse.RawDescriptionHelpFormatter,
+                                usage="lls COMMAND ...", epilog=USAGE,
                                 description="Sync a dubbed audio track to a reference release "
                                             "using the shared music & effects.")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND", help=argparse.SUPPRESS)
 
-    pr = sub.add_parser("probe", help="list audio tracks")
+    s = sub.add_parser("sync", usage="lls sync --ref FILE --src FILE -o FILE [options]",
+                       description="Sync the audio of SRC to the timeline of REF.")
+    s.add_argument("--ref", required=True, help="reference file (Blu-ray mkv/m2ts or audio)")
+    s.add_argument("--src", required=True, help="file with the audio to sync (TV recording)")
+    s.add_argument("-o", "--output", help="output audio (.flac/.wav/.ac3/.eac3/.m4a/.mka)")
+    s.add_argument("--mux", help="also write an MKV: reference file + synced track")
+    s.add_argument("--report", help="write a report: JSON, or an HTML page if the name ends in .html")
+    s.add_argument("--analyze-only", action="store_true", help="only print the edit list")
+    s.add_argument("--keep-temp", action="store_true", help="keep the temporary files")
+    add_common(s)
+    s.set_defaults(fn=cmd_sync)
+
+    b = sub.add_parser("batch", usage="lls batch --ref-dir DIR [--src-dir DIR] --out-dir DIR [options]",
+                       description="Sync every episode of a folder, paired by the names. "
+                       "In a terminal: [s] skips the episode at work, [q] stops after it.")
+    b.add_argument("--ref-dir", required=True, help="folder with the reference files")
+    b.add_argument("--src-dir", help="folder with the sources (default: same as --ref-dir; "
+                                     "then EN/PT in the names tells them apart)")
+    b.add_argument("--out-dir", help="folder for outputs, reports and logs")
+    b.add_argument("--only", metavar="EPISODES", help="only these, e.g. S01E03,S01E05-E08")
+    b.add_argument("--dry-run", action="store_true", help="only show the pairing")
+    b.add_argument("--overwrite", action="store_true", help="redo episodes already done")
+    b.add_argument("-j", "--jobs", type=int, default=1,
+                   help="episodes in parallel (default 1; each already uses all cores)")
+    b.add_argument("--format", default="flac", help="output extension (default flac)")
+    b.add_argument("--mux", action="store_true", help="also write reference + synced MKV")
+    b.add_argument("--ref-glob", help="only reference files matching this, e.g. '* EN.*'")
+    b.add_argument("--src-glob", help="only source files matching this, e.g. '* PT.*'")
+    g = add_common(b)
+    g.add_argument("--list-tracks", action="store_true",
+                   help="only list the audio tracks of every pair and the best match of each "
+                        "kind of track (TAB lines, see listing_lines); writes nothing")
+    g.add_argument("--track-map", help="JSON {\"ref\": {\"kind\": [lang, codec, channels, title]|null, "
+                                       "\"files\": {PATH: {\"aidx\": N, \"kind\": KIND}}}, \"src\": ...}: "
+                                       "the kind of track chosen for the folder and the hand picks, "
+                                       "resolved per episode when it runs (others: "
+                                       "--ref-track/--src-track or the automatic pick)")
+    g.add_argument("--pairs", help="JSON [{\"key\": NAME, \"ref\": PATH, \"src\": PATH, \"redo\": BOOL}]: "
+                                   "the episodes to sync, instead of pairing the folders by name")
+    g.add_argument("--stop-file", help="start no other episode once this file exists")
+    b.set_defaults(fn=cmd_batch)
+
+    t = sub.add_parser("tracks", description="The audio tracks of files; of folders, the pairs and the "
+                                             "track each side would use.")
+    t.add_argument("paths", nargs="+", metavar="PATH", help="files, a folder, or the references' and the dubs'")
+    t.add_argument("--ref-lang", default="eng,jpn", help="preferred reference languages")
+    t.set_defaults(fn=cmd_tracks)
+
+    v = sub.add_parser("review", description="What is worth a listen in a batch's output folder.")
+    v.add_argument("folder", metavar="FOLDER", help="the batch's --out-dir")
+    v.add_argument("episodes", nargs="*", metavar="EPISODE", help="S01E02 ..., or all")
+    v.add_argument("--listen", action="store_true",
+                   help="a clip of each stretch: the picture with the dub (the reference is its second "
+                        "track), or without one the reference on the left and the dub on the right")
+    v.add_argument("--clips-dir", metavar="DIR", help="where the clips go (default: a cache folder, opened)")
+    v.add_argument("--ok", action="store_true", help="listened to: nothing left to review")
+    v.add_argument("--open", action="store_true", help="open the batch's page")
+    v.set_defaults(fn=cmd_review)
+
+    c = sub.add_parser("config", formatter_class=argparse.RawDescriptionHelpFormatter,
+                       description="The saved options: sync and batch start from them, and so does the window "
+                                   "(close it first).\nAn option on the command line wins.",
+                       epilog="  lls config                       what is set\n"
+                              "  lls config fill=silence jobs=2   change some\n"
+                              "  lls config reset                 back to the window's defaults")
+    c.add_argument("changes", nargs="*", metavar="NAME=VALUE")
+    c.set_defaults(fn=cmd_config)
+
+    k = sub.add_parser("cache", description="The separated voices kept on disk, so a repeat skips the GPU.")
+    k.add_argument("action", nargs="?", choices=["clear"])
+    k.set_defaults(fn=cmd_cache)
+
+    # what front ends and older scripts call
+    pr = sub.add_parser("probe")
     pr.add_argument("files", nargs="+")
     pr.add_argument("--tracks", choices=("ref", "src"),
                     help="one TAB line per audio track for that role (the window's list)")
     pr.add_argument("--ref-lang", default="eng,jpn", help="preferred reference languages")
     pr.set_defaults(fn=cmd_probe)
-
-    s = sub.add_parser("sync", help="sync SRC audio to the REF timeline")
-    s.add_argument("--ref", required=True, help="reference file (Blu-ray mkv/m2ts or audio)")
-    s.add_argument("--src", required=True, help="file with the audio to sync (TV recording)")
-    s.add_argument("-o", "--output", help="output audio (.flac/.wav/.ac3/.eac3/.m4a/.mka)")
-    add_common(s)
-    s.add_argument("--mux", help="also write an MKV: reference file + synced track")
-    s.add_argument("--report", help="write a report: JSON, or an HTML page if the name ends in .html")
-    s.add_argument("--analyze-only", action="store_true", help="only print the edit list")
-    s.add_argument("--keep-temp", action="store_true")
-    s.set_defaults(fn=cmd_sync)
-
-    b = sub.add_parser("batch", help="sync every episode in a folder")
-    b.add_argument("--ref-dir", required=True, help="folder with the reference files")
-    b.add_argument("--src-dir", help="folder with the sources (default: same as --ref-dir; "
-                                     "then EN/PT in the names tells them apart)")
-    b.add_argument("--out-dir", help="folder for outputs, reports and logs (required, except "
-                                     "with --list-tracks)")
-    b.add_argument("--list-tracks", action="store_true",
-                   help="only list the audio tracks of every pair and the best match of each "
-                        "kind of track (TAB lines, see listing_lines); writes nothing")
-    b.add_argument("--track-map", help="JSON {\"ref\": {\"kind\": [lang, codec, channels, title]|null, "
-                                       "\"files\": {PATH: {\"aidx\": N, \"kind\": KIND}}}, \"src\": ...}: "
-                                       "the kind of track chosen for the folder and the hand picks, "
-                                       "resolved per episode when it runs (others: "
-                                       "--ref-track/--src-track or the automatic pick)")
-    b.add_argument("--pairs", help="JSON [{\"key\": NAME, \"ref\": PATH, \"src\": PATH, \"redo\": BOOL}]: "
-                                   "the episodes to sync, instead of pairing the folders by name")
-    b.add_argument("--stop-file", help="start no other episode once this file exists")
-    b.add_argument("--ref-glob", help="only reference files matching this, e.g. '* EN.*'")
-    b.add_argument("--src-glob", help="only source files matching this, e.g. '* PT.*'")
-    b.add_argument("--format", default="flac", help="output extension (default flac)")
-    b.add_argument("-j", "--jobs", type=int, default=1,
-                   help="episodes in parallel (default 1; each already uses all cores)")
-    b.add_argument("--overwrite", action="store_true", help="redo episodes already done")
-    b.add_argument("--mux", action="store_true", help="also write reference + synced MKV")
-    b.add_argument("--dry-run", action="store_true", help="only show the pairing")
-    add_common(b)
-    b.set_defaults(fn=cmd_batch)
-
-    c = sub.add_parser("clip", help="a short clip of the reference with the synced dub, to judge the sync by")
+    c = sub.add_parser("clip", description="A short clip of the reference with the synced dub.")
     c.add_argument("--ref", required=True, help="the reference")
     c.add_argument("--dub", required=True, help="the synced track")
     c.add_argument("--start", type=float, required=True, help="seconds")
     c.add_argument("--end", type=float, required=True, help="seconds")
     c.add_argument("-o", "--output", required=True, help="path without an extension")
     c.set_defaults(fn=cmd_clip)
-
-    ok = sub.add_parser("accept", help="mark synced episodes as listened to: nothing left to review")
+    ok = sub.add_parser("accept", description="Mark synced episodes as listened to.")
     ok.add_argument("reports", nargs="+", help="their JSON reports")
     ok.set_defaults(fn=cmd_accept)
+    w = sub.add_parser("gui", description="Open the window.")
+    w.set_defaults(fn=lambda a: __import__("losslesssync.app.gui", fromlist=["main"]).main())
 
-    g = sub.add_parser("gui", help="open the graphical interface")
-    g.set_defaults(fn=lambda a: __import__("losslesssync.app.gui", fromlist=["main"]).main())
-
-    args = p.parse_args(argv)
+    argv = sys.argv[1:] if argv is None else argv
     try:
+        saved: dict[str, object] = {}
+        # the launcher asks for them; a front end (--progress) says all it wants itself
+        if os.environ.get("LLS_CONFIG") and argv[:1] in (["sync"], ["batch"]) and "--progress" not in argv:
+            saved = config.defaults(config.load()) if os.path.isfile(config.path()) else {}
+            parser = s if argv[0] == "sync" else b
+            PLAIN.update({k: parser.get_default(k) for k in saved})
+            saved = {k: v for k, v in saved.items() if parser.get_default(k) is not None or k in _NONE}
+            parser.set_defaults(**saved)
+        args = p.parse_args(argv, argparse.Namespace(saved=saved))
         args.fn(args)
     except media.MediaError as e:
         sys.exit(f"error: {e}")
+    except KeyboardInterrupt:
+        sys.exit("stopped")
+
+
+_NONE = {"bit_depth", "sample_rate"}   # options whose default is None
 
 
 if __name__ == "__main__":

@@ -5,6 +5,7 @@ pipeline step by step, the report and the test suite.
 
 - [Setup details](#setup-details)
 - [Servers and clouds](#servers-and-clouds)
+- [Command line](#command-line)
 - [Batch mode](#batch-mode)
 - [Options](#options)
 - [How it works](#how-it-works)
@@ -95,6 +96,29 @@ On the other machine `gpu/separate.py IN_DIR OUT_DIR` does it with the same mode
 Without that command, [devcloud](https://github.com/Trick230/devcloud) is used when it is there.
 `lls setup --pc` goes back to separating on this machine.
 
+## Command line
+
+The same on Windows (`lls`, from the folder) and Linux (`./lls`), and all that the window does:
+
+| Command | What it does |
+| --- | --- |
+| `lls sync` | one episode |
+| `lls batch` | a folder ([Batch mode](#batch-mode)) |
+| `lls tracks PATH` | the audio tracks of files; of a folder, the pairs, the track each side would use and how many episodes have each kind |
+| `lls review DIR` | what to listen to in a batch's output folder, by episode |
+| `lls review DIR S01E02 --listen` | a clip of each of its stretches, opened when there is a desktop (`--clips-dir DIR` keeps them) |
+| `lls review DIR S01E02 --ok` | listened to: nothing left to review (`all` for every episode) |
+| `lls config` | the saved options; `lls config fill=silence jobs=2` changes some, `lls config reset` goes back to the window's defaults |
+| `lls cache` | the separated voices on disk; `lls cache clear` deletes them |
+
+**Saved options** are the window's own (`.lls/ui-settings.txt`): `sync` and `batch` start from them and
+say so, and an option on the command line wins. Without the file the defaults are those of the
+[Options](#options) table. Close the window before changing them here: it saves its own over them.
+
+**In a terminal**, a batch keeps one line with the episode's stage and what is left. `s` skips the
+episode at work, `q` stops after it (again: goes on), Ctrl+C stops at once. The same command later does
+what is missing: the skipped, the failed and the rest.
+
 ## Graphical interface
 
 `lls gui` opens the native window (`ui/`, Rust + GPUI) once it is built with
@@ -169,7 +193,8 @@ tells them apart; otherwise use `--src-dir`, or `--ref-glob` / `--src-glob`. Eac
 gets `<source>_synced.flac`, a JSON and an HTML report and a log in the output folder,
 plus `batch_summary.json` and `index.html` (all episodes, linking their pages) for the run. Episodes already done are skipped (`--overwrite` redoes
 them) and a failing episode does not stop the rest. Each episode ends as `OK` or `REVIEW`, with the
-times to listen to (see [Output and report](#output-and-report)). `--dry-run` shows the pairing only. `-j 2` runs
+times to listen to (see [Output and report](#output-and-report)). `--dry-run` shows the pairing only, and
+`--only S01E03,S01E05-E08` does only those. `-j 2` runs
 two episodes at once (about 0.9 GB RAM each); the sync options above apply to every
 episode. With `--keep-engine stems` and one job, the next episode's vocals separation
 starts on the GPU as soon as the current episode's is done, so it runs while the current
@@ -202,9 +227,9 @@ for nothing, so it does not redo finished episodes either.
 | `--ref` | required | Reference file (Blu-ray mkv/m2ts, or audio) |
 | `--src` | required | File with the audio to sync (TV recording) |
 | `-o`, `--output` | | Output audio: `.flac`, `.wav`, `.ac3`, `.eac3`, `.m4a`, `.mka` |
-| `--ref-track N` | auto | Reference audio track (`a:N`, see `probe`) |
+| `--ref-track` | auto | Reference audio track: its number (`a:N`, see `lls tracks`), or words that its language, codec, channels or title hold (`"eng 5.1"`), in a batch looked up in each episode |
 | `--ref-lang` | `eng,jpn` | Preferred reference languages |
-| `--src-track N` | auto | Source audio track (`a:N`) |
+| `--src-track` | auto | Source audio track, the same way |
 | `--speed` | `auto` | `auto`, `pal`, `1`, or a ratio such as `1001/960`: a starting point refined from the audio; detection takes over when the audio does not follow it |
 | `--pitch` | `auto` | `auto`, `resample`, `tempo` or `keep` (cut on the resampled source, render it time-stretched so the original PAL pitch is kept on the film timing) |
 | `--keep-engine` | `auto` | stretcher for `--pitch keep` (`auto`: `signalsmith` when lls-dsp has it, else `wsola`): `signalsmith` (Signalsmith Stretch on the whole mix, through lls-dsp; the least added roughness in `tools/ground_truth.py`), `wsola` (built in; no phase-vocoder smearing, timing error bounded by `--wsola-max-ms`) `rubberband` (R3), or `stems`: the vocals are separated (RoFormer, GPU) and stretched with WSOLA, the rest with Signalsmith Stretch, then summed; the two always add back to the source |

@@ -25,6 +25,11 @@ BLOCK = 1 << 18
 MIN_FREE = 5 * 2**30               # a save leaves this much of the disk free
 STALE_S = 24 * 3600                # an abandoned .part of ours older than this is removed
 _ENTRY = re.compile(r"[0-9a-f]{64}\.flac")
+
+
+def is_entry(name: str) -> bool:
+    return _ENTRY.fullmatch(name) is not None
+
 _PART = re.compile(r"[0-9a-f]{64}\.[0-9]+\.[0-9]+\.part")
 
 
@@ -196,8 +201,8 @@ def evict(d: str, limit: int, keep: str | None = None) -> None:
     try:
         with os.scandir(d) as it:
             for e in it:
-                is_entry = _ENTRY.fullmatch(e.name) is not None
-                if not is_entry and _PART.fullmatch(e.name) is None:
+                entry = is_entry(e.name)
+                if not entry and _PART.fullmatch(e.name) is None:
                     continue
                 try:
                     st = os.lstat(e.path)
@@ -205,7 +210,7 @@ def evict(d: str, limit: int, keep: str | None = None) -> None:
                     continue
                 if not stat.S_ISREG(st.st_mode):
                     continue
-                if is_entry:
+                if entry:
                     entries.append((st.st_mtime, e.name, st.st_size, e.path))
                     total += st.st_size
                 elif now - st.st_mtime > STALE_S:

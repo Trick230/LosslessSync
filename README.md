@@ -84,11 +84,13 @@ On a server or in the cloud, the same commands work, or use the `Dockerfile` or 
 ## Usage
 
 ```sh
-lls probe episode.mkv tv.ts                                    # list the audio tracks
+lls tracks episode.mkv tv.ts                                   # list the audio tracks
 lls sync --ref episode.mkv --src tv.ts -o dub.flac --report dub.html
 lls sync --ref episode.mkv --src tv.ts -o dub.flac --mux episode_dub.mkv
 lls sync --ref episode.mkv --src tv.ts --pitch keep -o dub.flac   # keep the original pitch
 lls batch --ref-dir season5 --out-dir synced -j 2              # a whole season
+lls review synced                                              # what to listen to
+lls config                                                     # the options you want every time
 lls gui                                                        # graphical interface
 ```
 
@@ -99,7 +101,7 @@ lls gui                                                        # graphical inter
 | `--keep-engine` | `auto` | stretcher for `keep`: `signalsmith` (the `auto` pick), `wsola`, `rubberband`, or `stems` (GPU) |
 | `--fill` | `silence` | gaps: `silence`, `ref`, or `me` (the reference without its vocals) |
 | `--codec`, `--bitrate` | from extension | `.flac`, `.wav`, `.ac3`, `.eac3`, `.m4a`, `.mka` |
-| `--ref-track`, `--src-track` | auto | pick tracks (see `probe`) |
+| `--ref-track`, `--src-track` | auto | pick tracks: a number or words (see `lls tracks`) |
 
 All options, batch pairing rules, the report format and the pipeline in detail:
 **[docs/GUIDE.md](docs/GUIDE.md)**, or `lls sync --help`.

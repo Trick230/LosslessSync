@@ -10,6 +10,17 @@ STAGES = {"decode": (0.00, 0.10), "speed": (0.10, 0.05), "anchors": (0.15, 0.30)
           "verify": (0.80, 0.10), "encode": (0.90, 0.10), "done": (1.0, 0.0)}
 
 
+STAGE_TEXT = {"start": "Starting", "decode": "Decoding", "speed": "Detecting the speed",
+              "anchors": "Finding matches", "correct": "Correcting the speed", "fine": "Fine-tuning the sync",
+              "dropouts": "Looking for dropouts", "render": "Building the track",
+              "verify": "Checking the result", "encode": "Encoding", "done": "Done", "ok": "Done",
+              "error": "Failed"}   # the window's words
+
+
+def stage_text(stage: str) -> str:
+    return STAGE_TEXT.get(stage, stage)
+
+
 def overall(stage: str, frac: float) -> float:
     """0..1 for the whole sync from one stage's own fraction."""
     start, span = STAGES.get(stage, (0.0, 0.0))

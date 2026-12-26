@@ -45,6 +45,39 @@ def episode_key(name: str) -> str:
     return " ".join(t for t in _tokens(name) if t not in REF_TOKENS | SRC_TOKENS)
 
 
+def only(text: str):
+    """--only "S01E03,S01E05-S01E08": what tells whether an episode key is among them. A name without
+    a code is asked for as it is; one that nothing answers to raises (see `missing`)."""
+    asked: list[tuple[str, str, str]] = []
+    for part in (p.strip() for p in text.split(",") if p.strip()):
+        a, dash, b = part.partition("-")
+        ka = episode_key(a)
+        short = re.fullmatch(r"\s*e?(\d+)\s*", b, re.I)     # S01E05-E08
+        kb = f"{ka.partition('e')[0]}e{int(short.group(1))}" if short and _code(ka) else episode_key(b)
+        if dash and _code(ka) and _code(kb):
+            asked.append((part, ka, kb))
+        else:
+            asked.append((part, episode_key(part), episode_key(part)))
+    if not asked:
+        raise media.MediaError("--only names no episode")
+
+    def one(key: str, a: str, b: str) -> bool:
+        k, x, y = _code(key), _code(a), _code(b)
+        return x <= k <= y if k and x and y else key == a
+
+    def keep(keys: list[str]) -> set[str]:
+        for part, a, b in asked:
+            if not any(one(k, a, b) for k in keys):
+                raise media.MediaError(f"--only: no episode {part}")
+        return {k for k in keys if any(one(k, a, b) for _, a, b in asked)}
+    return keep
+
+
+def _code(key: str) -> tuple[int, int] | None:
+    m = re.fullmatch(r"s(\d+)e(\d+)", key)
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
 def _list(folder: str, pattern: str | None) -> list[str]:
     out = []
     if not os.path.isdir(folder):
@@ -187,7 +220,8 @@ def _resolve(role: str, key: str, path: str, spec: dict, ref_langs, warn: list[s
     is still that kind, else the best match of that kind), else the best match of the folder's
     kind; None when the map asks nothing of this file. Raises when the file cannot be probed."""
     pick = spec["files"].get(_key(path))
-    if spec["kind"] is None and pick is None:
+    words = spec.get("words")
+    if spec["kind"] is None and pick is None and not words:
         return None
     streams = media.audio_streams(path)
     if not streams:
@@ -201,6 +235,11 @@ def _resolve(role: str, key: str, path: str, spec: dict, ref_langs, warn: list[s
         warn.append(f"warning: {key}: the {role} track picked by hand (a:{aidx}) is not there any "
                     f"more, using a:{got}")
         return got
+    if spec["kind"] is None:
+        found = tracks.find(streams, str(words), auto)
+        if found is None:
+            raise media.MediaError(f"{os.path.basename(path)} has no audio track like {words!r}")
+        return found
     got, exact = tracks.match(streams, spec["kind"], auto)
     if not exact:
         label = next(s.describe() for s in streams if s.aidx == got)
@@ -308,10 +347,17 @@ def summarize(report: dict) -> dict:
                       + [f"{clock(d['start'])} dropout" for d in report.get("dropouts") or []]}
 
 
+class Skipped(Exception):
+    """The user left this episode."""
+
+
 def run_episode(ref: str, src: str, out: str, rep: str, log_path: str, opt: Options,
-                threads: int | None, split=None, progress=None) -> dict:
+                threads: int | None, split=None, progress=None, skip=None) -> dict:
     """One episode; all its log lines go to log_path. Never raises. progress(stage, frac):
-    the sync's own callback (in this process only)."""
+    the sync's own callback (in this process only). skip(): asked at every step, True leaves it."""
+    me = threading.current_thread()
+    if skip:
+        skip()      # one asked for as the last episode ended is not for this one
     if threads:
         os.environ["LOSSLESSSYNC_THREADS"] = str(threads)
     t0 = time.time()
@@ -321,10 +367,20 @@ def run_episode(ref: str, src: str, out: str, rep: str, log_path: str, opt: Opti
         def log(msg):
             lf.write(msg + "\n")
             lf.flush()
+            step()
+
+        def step(*at):
+            if skip and threading.current_thread() is me and skip():
+                raise Skipped
+            if at and progress:
+                progress(*at)
         try:
             report = sync(ref, src, out, dataclasses.replace(opt, report=rep), log_fn=log,
-                          split=split, progress=progress)
+                          split=split, progress=step)
             return {"status": "ok", "seconds": time.time() - t0, **summarize(report)}
+        except Skipped:
+            lf.write("skipped\n")
+            return {"status": "skipped", "seconds": time.time() - t0}
         except Exception as e:  # keep going with the next episode
             lf.write(traceback.format_exc())
             return {"status": "error", "seconds": time.time() - t0, "error": f"{type(e).__name__}: {e}"}
@@ -395,7 +451,7 @@ def _quiet(fn, arg, log_path):
             f.write(f"could not start the next episode's separation: {e}\n")
 
 
-def _run_stems_pipelined(todo, done, log_fn, prog=None, stop=None):
+def _run_stems_pipelined(todo, done, log_fn, prog=None, stop=None, skip=None):
     """One episode at a time, but the next episode's separation (GPU) starts as soon as the
     current one's is done, so it runs while this one finishes on the CPU. All the
     separations run in one helper Python (stems.persistent): the model loads once."""
@@ -406,7 +462,7 @@ def _run_stems_pipelined(todo, done, log_fn, prog=None, stop=None):
                          dir=opt.tmp_dir or os.path.dirname(os.path.abspath(todo[0][3])))
     try:
         with stems.persistent(opt, d):
-            _pipeline(todo, done, log_fn, prog, stop)
+            _pipeline(todo, done, log_fn, prog, stop, skip)
     finally:
         # on Windows the venv launcher returns before the real interpreter has let go
         # of serve.err: retry for a few seconds
@@ -417,7 +473,7 @@ def _run_stems_pipelined(todo, done, log_fn, prog=None, stop=None):
             time.sleep(0.1)
 
 
-def _pipeline(todo, done, log_fn, prog=None, stop=None):
+def _pipeline(todo, done, log_fn, prog=None, stop=None, skip=None):
     pre: dict[int, _Prefetch] = {}
 
     def start(i):
@@ -434,7 +490,7 @@ def _pipeline(todo, done, log_fn, prog=None, stop=None):
             split = pre[i].get() if i in pre else None
             if split:
                 split[0].on_gpu_free = lambda i=i, t=t: _quiet(start, i + 1, t[5])
-            done(t, run_episode(*t[1:], None, split, prog(i, t) if prog else None))
+            done(t, run_episode(*t[1:], None, split, prog(i, t) if prog else None, skip))
             start(i + 1)              # if this episode never reached its stretch
             if i in pre:
                 pre.pop(i).close()
@@ -448,25 +504,29 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
           overwrite: bool = False, mux: bool = False, check_p95_ms: float = 2.0,
           dry_run: bool = False, log_fn=print, progress=None, track_map: dict | None = None,
           given: list[tuple[str, str, str, bool]] | None = None, event=None,
-          stop_file: str | None = None) -> dict:
+          stop_file: str | None = None, stop_asked=None, skip=None, only=None) -> dict:
     """progress(fraction, label): the whole batch's progress (stage by stage when the
     episodes run in this process, -j 1; per finished episode otherwise).
     given: load_pairs' episodes instead of the folders'. event(n, state, *more): what episode n
     (its place in the list) does: "run" fraction stage, then "ok" | "review" | "failed", each with
-    what there is to say ("done": was there already, the same). stop_file: once it exists no other
-    episode starts."""
+    what there is to say ("done": was there already, the same). stop_file, stop_asked(): once it exists
+    or answers True no other episode starts. skip(): True leaves the episode at work (-j 1). only: the
+    episodes to do, see only()."""
     pairs: list[tuple[str, str, str]]
     if given is not None:
         pairs, warn = [g[:3] for g in given], list[str]()
     else:
         pairs, warn = pair_files(ref_dir, src_dir, ref_glob, src_glob)
+    if only is not None:
+        keys = only([p[0] for p in pairs])
+        pairs = [p for p in pairs if p[0] in keys]
     redo = {g[0] for g in given or [] if g[3]}
     place = {p[0]: n for n, p in enumerate(pairs)}
     for w in warn:
         log_fn(f"warning: {w}")
     log_fn(f"{len(pairs)} episode(s)")
     for role, i in (("ref", 1), ("src", 2)):
-        if track_map and given is None:
+        if track_map and given is None and only is None:
             here = {_key(p[i]) for p in pairs}
             for key, (_, _, asked) in track_map[role]["files"].items():
                 if key not in here:
@@ -538,7 +598,7 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         return say
 
     def stop():
-        return stop_file is not None and os.path.exists(stop_file)
+        return bool(stop_asked and stop_asked()) or (stop_file is not None and os.path.exists(stop_file))
 
     def verdict(k, r):
         if event:
@@ -555,6 +615,9 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         n_done += 1
         if progress is not None:
             progress(n_done / len(todo), f"{t[0]} {r['status']}")
+        if r["status"] == "skipped":
+            log_fn(f"{t[0]} skipped")
+            return
         results[t[0]] = r
         verdict(t[0], r)
         msg = (f"coverage {r['coverage_pct']:.1f}%, median {r['median_ms'] or 0:.3f} ms, "
@@ -563,13 +626,13 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         log_fn(f"[{len(results)}/{len(tasks)}] {t[0]} {r['status']} ({r['seconds']:.0f} s) {msg}")
 
     if jobs == 1 and todo and uses_stems(todo[0][3], todo[0][6]):
-        _run_stems_pipelined(todo, done, log_fn, ep_prog, stop)
+        _run_stems_pipelined(todo, done, log_fn, ep_prog, stop, skip)
     elif jobs == 1:
         for i, t in enumerate(todo):
             if stop():
                 break
             log_fn(f"syncing {t[0]} ...")
-            done(t, run_episode(*t[1:], None, None, ep_prog(i, t)))
+            done(t, run_episode(*t[1:], None, None, ep_prog(i, t), skip))
     else:
         with ProcessPoolExecutor(max_workers=jobs) as ex:
             futs = {ex.submit(run_episode, *t[1:], threads): t for t in todo}

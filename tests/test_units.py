@@ -5,6 +5,7 @@ import os
 import struct
 import sys
 import tempfile
+import threading
 import types
 import unittest
 from unittest import mock
@@ -14,7 +15,7 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from losslesssync.app import batch as batch_mod  # noqa: E402
-from losslesssync.app import tracks  # noqa: E402
+from losslesssync.app import cli, config, console, show, tracks  # noqa: E402
 from losslesssync.app.batch import _lang, episode_key, needs_check, summarize  # noqa: E402
 from losslesssync.app.cli import _gb, listing_lines, tracks_lines  # noqa: E402
 from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noqa: E402
@@ -954,6 +955,86 @@ class TrackProbe(unittest.TestCase):
         self.assertEqual(tracks_lines("ref", ss, ("eng", "jpn"))[1].split("\t")[2], "en g")
 
 
+class SavedOptions(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.path = os.path.join(d.name, "sub", "ui-settings.txt")
+        p = mock.patch.dict(os.environ, {"LLS_UI_SETTINGS": self.path, "LLS_CONFIG": "1"})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def write(self, text):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        with open(self.path, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def test_round_trip_keeps_the_rest(self):
+        self.write("ref-dir=/a=b\nmissing=0\nsettings=4\n")
+        config.save({"fill": "silence", "loudness": "off", "stem-cache": "0", "jobs": "2", "dub-speed": "25",
+                     "ref-speed": "23.976", "pitch": "KEEP"})
+        got = config.load()
+        self.assertEqual({k: got[k] for k in ("fill", "loudness", "stem-cache", "jobs", "pitch")},
+                         {"fill": "silence", "loudness": "off", "stem-cache": "0", "jobs": "2", "pitch": "keep"})
+        with open(self.path, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn("ref-dir=/a=b\n", text)
+        self.assertIn("missing=2\n", text)
+        d = config.defaults(got)
+        self.assertEqual((d["speed"], d["jobs"], d["match_loudness"], d["stem_cache"]), ("1001/960", 2, False, 0.0))
+
+    def test_refusals(self):
+        for bad in ({"fill": "loud"}, {"nope": "1"}, {"jobs": "0"}, {"stem-cache": "-1"}):
+            with self.assertRaises(MediaError):
+                config.save(bad)
+        self.assertFalse(os.path.exists(self.path))
+        self.write("fill=0\nsettings=3\n")          # an older window's: neither read nor written
+        self.assertEqual(config.load(), {})
+        with self.assertRaises(MediaError):
+            config.save({"fill": "ref"})
+
+    def run_batch(self, *argv):
+        with mock.patch.object(batch_mod, "batch", return_value={"episodes": []}) as b, \
+                mock.patch("builtins.print"), mock.patch.object(cli, "voices_ready"):
+            cli.main(["batch", "--ref-dir", "r", "--out-dir", "o", *argv])
+        return b.call_args
+
+    def test_command_line_wins(self):
+        self.write("missing=0\njobs=3\nformat=0\nbit-depth=2\nsettings=4\n")
+        c = self.run_batch()
+        self.assertEqual((c.args[3].fill, c.kwargs["jobs"], c.args[3].bit_depth), ("me", 3, None))
+        c = self.run_batch("--fill", "ref", "-j", "1", "--format", "wav")
+        self.assertEqual((c.args[3].fill, c.kwargs["jobs"], c.args[3].bit_depth), ("ref", 1, "32f"))
+        self.assertEqual(self.run_batch("--progress").args[3].fill, "silence")   # the window's own runs
+
+
+class ConsoleKeys(unittest.TestCase):
+    """A key pressed in a real console (Windows) or terminal (Linux), without Enter."""
+
+    def wait_for(self, press):
+        got, came = [], threading.Event()
+        with console.Keys(lambda c: (got.append(c), came.set())):
+            press()
+            came.wait(5)
+        self.assertEqual(got, ["s"])
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows")
+    def test_windows(self):
+        import msvcrt
+        self.wait_for(lambda: msvcrt.ungetwch("S"))
+
+    @unittest.skipIf(sys.platform == "win32", "Linux")
+    def test_linux(self):
+        import pty
+        import termios
+        ours, theirs = pty.openpty()
+        with os.fdopen(theirs, "r") as term, mock.patch.object(sys, "stdin", term):
+            was = termios.tcgetattr(theirs)
+            self.wait_for(lambda: os.write(ours, b"S"))
+            self.assertEqual(termios.tcgetattr(theirs), was)
+        os.close(ours)
+
+
 class SeparateElsewhere(unittest.TestCase):
     """LLS_SEPARATE_CMD: the voice separated by a command of the user's (ext._cloud_vocals)."""
 
@@ -1131,6 +1212,67 @@ class BatchTracks(unittest.TestCase):
 
     def break_file(self, name):
         self.streams[os.path.normcase(self.path(name))] = None
+
+    def run_whole(self, **kw):
+        """batch() with the sync itself replaced: writes a report and the output."""
+        ran = []
+
+        def sync(ref, src, out, opt, log_fn=print, progress=None, split=None):
+            ran.append((episode_key(os.path.basename(src)), opt.src_track))
+            for f in (0.0, 0.5):
+                progress("decode", f)
+            open(out, "wb").close()
+            late = 40.0 if "E02" in src else 0.1
+            rep = {"reference": ref, "source": src, "output": out, "coverage_pct": 100.0, "gaps": [], "dropouts": [],
+                   "verify": {"median_abs_ms": 0.1, "p95_abs_ms": 0.1, "max_abs_ms": late,
+                              "points": [[3.0 + 5 * i, -late if i in (4, 5) else 0.1] for i in range(12)]}}
+            with open(opt.report, "w", encoding="utf-8") as f:
+                json.dump(rep, f)
+            return rep
+        out = os.path.join(self.d, "out")
+        with mock.patch.object(batch_mod, "sync", side_effect=sync):
+            batch_mod.batch(self.d, self.d, out, Options(ext_python="x"), log_fn=lambda m: None, **kw)
+        return ran, out
+
+    def test_only(self):
+        self.assertEqual(self.run_whole(only=batch_mod.only("S01E01, 1x03"))[0], [("s1e1", None), ("s1e3", None)])
+        keys = ["s1e1", "s1e2", "s1e3", "s2e1", "special"]
+        self.assertEqual(batch_mod.only("S01E02-S02E01")(keys), {"s1e2", "s1e3", "s2e1"})
+        self.assertEqual(batch_mod.only("S01E01-E02,special")(keys), {"s1e1", "s1e2", "special"})
+        with self.assertRaises(MediaError):
+            batch_mod.only("S01E09")(keys)
+
+    def test_track_by_words(self):
+        m = {"ref": {"kind": None, "files": {}}, "src": {"kind": None, "files": {}, "words": "pt 6ch"}}
+        ran, _ = self.run_whole(track_map=m)
+        self.assertEqual(ran, [("s1e1", 0), ("s1e2", 1)])        # E03 has no such track: it fails alone
+        self.assertEqual([(e["key"], bool(e["error"])) for e in show.results(os.path.join(self.d, "out"))],
+                         [("s1e1", False), ("s1e2", False), ("s1e3", True)])
+
+    def test_skip(self):
+        w = console.Watch()
+        w.draw = lambda: None
+        w.progress = lambda f, label: w.key("s") if label.startswith("s1e2 ") else None
+        ran, out = self.run_whole(skip=w.skip, progress=w.progress)
+        self.assertEqual([k for k, _ in ran], ["s1e1", "s1e2", "s1e3"])
+        self.assertEqual([e["key"] for e in show.results(out)], ["s1e1", "s1e3"])
+
+    def test_review(self):
+        _, out = self.run_whole()
+        eps = show.results(out)
+        text = "\n".join(show.review_text(out, eps))
+        self.assertIn("S01E02  Show S01E02 PT.mkv\n   1  0:20-0:31  plays 40 ms late\n", text)
+        self.assertIn("2 OK, 1 to review, 0 failed", text)
+        with mock.patch("builtins.print"):
+            cli.main(["review", out, "S01E02", "--ok"])
+        self.assertIn("3 OK, 0 to review, 0 failed", "\n".join(show.review_text(out, show.results(out))))
+        with self.assertRaises(MediaError):
+            show.choose(eps, ["S01E09"])
+
+    def test_folder_tracks(self):
+        text = show.folder_tracks(self.d, self.d, ("eng", "jpn"))
+        self.assertEqual(text[:3], ["S01E01", "  reference  Show S01E01 EN.mkv  a:0 ENG, AC3, 6 ch",
+                                    "  dub        Show S01E01 PT.mkv  a:0 POR, AC3, 6 ch"])
 
     def test_listing(self):
         got = batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"))

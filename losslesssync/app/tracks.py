@@ -45,6 +45,18 @@ def _extra(title: str) -> bool:
     return any(w in title for w in EXTRA_WORDS)
 
 
+def find(streams: list[AudioStream], words: str, auto: AudioStream) -> int | None:
+    """The track whose language, codec, channels and title hold all these words ("por ac3 5.1"); of
+    several, the automatic pick when it is one of them, else the first. None: no track has them."""
+    def has(s: AudioStream, w: str) -> bool:
+        text = f"{s.codec} {s.channels}ch {s.layout} {s.title}".casefold()
+        return w in text or lang_base(w) == lang_base(s.language) != ""
+    got = [s for s in streams if all(has(s, w) for w in words.casefold().replace(",", " ").split())]
+    if not got:
+        return None
+    return (auto if any(s is auto for s in got) else got[0]).aidx
+
+
 def match(streams: list[AudioStream], sig: tuple, fallback: AudioStream) -> tuple[int, bool]:
     """(aidx, exact): the track of a file that best fits `sig`. exact only for the one track
     with that very signature; `fallback` (the role's automatic pick) when no track has the

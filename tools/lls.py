@@ -1,23 +1,32 @@
 """The LosslessSync launcher (started by ./lls or lls.cmd, standard library only).
 
-Everything the project runs is downloaded into .lls/<platform>/ at the repo root (nothing is
-installed on the system, nothing is added to PATH or the environment for good):
-python/ (uv's), venv/ (uv.lock), bin/ (uv, ffmpeg, ffprobe, lls-dsp),
-venv-sep/ (the stems Python, `setup --stems`), rust/ (`setup --dev`); .lls/models holds the
-separation models. A moved or copied folder works again after `lls setup`.
+    lls sync --ref FILE --src FILE -o FILE         one episode
+    lls batch --ref-dir DIR --out-dir DIR          a folder of episodes
+    lls tracks PATH                                the audio tracks, and which one is used
+    lls review DIR                                 what to listen to after a batch
+    lls config                                     the options you want every time
+    lls cache                                      the separated voices kept on disk
+    lls gui [--tk]                                 the window
 
     lls setup [--stems] [--dev] [--cloud | --pc]   install or repair (repeatable)
     lls check                                      what is there
+
     lls test [all | CASE,CASE...]                  unit tests + synthetic cases (default pal,tempo,drop_pal)
     lls test --remote [all | CASE,CASE...]         the same, one GitHub Actions job per case, in parallel
     lls lint                                       ruff + mypy (pinned, fetched by uv into .lls)
     lls py SCRIPT [ARGS]                           a script with the project's Python
     lls cargo ARGS                                 cargo in dsp/ (after setup --dev)
-    lls gui [--tk]                                 the graphical interface (native when built)
     lls ui-build [test|build] [CARGO ARGS]         build (or test) the native window (Rust + GPUI; setup --dev)
-    lls sync|batch|probe ...                       the losslesssync CLI
     lls remote -- "COMMAND" ["COMMAND"...]         each command on GitHub Actions (4 CPUs,
                                                    16 GB; devcloud's `dc run`), in parallel
+
+`lls COMMAND --help` says more of the first seven.
+
+Everything the project runs is downloaded into .lls/<platform>/ at the repo root (nothing is
+installed on the system, nothing is added to PATH or the environment for good):
+python/ (uv's), venv/ (uv.lock), bin/ (uv, ffmpeg, ffprobe, lls-dsp),
+venv-sep/ (the stems Python, `setup --stems`), rust/ (`setup --dev`); .lls/models holds the
+separation models. A moved or copied folder works again after `lls setup`.
 
 --stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU, else
 the CPU: slow). --cloud: no
@@ -1141,6 +1150,7 @@ def main(argv: list[str]) -> int:
             return gui(rest)
         if cmd == "ui-build":
             return ui_build(rest)
+        os.environ.setdefault("LLS_CONFIG", "1")   # sync and batch start from the saved options
         return python(["-m", "losslesssync", cmd, *rest])
     except Fail as e:
         say(f"ERROR: {e}")
