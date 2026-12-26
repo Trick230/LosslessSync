@@ -19,7 +19,8 @@ separation models. A moved or copied folder works again after `lls setup`.
     lls remote -- "COMMAND" ["COMMAND"...]         each command on GitHub Actions (4 CPUs,
                                                    16 GB; devcloud's `dc run`), in parallel
 
---stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU). --cloud: no
+--stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU, else
+the CPU: slow, with --pc). --cloud: no
 torch, separation on a cloud GPU through devcloud (`dc gpu gpu/separate.json`). --dev: Rust
 in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources);
 on Windows x64 it also downloads Microsoft's CRT + SDK (about 600 MB, xwin) for `lls ui-build`.
@@ -52,7 +53,9 @@ PLAT = platform_key()
 WIN = os.name == "nt"
 EXE = ".exe" if WIN else ""
 PY = "3.14"                     # the project's Python (uv-managed)
-SEP_PY = "3.11"                 # the stems Python (torch, audio-separator)
+ARM_WIN = PLAT == "windows-arm64"
+SEP_PY = "3.12" if ARM_WIN else "3.11"   # the stems Python (torch, audio-separator); numba has
+                                         # no Windows ARM wheel for 3.11
 MODEL = "vocals_mel_band_roformer.ckpt"
 GH = "https://github.com"
 
@@ -101,7 +104,18 @@ STEMS = ["audio-separator[gpu]==0.48.0", *STEMS_COMMON] + (["triton-windows==3.9
 # AMD and Intel: the CPU onnxruntime (audio-separator imports it); their torch brings its own
 # Triton when it has one (triton-rocm, pytorch-triton-xpu)
 STEMS_OTHER = ["audio-separator[cpu]==0.48.0", *STEMS_COMMON]
-STEMS_CLOUD = ["numpy", "python-stretch==0.3.1", "soundfile==0.14.0", "soxr==1.1.0"]
+# Windows ARM: the CPU torch, and only what the RoFormer path of audio-separator imports (installed
+# without its dependencies): diffq-fixed, samplerate and python-stretch have no ARM wheels. soxr has
+# none either: CI builds it (.github/workflows/windows-arm.yml)
+STEMS_ARM = ["onnxruntime", "numpy>=2", "scipy>=1.13,<2", "librosa>=0.10", "soundfile==0.14.0",
+             "beartype>=0.18.5,<0.19", "einops>=0.7", "ml_collections", "packaging", "pydub>=0.25",
+             "pyyaml", "requests>=2", "rotary-embedding-torch>=0.6.1,<0.7", "six>=1.16", "tqdm"]
+SOXR = "soxr==1.1.0"
+SOXR_SDIST = ("https://files.pythonhosted.org/packages/ed/11/27cebce4a108f77afea7c80545115536b45e3f11ebfb914f638fdd9ba847/"
+              "soxr-1.1.0.tar.gz", "9f228ae21c78fa9359ca98d8a5e8e91f30639e438e574133dace62c5b5309e44")
+ARM_DRIVE = "windows-arm"       # the Drive folder of the CI's Windows ARM builds
+STEMS_CLOUD = (["numpy", "soundfile==0.14.0"] if ARM_WIN else   # soxr: local separation only
+               ["numpy", "python-stretch==0.3.1", "soundfile==0.14.0", SOXR])
 RUFF, MYPY = "ruff==0.17.6", "mypy==2.4.1"   # `lls lint`; settings in pyproject.toml
 LINT_PATHS = ["losslesssync", "tools", "tests", "gpu"]
 
@@ -409,16 +423,21 @@ def dsp_asset(level: str = "") -> str:
 def dsp_from_drive(want: str, asset: str = "") -> bytes | None:
     """The CI build of these dsp/ sources from the project's Drive (dsp/<hash>/<asset>), through
     devcloud's dc when it is set up here; None otherwise (then cargo builds it)."""
+    return drive_file(f"dsp/{want}/{asset or dsp_asset()}")
+
+
+def drive_file(path: str) -> bytes | None:
+    """One file of the project's Drive; None without devcloud's dc here, or when it is not there."""
     from losslesssync import dc_launcher
     dc = dc_launcher()
     if not dc:
         return None
-    asset = asset or dsp_asset()
-    tmp = os.path.join(LOCAL, "cache", f"dsp-{want}")
-    say(f"lls-dsp: fetching dsp-{want}/{asset} from Drive")
-    subprocess.call([dc, "drive", "get", f"dsp/{want}/{asset}", tmp],
+    tmp = os.path.join(LOCAL, "cache", "drive-get")
+    shutil.rmtree(tmp, ignore_errors=True)
+    say(f"fetching {path} from Drive")
+    subprocess.call([dc, "drive", "get", path, tmp],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    p = os.path.join(tmp, asset)
+    p = os.path.join(tmp, os.path.basename(path))
     data = None
     if os.path.isfile(p):
         with open(p, "rb") as f:
@@ -684,6 +703,8 @@ def ui_env() -> dict:
             f"CFLAGS_{t}": inc, f"CXXFLAGS_{t}": inc,
             "GPUI_FXC_PATH": os.path.join(BIN, "fxc.exe"),
         })
+    elif ARM_WIN:   # Visual Studio's build tools; a static CRT, as on x64
+        env["RUSTFLAGS"] = "-C target-feature=+crt-static"
     elif PLAT.startswith("linux"):
         if not shutil.which("cc", path=env["PATH"]):
             raise Fail("no C compiler (cc): the window's build needs one (e.g. gcc)")
@@ -781,9 +802,38 @@ def relocate() -> None:
             setup_stems(mode() == "cloud")
 
 
+def soxr_wheel(spy: str) -> str:
+    """The Windows ARM soxr wheel for the stems Python, in .lls/<platform>/cache/wheels: CI's from
+    the project's Drive, else built here."""
+    tag = "cp" + SEP_PY.replace(".", "")
+    d = os.path.join(LOCAL, "cache", "wheels")
+    whl = os.path.join(d, f"soxr-{SOXR.partition('==')[2]}-{tag}-{tag}-win_arm64.whl")
+    if os.path.isfile(whl):
+        return whl
+    os.makedirs(d, exist_ok=True)
+    data = drive_file(f"{ARM_DRIVE}/{os.path.basename(whl)}")
+    if data:
+        with open(whl, "wb") as f:
+            f.write(data)
+        return whl
+    say("no prebuilt soxr: building it (needs Visual Studio's build tools)")
+    sdist = os.path.join(LOCAL, "cache", os.path.basename(SOXR_SDIST[0]))
+    with open(sdist, "wb") as f:
+        f.write(fetch(*SOXR_SDIST))
+    uv("build", "-q", "--wheel", "--python", spy, "--out-dir", d, sdist)
+    if not os.path.isfile(whl):
+        raise Fail(f"the soxr build made no {os.path.basename(whl)}")
+    return whl
+
+
+def install_arm_stems(spy: str) -> None:
+    """audio-separator on Windows ARM (see STEMS_ARM)."""
+    uv("pip", "install", "-q", "--python", spy, "audio-separator==0.48.0", "--no-deps")
+    uv("pip", "install", "-q", "--python", spy, soxr_wheel(spy))
+    uv("pip", "install", "-q", "--python", spy, *STEMS_ARM)
+
+
 def setup_stems(cloud: bool) -> None:
-    if PLAT == "windows-arm64" and not cloud:
-        raise Fail("no CUDA torch for Windows ARM: separation goes to the cloud (lls setup --cloud)")
     sep, spy = os.path.join(LOCAL, "venv-sep"), venv_python("venv-sep")
     fresh = not os.path.isfile(spy)
     if fresh:
@@ -815,7 +865,10 @@ def setup_stems(cloud: bool) -> None:
     else:   # the exact local version: another variant (new GPU or driver) switches wheel
         torch_req, index = f"{STEMS_TORCH}+{variant}", TORCH_INDEX + variant
     uv("pip", "install", "-q", "--python", spy, torch_req, "--index-url", index)
-    uv("pip", "install", "-q", "--python", spy, *(STEMS if family == "cuda" else STEMS_OTHER))
+    if ARM_WIN:
+        install_arm_stems(spy)
+    else:
+        uv("pip", "install", "-q", "--python", spy, *(STEMS if family == "cuda" else STEMS_OTHER))
     with open(mark, "w") as f:
         f.write(family)
     hsa = os.path.join(LOCAL, HSA_FILE)
@@ -859,6 +912,8 @@ def setup(args: list[str]) -> int:
     if "--dev" in args:
         steps.append(("rust", setup_rust))
     steps.append(("lls-dsp", build_dsp if "--dev" in args else setup_dsp))
+    if ARM_WIN:
+        steps.append(("native window", setup_ui))
     if "--stems" in args or cloud:
         steps.append(("stems python", lambda: setup_stems(cloud)))
     if "--dev" in args and PLAT == "windows-x64":   # last, so its failure blocks nothing; not part of
@@ -973,10 +1028,43 @@ def ui_exe() -> str | None:
     exe = os.path.join(BIN, "lls-ui" + EXE)
     try:
         with open(os.path.join(BIN, "lls-ui.kind")) as f:
-            kind = f.read().strip()
+            kind = f.readline().strip()
     except OSError:
         kind = ""
     return exe if kind == "gpui" and os.path.isfile(exe) else None
+
+
+def ui_asset() -> str:
+    """The CI build of the window for these ui/ sources (Windows ARM), named by their hash
+    (line endings normalised)."""
+    h = hashlib.sha256()
+    d = os.path.join(ROOT, "ui")
+    files = [os.path.join(d, f) for f in ("Cargo.toml", "Cargo.lock")]
+    files += glob.glob(os.path.join(d, "src", "**", "*.rs"), recursive=True)
+    for rel, p in sorted((os.path.relpath(p, d).replace(os.sep, "/"), p) for p in files):
+        with open(p, "rb") as f:
+            h.update(rel.encode() + b"\0" + f.read().replace(b"\r\n", b"\n") + b"\0")
+    return f"lls-ui-{PLAT}-{h.hexdigest()[:12]}{EXE}"
+
+
+def setup_ui() -> None:
+    """Windows ARM: the native window from the project's Drive, as its build needs Visual
+    Studio there. Without it `lls gui` opens the one already in bin/, else the Tk one."""
+    kind = os.path.join(BIN, "lls-ui.kind")
+    asset = ui_asset()
+    try:
+        with open(kind) as f:
+            if f.read().split() == ["gpui", asset] and ui_exe():
+                return
+    except OSError:
+        pass
+    data = drive_file(f"{ARM_DRIVE}/{asset}")
+    if not data:
+        say("no prebuilt window for these ui/ sources (lls setup --dev, then lls ui-build, builds it)")
+        return
+    write_exe(os.path.join(BIN, "lls-ui" + EXE), data)
+    with open(kind, "w") as f:
+        f.write(f"gpui\n{asset}\n")
 
 
 def ui_build(args: list[str]) -> int:
@@ -991,7 +1079,7 @@ def ui_build(args: list[str]) -> int:
     if PLAT == "windows-x64" and not msvc_sdk_ready():
         setup_msvc_sdk()
     env = ui_env()
-    target = [] if PLAT == "windows-arm64" else ["--target", MSVC_TRIPLE if PLAT == "windows-x64" else RUST_HOST[PLAT]]
+    target = [] if ARM_WIN else ["--target", MSVC_TRIPLE if PLAT == "windows-x64" else RUST_HOST[PLAT]]
     manifest = os.path.join(ROOT, "ui", "Cargo.toml")
     rc = subprocess.call([exe, sub, "--release", "--locked", "--manifest-path", manifest, *target, *args],
                          cwd=os.path.join(ROOT, "ui"), env=env)
@@ -1047,6 +1135,9 @@ def main(argv: list[str]) -> int:
             return 0
         if cmd == "setup-rust":              # CI: the Windows x64 toolchain of setup --dev
             setup_rust()
+            return 0
+        if cmd == "ui-asset":
+            print(ui_asset())
             return 0
         if cmd == "dsp-asset":
             print(dsp_asset())

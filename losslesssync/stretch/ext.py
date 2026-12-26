@@ -529,7 +529,11 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                 torch.cuda.empty_cache()
             sep.torch_device = torch.device("cpu")
             sep.load_model(model_filename=model)
-            _model_to_cpu(sep.model_instance, torch)
+        if sep.torch_device.type == "cpu":   # no GPU at all, or one too small
+            if getattr(sep.model_instance, "is_roformer", False):
+                _model_to_cpu(sep.model_instance, torch)
+            else:                            # its model may be no torch module: threads only
+                sep.model_instance.lls_cpu_fallback = True
         # the model id as the checkpoint was loaded: a file replaced meanwhile is not saved
         if k is not None and stem_cache.model_id(model, model_dir) == mid:
             loaded = mid
