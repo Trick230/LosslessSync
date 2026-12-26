@@ -66,6 +66,13 @@ def pair_files(ref_dir: str, src_dir: str, ref_glob: str | None = None,
                src_glob: str | None = None) -> tuple[list[tuple[str, str, str]], list[str]]:
     """Returns ([(key, ref, src)], warnings). In one shared folder without globs the
     language word in the name (EN / PT ...) tells reference from source."""
+    rows, warn = pair_rows(ref_dir, src_dir, ref_glob, src_glob)
+    return [r for r in rows if r[1] and r[2]], warn
+
+
+def pair_rows(ref_dir: str, src_dir: str, ref_glob: str | None = None,
+              src_glob: str | None = None) -> tuple[list[tuple[str, str, str]], list[str]]:
+    """pair_files, and after the pairs the files left without one, the other side empty."""
     same = os.path.normcase(os.path.abspath(ref_dir)) == os.path.normcase(os.path.abspath(src_dir))
     refs, srcs = _list(ref_dir, ref_glob), _list(src_dir, src_glob)
     if same:
@@ -86,6 +93,7 @@ def pair_files(ref_dir: str, src_dir: str, ref_glob: str | None = None,
     for r in refs:
         refs_by_key.setdefault(episode_key(os.path.basename(r)), []).append(r)
     pairs = []
+    paired = set()
     for k, rs in refs_by_key.items():
         r = rs[0]
         cand = by_key.get(k, [])
@@ -93,6 +101,7 @@ def pair_files(ref_dir: str, src_dir: str, ref_glob: str | None = None,
             warn.append(f"several references for {k}: " + ", ".join(os.path.basename(x) for x in rs))
         elif len(cand) == 1:
             pairs.append((k, r, cand[0]))
+            paired.add(k)
         elif not cand:
             warn.append(f"no source for {os.path.basename(r)}")
         else:
@@ -101,7 +110,40 @@ def pair_files(ref_dir: str, src_dir: str, ref_glob: str | None = None,
     for k, ps in by_key.items():
         if k not in refs_by_key:
             warn += [f"no reference for {os.path.basename(p)}" for p in ps]
-    return pairs, warn
+    left = [(k, r, "") for k, rs in refs_by_key.items() if k not in paired for r in rs]
+    left += [(k, "", p) for k, ps in by_key.items() if k not in paired for p in ps]
+    return pairs + left, warn
+
+
+def load_pairs(path: str) -> list[tuple[str, str, str, bool]]:
+    """--pairs FILE: [{"key": NAME, "ref": PATH, "src": PATH, "redo": BOOL}], the episodes to sync
+    in that order; "redo" syncs one again that is already done. A key that comes twice gets a number."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            raw = json.load(f)
+        out: list[tuple[str, str, str, bool]] = []
+        keys: set[str] = set()
+        srcs: set[str] = set()
+        for v in raw:
+            key, ref, src = (v[n] for n in ("key", "ref", "src"))
+            if not all(isinstance(x, str) and x for x in (key, ref, src)):
+                raise ValueError("key, ref and src must be text")
+            name, n = key, 2
+            while name in keys:
+                name, n = f"{key} ({n})", n + 1
+            # two episodes of one source would write the same output
+            if _key(src) in srcs:
+                raise ValueError(f"{os.path.basename(src)} is there twice")
+            keys.add(name)
+            srcs.add(_key(src))
+            out.append((name, ref, src, bool(v.get("redo"))))
+        return out
+    except (OSError, ValueError, AttributeError, KeyError, TypeError) as e:
+        raise media.MediaError(f"cannot read the pairs {path}: {e}") from e
+
+
+def _natural(text: str) -> list:
+    return [(0, int(t), "") if t.isdigit() else (1, 0, t) for t in re.split(r"(\d+)", text) if t]
 
 
 def _key(path: str) -> str:
@@ -205,12 +247,14 @@ def _short(e: Exception, path: str) -> str:
 
 def list_tracks(ref_dir: str, src_dir: str, ref_glob: str | None, src_glob: str | None,
                 ref_langs: tuple[str, ...], workers: int = 4, track_map: dict | None = None) -> dict:
-    """The audio tracks of every pair, and for each kind of track (signature) the track each
+    """The audio tracks of every pair, and of the files without one (then "ref" or "src" is empty),
+    and for each kind of track (signature) the track each
     episode would use: {warnings, episodes: [{key, ref, src, ref_tracks, src_tracks, error}],
     ref: {choices: [{language, codec, channels, layout, title, count, picks: [[aidx, exact]
     per episode]}]}, src: same}. An unreadable file gets its error, never fails the listing."""
-    pairs, warn = pair_files(ref_dir, src_dir, ref_glob, src_glob)
-    paths = sorted({p for _, r, s in pairs for p in (r, s)})
+    pairs, warn = pair_rows(ref_dir, src_dir, ref_glob, src_glob)
+    pairs.sort(key=lambda p: _natural(p[0]))
+    paths = sorted({p for _, r, s in pairs for p in (r, s) if p})
 
     def probe(path):
         try:
@@ -224,7 +268,7 @@ def list_tracks(ref_dir: str, src_dir: str, ref_glob: str | None, src_glob: str 
     for k, ref, src in pairs:
         ep: dict = {"key": k, "ref": ref, "src": src}
         for role, path in (("ref", ref), ("src", src)):
-            ss, err = probed[path]
+            ss, err = probed[path] if path else ([], None)
             ep[f"{role}_error"] = err or ""
             auto = auto_pick(role, ss, ref_langs) if ss else None
             ep[f"{role}_tracks"] = [tracks.info(s, s is auto) for s in ss]
@@ -257,7 +301,7 @@ def summarize(report: dict) -> dict:
             "dropouts": len(report.get("dropouts") or []),
             "median_ms": v.get("median_abs_ms"), "p95_ms": v.get("p95_abs_ms"),
             "max_ms": v.get("max_abs_ms"),
-            "within_1ms_pct": v.get("within_1ms_pct"),
+            "within_1ms_pct": v.get("within_1ms_pct"), "accepted": bool(report.get("accepted")),
             "review": [describe(x) for x in review(report)]
                       + [f"{clock(d['start'])} dropout" for d in report.get("dropouts") or []]}
 
@@ -269,6 +313,8 @@ def run_episode(ref: str, src: str, out: str, rep: str, log_path: str, opt: Opti
     if threads:
         os.environ["LOSSLESSSYNC_THREADS"] = str(threads)
     t0 = time.time()
+    if os.path.exists(rep):   # done again: a run that stops halfway must not pass for the old result
+        os.remove(rep)
     with open(log_path, "w", encoding="utf-8") as lf:
         def log(msg):
             lf.write(msg + "\n")
@@ -298,9 +344,11 @@ def episode_html(rep: str, p95_ms: float) -> str | None:
 def needs_check(r: dict, p95_ms: float) -> list[str]:
     if r.get("status") == "error":
         return ["failed, see log"]
+    if r.get("accepted"):       # listened to (listen.accept)
+        return []
     why = list(r.get("review") or [])
     if r.get("p95_ms") is not None and r["p95_ms"] > p95_ms:
-        why.append(f"p95 {r['p95_ms']:.2f} ms")
+        why.append(f"loose timing, p95 {r['p95_ms']:.2f} ms")
     if r.get("median_ms") is None and r.get("status") == "ok":
         why.append("not verified")
     return why
@@ -345,7 +393,7 @@ def _quiet(fn, arg, log_path):
             f.write(f"could not start the next episode's separation: {e}\n")
 
 
-def _run_stems_pipelined(todo, done, log_fn, prog=None):
+def _run_stems_pipelined(todo, done, log_fn, prog=None, stop=None):
     """One episode at a time, but the next episode's separation (GPU) starts as soon as the
     current one's is done, so it runs while this one finishes on the CPU. All the
     separations run in one helper Python (stems.persistent): the model loads once."""
@@ -356,7 +404,7 @@ def _run_stems_pipelined(todo, done, log_fn, prog=None):
                          dir=opt.tmp_dir or os.path.dirname(os.path.abspath(todo[0][3])))
     try:
         with stems.persistent(opt, d):
-            _pipeline(todo, done, log_fn, prog)
+            _pipeline(todo, done, log_fn, prog, stop)
     finally:
         # on Windows the venv launcher returns before the real interpreter has let go
         # of serve.err: retry for a few seconds
@@ -367,24 +415,27 @@ def _run_stems_pipelined(todo, done, log_fn, prog=None):
             time.sleep(0.1)
 
 
-def _pipeline(todo, done, log_fn, prog=None):
+def _pipeline(todo, done, log_fn, prog=None, stop=None):
     pre: dict[int, _Prefetch] = {}
 
     def start(i):
-        if i < len(todo) and i not in pre:
+        if i < len(todo) and i not in pre and not (stop and stop()):
             t = todo[i]
             pre[i] = _Prefetch(t[2], t[6], os.path.dirname(os.path.abspath(t[3])))
 
     try:
         for i, t in enumerate(todo):
+            if stop and stop():
+                break
             log_fn(f"syncing {t[0]} ...")
             start(i)
-            split = pre[i].get()
+            split = pre[i].get() if i in pre else None
             if split:
                 split[0].on_gpu_free = lambda i=i, t=t: _quiet(start, i + 1, t[5])
             done(t, run_episode(*t[1:], None, split, prog(i, t) if prog else None))
             start(i + 1)              # if this episode never reached its stretch
-            pre.pop(i).close()
+            if i in pre:
+                pre.pop(i).close()
     finally:
         for p in pre.values():
             p.close()
@@ -393,19 +444,31 @@ def _pipeline(todo, done, log_fn, prog=None):
 def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
           ref_glob: str | None = None, src_glob: str | None = None, jobs: int = 1,
           overwrite: bool = False, mux: bool = False, check_p95_ms: float = 2.0,
-          dry_run: bool = False, log_fn=print, progress=None, track_map: dict | None = None) -> dict:
+          dry_run: bool = False, log_fn=print, progress=None, track_map: dict | None = None,
+          given: list[tuple[str, str, str, bool]] | None = None, event=None,
+          stop_file: str | None = None) -> dict:
     """progress(fraction, label): the whole batch's progress (stage by stage when the
-    episodes run in this process, -j 1; per finished episode otherwise)."""
-    pairs, warn = pair_files(ref_dir, src_dir, ref_glob, src_glob)
+    episodes run in this process, -j 1; per finished episode otherwise).
+    given: load_pairs' episodes instead of the folders'. event(n, state, *more): what episode n
+    (its place in the list) does: "run" fraction stage, then "ok" | "review" | "failed", each with
+    what there is to say ("done": was there already, the same). stop_file: once it exists no other
+    episode starts."""
+    pairs: list[tuple[str, str, str]]
+    if given is not None:
+        pairs, warn = [g[:3] for g in given], list[str]()
+    else:
+        pairs, warn = pair_files(ref_dir, src_dir, ref_glob, src_glob)
+    redo = {g[0] for g in given or [] if g[3]}
+    place = {p[0]: n for n, p in enumerate(pairs)}
     for w in warn:
         log_fn(f"warning: {w}")
     log_fn(f"{len(pairs)} episode(s)")
     for role, i in (("ref", 1), ("src", 2)):
-        if track_map:
+        if track_map and given is None:
             here = {_key(p[i]) for p in pairs}
-            for key, (_, _, given) in track_map[role]["files"].items():
+            for key, (_, _, asked) in track_map[role]["files"].items():
                 if key not in here:
-                    log_fn(f"warning: {os.path.basename(given)}: hand-picked track ignored, "
+                    log_fn(f"warning: {os.path.basename(asked)}: hand-picked track ignored, "
                            f"the file is not in this batch")
     tasks = []
     for k, ref, src in pairs:
@@ -436,7 +499,7 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         return t[6].ref_track if role == "ref" else t[6].src_track
     for t in tasks:
         k, ref, src, out, rep = t[:5]
-        if not overwrite and os.path.exists(out) and os.path.exists(rep):
+        if not overwrite and k not in redo and os.path.exists(out) and os.path.exists(rep):
             try:
                 with open(rep, encoding="utf-8") as f:
                     old_rep = json.load(f)
@@ -465,7 +528,25 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         """The sync callback of todo[i]: the batch's fraction and the episode's stage."""
         if progress is None:
             return None
-        return lambda stage, f: progress((i + overall(stage, f)) / len(todo), f"{t[0]} {stage}")
+
+        def say(stage, f):
+            progress((i + overall(stage, f)) / len(todo), f"{t[0]} {stage}")
+            if event:
+                event(place[t[0]], "run", f"{overall(stage, f):.4f}", stage)
+        return say
+
+    def stop():
+        return stop_file is not None and os.path.exists(stop_file)
+
+    def verdict(k, r):
+        if event:
+            why = needs_check(r, check_p95_ms)
+            if r["status"] == "error":
+                why = [(r.get("error") or why[0]).splitlines()[0][:200]]
+            event(place[k], "failed" if r["status"] == "error" else "review" if why else "ok", *why)
+
+    for k, r in results.items():
+        verdict(k, r)
 
     def done(t, r):
         nonlocal n_done
@@ -473,22 +554,38 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         if progress is not None:
             progress(n_done / len(todo), f"{t[0]} {r['status']}")
         results[t[0]] = r
+        verdict(t[0], r)
         msg = (f"coverage {r['coverage_pct']:.1f}%, median {r['median_ms'] or 0:.3f} ms, "
                f"p95 {r['p95_ms'] or 0:.3f} ms" if r["status"] == "ok"
                else r.get("error", "").splitlines()[0][:200])
         log_fn(f"[{len(results)}/{len(tasks)}] {t[0]} {r['status']} ({r['seconds']:.0f} s) {msg}")
 
     if jobs == 1 and todo and uses_stems(todo[0][3], todo[0][6]):
-        _run_stems_pipelined(todo, done, log_fn, ep_prog)
+        _run_stems_pipelined(todo, done, log_fn, ep_prog, stop)
     elif jobs == 1:
         for i, t in enumerate(todo):
+            if stop():
+                break
             log_fn(f"syncing {t[0]} ...")
             done(t, run_episode(*t[1:], None, None, ep_prog(i, t)))
     else:
         with ProcessPoolExecutor(max_workers=jobs) as ex:
             futs = {ex.submit(run_episode, *t[1:], threads): t for t in todo}
-            for fut in as_completed(futs):
+
+            def running(i):
+                if event and i < len(todo):
+                    event(place[todo[i][0]], "run", "0", "start")
+            for i in range(jobs):
+                running(i)
+            for n, fut in enumerate(as_completed(futs)):
                 t = futs[fut]
+                if stop():
+                    for rest in futs:
+                        rest.cancel()
+                else:
+                    running(n + jobs)
+                if fut.cancelled():
+                    continue
                 try:
                     r = fut.result()
                 except Exception as e:  # worker died (e.g. out of memory)
@@ -497,6 +594,8 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
 
     episodes = []
     for k, ref, src, out, rep, lp, _ in tasks:
+        if k not in results:     # stopped before it
+            continue
         r = results[k]
         episodes.append({"episode": k, "reference": ref, "source": src, "output": out,
                          "report": rep, "log": lp, **r, "html": episode_html(rep, check_p95_ms),

@@ -20,3 +20,10 @@ def emit(frac: float, label: str) -> None:
     """One machine-readable progress line on stdout: `@progress FRACTION LABEL`."""
     sys.stdout.write(f"@progress {frac:.4f} {label}\n")
     sys.stdout.flush()
+
+
+def event(n: int, state: str, *more: str) -> None:
+    """One line about episode n of a batch: `@episode N STATE ...`, separated by TABs."""
+    fields = [" ".join(str(x).split()) for x in (n, state, *more)]
+    sys.stdout.write("\t".join(["@episode", *fields]) + "\n")
+    sys.stdout.flush()

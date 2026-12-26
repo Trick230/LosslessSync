@@ -184,7 +184,7 @@ def episode_page(r: dict, p95_ms: float = 1.0) -> str:
          f"({_e(r.get('speed_fraction'))})</span><span>mode {_e(mode)}</span></div>",
          "<div class=kpis>" + "".join(f"<div class=kpi><b>{val}</b><span>{k}</span></div>"
                                       for k, val in kpis) + "</div>"]
-    items = review_items(r, p95_ms)
+    items = [] if r.get("accepted") else review_items(r, p95_ms)
     b.append("<h2>To review</h2><div class=box>"
              + ("<ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul>" if items
                 else "<span class=ok>Nothing flagged.</span>") + "</div>")

@@ -269,7 +269,7 @@ class Batch(unittest.TestCase):
         self.assertEqual(needs_check({"status": "error"}, 5.0), ["failed, see log"])
         self.assertEqual(needs_check({"status": "ok", "median_ms": 0.1, "p95_ms": 1.0}, 5.0), [])
         why = needs_check({"status": "ok", "review": ["1:05 dropout"], "median_ms": 0.1, "p95_ms": 9.0}, 5.0)
-        self.assertEqual(why, ["1:05 dropout", "p95 9.00 ms"])
+        self.assertEqual(why, ["1:05 dropout", "loose timing, p95 9.00 ms"])
         self.assertEqual(needs_check({"status": "ok"}, 5.0), ["not verified"])
 
     def test_summarize(self):
@@ -1197,6 +1197,79 @@ class BatchTracks(unittest.TestCase):
         self.streams.clear()
         seen, _, _ = self.run_batch(None)
         self.assertEqual(set(seen.values()), {(None, None)})
+
+    def pairs(self, *rows):
+        p = self.path("pairs.json")
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump([{"key": k, "ref": self.path(r), "src": self.path(s), "redo": redo}
+                       for k, r, s, redo in rows], f)
+        return batch_mod.load_pairs(p)
+
+    def test_files_without_a_pair_are_listed(self):
+        os.remove(self.path("Show S01E02 PT.mkv"))
+        for name in ("Show S01E10 EN.mkv", "Show S01E03 PT v2.mkv"):
+            open(self.path(name), "wb").close()
+            self.streams[os.path.normcase(self.path(name))] = [_st(0, "eng")]
+        got = batch_mod.list_tracks(self.d, self.d, None, None, ("eng", "jpn"))
+        name = os.path.basename
+        self.assertEqual([(e["key"], name(e["ref"]), name(e["src"])) for e in got["episodes"]], [
+            ("s1e1", "Show S01E01 EN.mkv", "Show S01E01 PT.mkv"), ("s1e2", "Show S01E02 EN.mkv", ""),
+            ("s1e3", "Show S01E03 EN.mkv", ""), ("s1e3", "", "Show S01E03 PT v2.mkv"),
+            ("s1e3", "", "Show S01E03 PT.mkv"), ("s1e10", "Show S01E10 EN.mkv", "")])
+        self.assertEqual(got["episodes"][1]["src_error"], "")
+        self.assertEqual(got["src"]["choices"][0]["picks"][1], [-1, False])
+        # the run takes the pairs alone
+        seen, _, _ = self.run_batch(None)
+        self.assertEqual(list(seen), ["Show S01E01 PT.mkv"])
+
+    def test_given_pairs_and_events(self):
+        out = self.path("out")
+        os.makedirs(out)
+        for n in (1, 2):
+            base = os.path.join(out, f"Show S01E0{n} PT_synced")
+            open(base + ".flac", "wb").close()
+            with open(base + ".json", "w") as f:
+                json.dump({}, f)
+        given = self.pairs(("s1e3", "Show S01E03 EN.mkv", "Show S01E02 PT.mkv", True),
+                           ("s1e1", "Show S01E01 EN.mkv", "Show S01E01 PT.mkv", False))
+        events = []
+        seen, _, summary = self.run_batch(None, given=given, event=lambda *a: events.append(a),
+                                          progress=lambda *a: None)
+        self.assertEqual(list(seen), ["Show S01E02 PT.mkv"])     # the done one is left alone
+        self.assertEqual([e["episode"] for e in summary["episodes"]], ["s1e3", "s1e1"])
+        self.assertIn((0, "ok"), events)
+        self.assertEqual([e[1] for e in events if e[0] == 1], ["ok"])
+
+    def test_stop_file(self):
+        stop = self.path("stop")
+
+        def event(n, state, *more):
+            open(stop, "w").close()
+        seen, _, summary = self.run_batch(None, event=event, progress=lambda *a: None, stop_file=stop)
+        self.assertEqual(list(seen), ["Show S01E01 PT.mkv"])
+        self.assertEqual([e["episode"] for e in summary["episodes"]], ["s1e1"])
+
+    def test_accepted_episode_is_ok(self):
+        from losslesssync.app.listen import accept
+        rep = self.path("a.json")
+        with open(rep, "w") as f:
+            json.dump({"reference": "r", "source": "s", "gaps": [], "segments": [], "speed": 1.0,
+                       "coverage_pct": 50.0, "verify": {"median_abs_ms": 9.0, "p95_abs_ms": 9.0}}, f)
+        with open(self.path("batch_summary.json"), "w") as f:
+            json.dump({"episodes": [{"episode": "s1e1", "status": "ok", "report": rep, "check": ["x"]}]}, f)
+        accept(rep)
+        with open(rep) as f:
+            r = {"status": "ok", **summarize(json.load(f))}
+        self.assertEqual(needs_check(r, 2.0), [])
+        with open(self.path("index.html")) as f:
+            self.assertNotIn("REVIEW", f.read())
+
+    def test_bad_pairs(self):
+        one = ("Show S01E01 EN.mkv", "Show S01E01 PT.mkv", False)
+        with self.assertRaises(MediaError):     # both would write one output
+            self.pairs(("a", *one), ("b", *one))
+        got = self.pairs(("a", *one), ("a", "Show S01E02 EN.mkv", "Show S01E02 PT.mkv", False))
+        self.assertEqual([g[0] for g in got], ["a", "a (2)"])
 
     def test_invalid_map_stops(self):
         for bad in ({"src": {"kind": ["por", "ac3"], "files": {}}},

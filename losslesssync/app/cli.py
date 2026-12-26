@@ -87,8 +87,19 @@ def cmd_sync(args):
     sync(args.ref, args.src, args.output, opt, progress=prog)
 
 
+def cmd_clip(args):
+    from .listen import clip
+    print(clip(args.ref, args.dub, args.start, args.end, args.output))
+
+
+def cmd_accept(args):
+    from .listen import accept
+    for path in args.reports:
+        accept(path)
+
+
 def cmd_batch(args):
-    from .batch import batch, list_tracks, load_track_map
+    from .batch import batch, list_tracks, load_pairs, load_track_map
     if args.list_tracks:
         langs = tuple(x.strip() for x in args.ref_lang.split(",") if x.strip())
         track_map = load_track_map(args.track_map) if args.track_map else None
@@ -102,9 +113,17 @@ def cmd_batch(args):
     summary = batch(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
                     fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
                     jobs=args.jobs, overwrite=args.overwrite, mux=args.mux, track_map=track_map,
-                    dry_run=args.dry_run, progress=_emit() if args.progress else None)
+                    dry_run=args.dry_run, progress=_emit() if args.progress else None,
+                    event=_event if args.progress else None, stop_file=args.stop_file,
+                    given=load_pairs(args.pairs) if args.pairs else None)
     if any(e["status"] == "error" for e in summary["episodes"]):
         sys.exit(1)
+
+
+def _event(n: int, state: str, *more: str) -> None:
+    """One `@episode` TAB line per change of a batch's episode (see batch())."""
+    from .progress import event
+    event(n, state, *more)
 
 
 def _emit():
@@ -240,6 +259,9 @@ def main(argv=None):
                                        "the kind of track chosen for the folder and the hand picks, "
                                        "resolved per episode when it runs (others: "
                                        "--ref-track/--src-track or the automatic pick)")
+    b.add_argument("--pairs", help="JSON [{\"key\": NAME, \"ref\": PATH, \"src\": PATH, \"redo\": BOOL}]: "
+                                   "the episodes to sync, instead of pairing the folders by name")
+    b.add_argument("--stop-file", help="start no other episode once this file exists")
     b.add_argument("--ref-glob", help="only reference files matching this, e.g. '* EN.*'")
     b.add_argument("--src-glob", help="only source files matching this, e.g. '* PT.*'")
     b.add_argument("--format", default="flac", help="output extension (default flac)")
@@ -251,6 +273,17 @@ def main(argv=None):
     add_common(b)
     b.set_defaults(fn=cmd_batch)
 
+    c = sub.add_parser("clip", help="a short clip of the reference with the synced dub, to judge the sync by")
+    c.add_argument("--ref", required=True, help="the reference")
+    c.add_argument("--dub", required=True, help="the synced track")
+    c.add_argument("--start", type=float, required=True, help="seconds")
+    c.add_argument("--end", type=float, required=True, help="seconds")
+    c.add_argument("-o", "--output", required=True, help="path without an extension")
+    c.set_defaults(fn=cmd_clip)
+
+    ok = sub.add_parser("accept", help="mark synced episodes as listened to: nothing left to review")
+    ok.add_argument("reports", nargs="+", help="their JSON reports")
+    ok.set_defaults(fn=cmd_accept)
 
     g = sub.add_parser("gui", help="open the graphical interface")
     g.set_defaults(fn=lambda a: __import__("losslesssync.app.gui", fromlist=["main"]).main())
