@@ -47,6 +47,8 @@ def episode_key(name: str) -> str:
 
 def _list(folder: str, pattern: str | None) -> list[str]:
     out = []
+    if not os.path.isdir(folder):
+        raise media.MediaError(f"no such folder: {folder}")
     for n in sorted(os.listdir(folder)):
         p = os.path.join(folder, n)
         if (os.path.isfile(p) and os.path.splitext(n)[1].lower() in MEDIA_EXT

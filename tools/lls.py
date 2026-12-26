@@ -20,8 +20,8 @@ separation models. A moved or copied folder works again after `lls setup`.
                                                    16 GB; devcloud's `dc run`), in parallel
 
 --stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU, else
-the CPU: slow, with --pc). --cloud: no
-torch, separation on a cloud GPU through devcloud (`dc gpu gpu/separate.json`). --dev: Rust
+the CPU: slow). --cloud: no
+torch, the separation runs elsewhere: LLS_SEPARATE_CMD, or devcloud (docs/GUIDE.md); --pc undoes it. --dev: Rust
 in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources);
 on Windows x64 it also downloads Microsoft's CRT + SDK (about 600 MB, xwin) for `lls ui-build`.
 
@@ -60,19 +60,20 @@ MODEL = "vocals_mel_band_roformer.ckpt"
 GH = "https://github.com"
 
 FF = f"{GH}/BtbN/FFmpeg-Builds/releases/download"
-FFMPEG = {   # static GPL builds (with librubberband); the dated build is pinned, the rolling
+FFMPEG = {   # static GPL builds (with librubberband); pinned to a month's last build, which
+             # upstream keeps (the daily ones go after two weeks). The rolling
              # 8.1 one is the fallback when it is gone (checked for rubberband instead)
-    "windows-x64": (f"{FF}/autobuild-2026-11-25-12-41/ffmpeg-n8.1.3-41-ga8029b6528-win64-gpl-8.1.zip",
-                    "a1ef44f882e103d297156be744bf138eb5de1054e864218d43a65d1801570917",
+    "windows-x64": (f"{FF}/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip",
+                    "69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264",
                     f"{FF}/latest/ffmpeg-n8.1-latest-win64-gpl-8.1.zip"),
-    "linux-x64": (f"{FF}/autobuild-2026-11-25-12-41/ffmpeg-n8.1.3-41-ga8029b6528-linux64-gpl-8.1.tar.xz",
-                  "52e5d6c80ef213861dcdbdf5f742c551469ee7de91b3a846256660c9d0943997",
+    "linux-x64": (f"{FF}/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linux64-gpl-8.1.tar.xz",
+                  "3bd3f0fbc19de29dc1ab395ca8539cd4f202d6a95be6a7ff7a8e2ddb966f92da",
                   f"{FF}/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz"),
-    "linux-arm64": (f"{FF}/autobuild-2026-11-25-12-41/ffmpeg-n8.1.3-41-ga8029b6528-linuxarm64-gpl-8.1.tar.xz",
-                    "8d99132e74494ac29423ee850afdd9b3de2de92428926a6e282bc1b3a4abb8bc",
+    "linux-arm64": (f"{FF}/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-linuxarm64-gpl-8.1.tar.xz",
+                    "ecc3b94e08441bbb1d1ed4e1d27c6000d8f8e7069a74661db639b8228fce6fdd",
                     f"{FF}/latest/ffmpeg-n8.1-latest-linuxarm64-gpl-8.1.tar.xz"),
-    "windows-arm64": (f"{FF}/autobuild-2026-11-25-12-41/ffmpeg-n8.1.3-41-ga8029b6528-winarm64-gpl-8.1.zip",
-                      "878b5ab7c7bdf33c98ceed9bb526eef60588c5de8eff224edc6a40306cf96c4f",
+    "windows-arm64": (f"{FF}/autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-winarm64-gpl-8.1.zip",
+                      "2c33782b84f6f6693a6a850a0905cfe570cc49016514c72c4c20b71ae52bfdd8",
                       f"{FF}/latest/ffmpeg-n8.1-latest-winarm64-gpl-8.1.zip"),
 }
 # macOS is not supported: no static ffmpeg with librubberband for Apple Silicon exists
@@ -114,11 +115,13 @@ STEMS_ARM = ["onnxruntime", "numpy>=2", "scipy>=1.13,<2", "librosa>=0.10,<1", "s
 SOXR = "soxr==1.1.0"
 SOXR_SDIST = ("https://files.pythonhosted.org/packages/ed/11/27cebce4a108f77afea7c80545115536b45e3f11ebfb914f638fdd9ba847/"
               "soxr-1.1.0.tar.gz", "9f228ae21c78fa9359ca98d8a5e8e91f30639e438e574133dace62c5b5309e44")
-ARM_DRIVE = "windows-arm"       # the Drive folder of the CI's Windows ARM builds
+RELEASES = f"{GH}/Trick230/LosslessSync/releases/download"   # CI's builds: a tag dsp-<hash> per
+                                # version of dsp/, and ARM_TAG for Windows ARM's window and soxr
+ARM_TAG = "windows-arm"
 STEMS_CLOUD = (["numpy", "soundfile==0.14.0"] if ARM_WIN else   # soxr: local separation only
                ["numpy", "python-stretch==0.3.1", "soundfile==0.14.0", SOXR])
 RUFF, MYPY = "ruff==0.17.6", "mypy==2.4.1"   # `lls lint`; settings in pyproject.toml
-LINT_PATHS = ["losslesssync", "tools", "tests", "gpu"]
+LINT_PATHS = ["losslesssync", "tools", "tests", "gpu", "cloud"]
 
 
 class Fail(Exception):
@@ -202,14 +205,6 @@ def gpus() -> list[tuple[str, str, str]] | None:
     return found
 
 
-def nvidia_gpu() -> bool:
-    """An NVIDIA GPU in this machine, whatever its driver (nouveau has no nvidia-smi); cheap:
-    no WMI."""
-    if shutil.which("nvidia-smi"):
-        return True
-    return not WIN and any(g[0] == "nvidia" for g in gpus() or [])
-
-
 def amd_windows_family(name: str) -> str | None:
     """The repo.amd.com index of a Radeon on Windows, from its name; None: no wheel for it."""
     n = name.upper()
@@ -273,8 +268,11 @@ def torch_variant(found: list | None = None) -> tuple[str, str]:
     """The torch wheel for this machine's GPU, and why: NVIDIA (below), else AMD (ROCm on
     Linux for the chips it runs, AMD's own Windows wheels for RDNA2-4 and Ryzen AI iGPUs),
     else Intel Arc / Core Ultra (XPU), else the CPU. found: gpus() already probed.
-    CUDA 13 wheels need compute capability 7.5+
+    LLS_TORCH names another one (cu126, cu130, cu132, cpu, ...), e.g. for an image built where
+    there is no GPU. CUDA 13 wheels need compute capability 7.5+
     (Turing) and a driver for CUDA 13.x; Blackwell (12.x) needs them; older cards stay on cu126."""
+    if os.environ.get("LLS_TORCH"):
+        return os.environ["LLS_TORCH"], "LLS_TORCH"
     if not shutil.which("nvidia-smi"):
         found = (gpus() or []) if found is None else found
         if any(g[0] == "nvidia" for g in found):
@@ -294,7 +292,7 @@ def torch_variant(found: list | None = None) -> tuple[str, str]:
             if vendor == "intel" and PLAT in ("linux-x64", "windows-x64") and intel_xpu(dev, name):
                 return "xpu", f"Intel GPU {name or dev} (XPU)"
         return "cpu", ("no supported GPU (NVIDIA; AMD RDNA2+; Intel Arc / Core Ultra): separation on "
-                       "the CPU (slow; lls setup --cloud uses a cloud GPU)")
+                       "the CPU (slow)")
     def smi(*args: str) -> str:
         try:
             return subprocess.run(["nvidia-smi", *args], check=False, capture_output=True, text=True, timeout=60).stdout
@@ -321,8 +319,8 @@ def mode() -> str:
     try:
         with open(os.path.join(LOCAL, "mode")) as f:
             return f.read().strip()
-    except OSError:   # not set up yet: a machine without an NVIDIA GPU separates in the cloud
-        return "pc" if nvidia_gpu() else "cloud"   # (lls setup decides for AMD and Intel)
+    except OSError:
+        return "pc"
 
 
 # ---------------------------------------------------------------- downloads
@@ -404,7 +402,7 @@ def setup_ffmpeg() -> None:
 
 def dsp_hash() -> str:
     """Hash of the dsp/ sources (line endings normalised): names the CI build (actions cache
-    key, Drive folder dsp/<hash>/)."""
+    key, release dsp-<hash>)."""
     h = hashlib.sha256()
     d = os.path.join(ROOT, "dsp")
     files = ["Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml"]
@@ -421,30 +419,17 @@ def dsp_asset(level: str = "") -> str:
     return f"lls-dsp-{PLAT}{'-' + level if level else ''}{EXE}"
 
 
-def dsp_from_drive(want: str, asset: str = "") -> bytes | None:
-    """The CI build of these dsp/ sources from the project's Drive (dsp/<hash>/<asset>), through
-    devcloud's dc when it is set up here; None otherwise (then cargo builds it)."""
-    return drive_file(f"dsp/{want}/{asset or dsp_asset()}")
-
-
-def drive_file(path: str) -> bytes | None:
-    """One file of the project's Drive; None without devcloud's dc here, or when it is not there."""
-    from losslesssync import dc_launcher
-    dc = dc_launcher()
-    if not dc:
+def release_file(tag: str, name: str) -> bytes | None:
+    """One of CI's builds from the project's GitHub releases, checked against the sha256 beside it;
+    None when it is not there."""
+    url = f"{RELEASES}/{tag}/{name}"
+    req = urllib.request.Request(url + ".sha256", headers={"User-Agent": "losslesssync-setup"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            sha = r.read().decode().split()[0]
+        return fetch(url, sha)
+    except (OSError, IndexError):
         return None
-    tmp = os.path.join(LOCAL, "cache", "drive-get")
-    shutil.rmtree(tmp, ignore_errors=True)
-    say(f"fetching {path} from Drive")
-    subprocess.call([dc, "drive", "get", path, tmp],
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    p = os.path.join(tmp, os.path.basename(path))
-    data = None
-    if os.path.isfile(p):
-        with open(p, "rb") as f:
-            data = f.read()
-    shutil.rmtree(tmp, ignore_errors=True)
-    return data
 
 
 def write_exe(path: str, data: bytes) -> None:
@@ -471,7 +456,7 @@ def setup_dsp() -> None:
                 return
     except OSError:
         pass
-    data = dsp_from_drive(want)
+    data = release_file(f"dsp-{want}", dsp_asset())
     for p in (exe, stamp):                   # an older binary may lack newer subcommands
         if os.path.isfile(p):
             os.remove(p)
@@ -480,7 +465,7 @@ def setup_dsp() -> None:
         write_exe(exe, data)
         level = dsp_cpu_level(exe)
         if level == "x86-64-v3":             # x64 CI also builds for v3 (AVX2/FMA): faster stretch
-            fast = dsp_from_drive(want, dsp_asset("v3"))
+            fast = release_file(f"dsp-{want}", dsp_asset("v3"))
             if fast:
                 write_exe(exe + ".v3", fast)
                 if dsp_cpu_level(exe + ".v3") == level:
@@ -490,8 +475,7 @@ def setup_dsp() -> None:
         with open(stamp, "w") as f:
             f.write(want)
         return
-    say(f"no prebuilt lls-dsp for these dsp/ sources (dsp-{want}; CI puts it on the project's Drive "
-        "after a push, fetched through devcloud)")
+    say(f"no prebuilt lls-dsp for these dsp/ sources (dsp-{want}): CI publishes one after a push")
     if cargo():
         build_dsp()
     else:
@@ -808,14 +792,14 @@ def relocate() -> None:
 
 
 def soxr_wheel(spy: str) -> str:
-    """The Windows ARM soxr wheel for the stems Python, in .lls/<platform>/cache/wheels: CI's from
-    the project's Drive, else built here."""
+    """The Windows ARM soxr wheel for the stems Python, in .lls/<platform>/cache/wheels: CI's
+    from the project's releases, else built here."""
     d = os.path.join(LOCAL, "cache", "wheels")
     whl = os.path.join(d, f"soxr-{SOXR.partition('==')[2]}-cp312-abi3-win_arm64.whl")
     if os.path.isfile(whl):
         return whl
     os.makedirs(d, exist_ok=True)
-    data = drive_file(f"{ARM_DRIVE}/{os.path.basename(whl)}")
+    data = release_file(ARM_TAG, os.path.basename(whl))
     if data:
         with open(whl, "wb") as f:
             f.write(data)
@@ -894,18 +878,6 @@ def setup(args: list[str]) -> int:
         os.makedirs(LOCAL, exist_ok=True)
         with open(os.path.join(LOCAL, "mode"), "w") as f:
             f.write("cloud" if "--cloud" in args else "pc")
-    elif not os.path.isfile(os.path.join(LOCAL, "mode")):
-        # first setup: a GPU the stems can use (AMD and Intel too) keeps the separation here;
-        # written only when the probe worked (a failed one is not "no GPU")
-        found = gpus()
-        if found is not None:
-            try:
-                m = "pc" if torch_variant(found)[0] != "cpu" else "cloud"
-            except Fail:   # an NVIDIA GPU whose driver is too old: still this PC's
-                m = "pc"
-            os.makedirs(LOCAL, exist_ok=True)
-            with open(os.path.join(LOCAL, "mode"), "w") as f:
-                f.write(m)
     cloud = mode() == "cloud"
     say(f"setting up {LOCAL} ({'cloud' if cloud else 'pc'})")
     t0 = t = time.monotonic()
@@ -1052,7 +1024,7 @@ def ui_asset() -> str:
 
 
 def setup_ui() -> None:
-    """Windows ARM: the native window from the project's Drive, as its build needs Visual
+    """Windows ARM: the native window from the project's releases, as its build needs Visual
     Studio there. Without it `lls gui` opens the one already in bin/, else the Tk one."""
     kind = os.path.join(BIN, "lls-ui.kind")
     asset = ui_asset()
@@ -1062,7 +1034,7 @@ def setup_ui() -> None:
                 return
     except OSError:
         pass
-    data = drive_file(f"{ARM_DRIVE}/{asset}")
+    data = release_file(ARM_TAG, asset)
     if not data:
         say("no prebuilt window for these ui/ sources (lls setup --dev, then lls ui-build, builds it)")
         return

@@ -20,7 +20,7 @@ from losslesssync.app.cli import _gb, listing_lines, tracks_lines  # noqa: E402
 from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
-from losslesssync.stretch import stem_cache, stems  # noqa: E402
+from losslesssync.stretch import ext, stem_cache, stems  # noqa: E402
 from losslesssync.sync import enhance, review  # noqa: E402
 from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
@@ -954,17 +954,64 @@ class TrackProbe(unittest.TestCase):
         self.assertEqual(tracks_lines("ref", ss, ("eng", "jpn"))[1].split("\t")[2], "en g")
 
 
+class SeparateElsewhere(unittest.TestCase):
+    """LLS_SEPARATE_CMD: the voice separated by a command of the user's (ext._cloud_vocals)."""
+
+    def run_cmd(self, code):
+        # numpy's file format in place of FLAC: the project's own Python has no soundfile
+        with tempfile.TemporaryDirectory(prefix="lls sep ") as d:
+            script = os.path.join(d, "my separator.py")
+            with open(script, "w") as f:
+                f.write(code)
+            env = {"LLS_SEPARATE_CMD": f'"{sys.executable}" "{script}" {{in}} --to={{out}} {{model}}'}
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch.object(ext, "write24", lambda p, x, sr: x.tofile(p)), \
+                    mock.patch("sys.stderr", sys.__stderr__):
+                out = ext._cloud_vocals(np.arange(4.0), 48000, "m odel", os.path.join(d, "v.wav"))
+            return np.fromfile(out)
+
+    def test_runs(self):
+        got = self.run_cmd("import shutil, sys\nassert sys.argv[3] == 'm odel'\n"
+                           "shutil.copy(sys.argv[1], sys.argv[2].removeprefix('--to='))\n")
+        self.assertEqual(got.tolist(), [0, 1, 2, 3])
+
+    def test_failure(self):
+        for code in ("raise SystemExit(3)", "pass"):   # an error, and no stem written
+            with self.assertRaises(RuntimeError):
+                self.run_cmd(code)
+
+
+class Setup(unittest.TestCase):
+    def test_here_unless_asked(self):
+        with mock.patch.object(NoSetup.tool(), "LOCAL", os.path.join(tempfile.gettempdir(), "lls-none")):
+            self.assertEqual(NoSetup.tool().mode(), "pc")
+
+    def test_torch_named(self):
+        with mock.patch.dict(os.environ, {"LLS_TORCH": "cu130"}):
+            self.assertEqual(NoSetup.tool().torch_variant()[0], "cu130")
+
+    def test_release_file(self):
+        import io
+        t = NoSetup.tool()
+        with mock.patch.object(t.urllib.request, "urlopen", return_value=io.BytesIO(b"abc  x\n")), \
+                mock.patch.object(t, "fetch", return_value=b"data") as fetch:
+            self.assertEqual(t.release_file("tag", "x"), b"data")
+        fetch.assert_called_once_with(t.RELEASES + "/tag/x", "abc")
+        with mock.patch.object(t.urllib.request, "urlopen", side_effect=t.urllib.error.URLError("404")):
+            self.assertIsNone(t.release_file("tag", "x"))
+
+
 class NoSetup(unittest.TestCase):
     """LLS_NO_SETUP: tools/lls.py ensure() reports what needs repair and never repairs it."""
 
-    def setUp(self):
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
-        self.addCleanup(sys.path.pop, 0)
-        import lls as tool
-        self.tool = tool
+    @staticmethod
+    def tool():
+        with mock.patch.object(sys, "path", [os.path.join(ROOT, "tools"), *sys.path]):
+            import lls
+        return lls
 
     def run_ensure(self, env, stale):
-        t = self.tool
+        t = self.tool()
         repairs = []
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(t, "root_stamp", return_value="elsewhere" if stale else t.LOCAL), \

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 # a newer push replaces a run still in progress (a cancelled one is redone by the next run:
-# the cache and the Drive upload are keyed by the dsp/ hash)
+# the cache and the release are keyed by the dsp/ hash)
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -28,7 +28,7 @@ jobs:
       - run: ./lls lint
 
   # lls-dsp for each platform, kept in the actions cache under dsp-<hash of dsp/> (a platform
-  # already there is not rebuilt) and put on the project's Drive, where `lls setup` gets it
+  # already there is not rebuilt) and released, where `lls setup` gets it
   dsp:
     strategy:
       matrix:
@@ -109,17 +109,25 @@ jobs:
           name: ${{ steps.id.outputs.asset }}
           path: dist/
 
-  # the builds to the project's Drive (dsp/<hash>/), through devcloud (secrets: not on pull
-  # requests); rclone skips files already there
-  drive:
+  # the builds as a release of this repo (tag dsp-<hash of dsp/>), where `lls setup` gets them;
+  # one that is there stays as it is
+  release:
     needs: dsp
-    if: github.event_name != 'pull_request'
-    uses: ./.github/workflows/dc.yml
-    with:
-      id: ci
-      artifacts_in: dist
-      commands: '["./.devcloud/dc drive put dist dsp/${{ needs.dsp.outputs.hash }}"]'
-    secrets: {DC_ENV: "${{ secrets.DC_ENV }}"}
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions: {contents: write, actions: read}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.dsp.outputs.tag }}
+    steps:
+      - run: |
+          if curl -sfILo /dev/null "https://github.com/$GH_REPO/releases/download/$TAG/lls-dsp-linux-x64.sha256"; then exit 0; fi
+          gh run download "$GITHUB_RUN_ID" -p 'lls-dsp-*' -D dl
+          mkdir dist && mv dl/*/* dist/ && cd dist
+          for f in *; do sha256sum "$f" > "$f.sha256"; done
+          gh release create "$TAG" ./* --target "$GITHUB_SHA" --latest=false --title "lls-dsp ${TAG#dsp-}" \
+            --notes "The native kernels (dsp/), built by CI. \`lls setup\` downloads the right one by itself."
 
   # lls-dsp from the cache the dsp job filled, so setup neither fetches nor builds it
   test:
@@ -182,8 +190,27 @@ jobs:
   # a real episode synced and compared with tools/regress.json; the episode comes from the
   # project's Drive through devcloud (secrets: not on pull requests) and never leaves the job
   regress:
-    needs: drive
-    if: github.event_name != 'pull_request'
+    needs: release
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
     uses: ./.github/workflows/dc.yml
-    with: {id: ci, commands: '["./lls setup && ./lls py tools/regress.py"]'}
+    with: {id: ci, commands: '["./lls setup --cloud && ./lls py tools/regress.py"]'}
     secrets: {DC_ENV: "${{ secrets.DC_ENV }}"}
+
+  # the Dockerfile's image as someone else gets it: built from the release, one synthetic case
+  docker:
+    needs: [dsp, release]
+    if: "!cancelled() && needs.dsp.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - run: docker build -t losslesssync .
+      - run: |
+          mkdir data
+          run() { docker run --rm -v "$PWD/data:/data" losslesssync "$@"; }
+          run check
+          run py /app/tools/make_synth.py . --variant pal
+          run sync --ref ref.mka --src tv.ts -o out.flac --report out.json
+          jq -e '.verify.p95_abs_ms < 1' data/out.json

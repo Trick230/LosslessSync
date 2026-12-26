@@ -81,6 +81,8 @@ class Helper:
         if rc != 0:
             with open(self.err_path, "rb") as f:
                 msg = f.read()[-3000:].decode(errors="replace")
+            if msg.startswith("separating the voice needs"):
+                raise media.MediaError(msg.strip())
             raise media.MediaError(f"helper failed ({rc}): {' '.join(self.cmd)}\n{msg}")
 
     def kill(self):

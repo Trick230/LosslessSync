@@ -1,5 +1,5 @@
 # Windows ARM's own builds, for what needs Visual Studio there: the native window and the soxr
-# wheel of the stems Python, put on the project's Drive (windows-arm/), where `lls setup` gets
+# wheel of the stems Python, released (tag windows-arm), where `lls setup` gets
 # them. Both are tried on the runner first: the window opens, and a synthetic case is synced
 # with the voice separated on the CPU.
 name: windows-arm
@@ -111,11 +111,21 @@ jobs:
           name: arm-soxr
           path: .lls/windows-arm64/cache/wheels/*.whl
 
-  drive:
+  # both to the release `lls setup` gets them from; their names tell their versions apart
+  release:
     needs: [window, stems]
-    uses: ./.github/workflows/dc.yml
-    with:
-      id: windows-arm
-      artifacts_in: dist
-      commands: '["rm -f dist/window.png && ./.devcloud/dc drive put dist windows-arm"]'
-    secrets: {DC_ENV: "${{ secrets.DC_ENV }}"}
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions: {contents: write, actions: read}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          gh run download "$GITHUB_RUN_ID" -n arm-window -n arm-soxr -D dl
+          mkdir dist && find dl -type f \( -name 'lls-ui-*.exe' -o -name 'soxr-*.whl' \) -exec mv {} dist/ \;
+          cd dist
+          for f in *; do sha256sum "$f" > "$f.sha256"; done
+          gh release view windows-arm >/dev/null 2>&1 || gh release create windows-arm --latest=false \
+            --title "Windows ARM builds" --notes "The window (ui/) and the soxr 1.1.0 wheel (LGPL 2.1, unmodified; source: https://pypi.org/project/soxr/1.1.0/#files), built by CI. \`lls setup\` downloads them by itself."
+          gh release upload windows-arm ./* --clobber

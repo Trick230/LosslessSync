@@ -16,8 +16,8 @@
 
 One separation uses the local GPU at a time (lls-gpu.lock in the system temp folder,
 across worktrees). With
-LLS_ENV=cloud, or with LLS_GPU_FALLBACK=cloud while the lock is held, the vocals come from a
-cloud GPU through devcloud's `dc gpu` and gpu/separate.py (same model and settings).
+LLS_ENV=cloud, or with LLS_GPU_FALLBACK=cloud while the lock is held, the vocals come from
+elsewhere: LLS_SEPARATE_CMD, or devcloud's `dc gpu`, with gpu/separate.py (same model and settings).
 
 Only numpy and soundfile from the main package's dependencies are needed here, so the
 helper Python can be a venv with torch (see README). Outputs are float WAV.
@@ -205,32 +205,44 @@ def gain24(path: str) -> float:
 
 
 def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
-    """The vocals stem from a cloud GPU (devcloud's `dc gpu` with gpu/separate.json): the
-    source goes up as 24-bit FLAC, the stem comes back the same way. Returns its path."""
+    """The vocals stem from another machine: LLS_SEPARATE_CMD (environment or .env), a command
+    whose {in}, {out} and {model} are the source, the stem to write (both 24-bit FLAC) and the
+    model's name; else devcloud's `dc gpu` with gpu/separate.json. Returns its path."""
+    import shlex
     import shutil
     import subprocess
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     sys.path.insert(0, root)
-    from losslesssync import dc_launcher
-    dc = dc_launcher()
-    if not dc:
-        raise RuntimeError("cloud separation needs devcloud (https://github.com/Trick230/devcloud)")
+    from losslesssync import dc_launcher, dotenv
+    own, dc = os.environ.get("LLS_SEPARATE_CMD") or dotenv().get("LLS_SEPARATE_CMD"), dc_launcher()
+    if not own and not dc:
+        raise RuntimeError("separating elsewhere needs LLS_SEPARATE_CMD (docs/GUIDE.md); "
+                           "`lls setup --pc --stems` separates on this machine")
     d = tempfile.mkdtemp(dir=os.path.dirname(work))
     src, out = os.path.join(d, "src.flac"), work + ".cloud_vocals.flac"
     write24(src, x, sr)
-    print("separating on a cloud GPU (dc gpu)", file=sys.stderr, flush=True)
+    got = os.path.join(d, "vocals.flac")
+    print(f"separating elsewhere ({'LLS_SEPARATE_CMD' if own else 'dc gpu'})", file=sys.stderr, flush=True)
     # stdin stays the caller's K line: the dispatcher and its CLIs must not read it
     long = ["--long"] if os.environ.get("LLS_GPU_LONG") == "1" else []   # Kaggle first
-    rc = subprocess.call([dc, "gpu", *long, os.path.join(root, "gpu", "separate.json"),
-                          "--in", src, "--out", d, "--", "--model", model],
-                         stdin=subprocess.DEVNULL, stdout=sys.stderr)
-    got = os.path.join(d, "vocals.flac")
+    if own:   # Windows paths keep their backslashes
+        cmd = [w.strip('"') if os.name == "nt" else w for w in shlex.split(own, posix=os.name != "nt")]
+        for word, value in (("{in}", src), ("{out}", got), ("{model}", model)):
+            cmd = [w.replace(word, value) for w in cmd]
+    else:
+        cmd = [str(dc), "gpu", *long, os.path.join(root, "gpu", "separate.json"),
+               "--in", src, "--out", d, "--", "--model", model]
+    try:
+        rc = subprocess.call(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=sys.stderr)
+    except OSError as e:
+        print(f"{cmd[0]}: {e}", file=sys.stderr, flush=True)
+        rc = 127
     if rc == 0 and os.path.isfile(got):
         shutil.move(got, out)
     shutil.rmtree(d, ignore_errors=True)
     if rc != 0 or not os.path.isfile(out):
-        raise RuntimeError(f"cloud separation failed ({rc})")
+        raise RuntimeError(f"the separation elsewhere failed ({rc})")
     return out
 
 
@@ -871,6 +883,10 @@ if __name__ == "__main__":
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     cmd, *a = sys.argv[1:]
+    try:
+        import soundfile  # noqa: F401 - the program's own Python has none of the helper's packages
+    except ImportError:
+        sys.exit("separating the voice needs `lls setup --stems` first")
     if cmd == "stretch":
         stretch(a[0], a[1], float(a[2]))
     elif cmd == "separate":
