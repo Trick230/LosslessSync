@@ -115,8 +115,8 @@ Pairs reference and source files by episode code in the name (`S05E01`, `T05E01`
 tells them apart; otherwise use `--src-dir`, or `--ref-glob` / `--src-glob`. Each episode
 gets `<source>_synced.flac`, a JSON and an HTML report and a log in the output folder,
 plus `batch_summary.json` and `index.html` (all episodes, linking their pages) for the run. Episodes already done are skipped (`--overwrite` redoes
-them), a failing episode does not stop the rest, and episodes with dropouts or a p95
-error above 1 ms are listed for checking. `--dry-run` shows the pairing only. `-j 2` runs
+them) and a failing episode does not stop the rest. Each episode ends as `OK` or `REVIEW`, with the
+times to listen to (see [Output and report](#output-and-report)). `--dry-run` shows the pairing only. `-j 2` runs
 two episodes at once (about 0.9 GB RAM each); the sync options above apply to every
 episode. With `--keep-engine stems` and one job, the next episode's vocals separation
 starts on the GPU as soon as the current episode's is done, so it runs while the current
@@ -210,11 +210,23 @@ The log lists:
 - every signal dropout
 - the opening titles
 - a final timing check against the reference
+- the stretches to listen to, with their times
+
+What it asks you to listen to, which also makes a batch episode `REVIEW`:
+
+- **out of place**: two 6 s windows in a row more than 3 ms off, or one more than 10 ms off. A
+  window the timing check cannot measure is searched again up to 10 s away
+- **not measured**: 30 s or more with no shared sound to check by (60 s when the same segment
+  is in place before and after it)
+- **no dub**: gaps of 5 s or more, when less than 95% of the reference is covered
+- dropouts, a p95 error above 2 ms, or no window measured at all
+
+`OK` means nothing suspicious was found, not proof: a misplaced stretch under about 12 s can go
+unseen, mostly where the dialogue hides the shared sound.
 
 `--report` writes the same information as JSON (segments, gaps, `dropouts`,
 `opening_segment` and the per-window timing check). A name ending in `.html` writes a
-self-contained page instead: what to review (dropouts, windows off by more than 1 ms, low
-coverage), a timeline of segments, cuts, gaps and dropouts, a plot of the timing error per
+self-contained page instead: what to review (the list above and the windows off by more than 1 ms), a timeline of segments, cuts, gaps and dropouts, a plot of the timing error per
 window, and the tables.
 
 ## Testing

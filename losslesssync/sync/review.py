@@ -1,0 +1,138 @@
+"""What to listen to in a synced episode: runs of windows out of place, stretches that could not
+be measured (searched again over seconds, not verify's +-0.1 s) and missing source audio."""
+from __future__ import annotations
+
+import numpy as np
+
+from .segments import ANA_SR, fine_measure, pmap
+from .speed import gcc_phat
+
+OFF_MS = 3.0           # two windows in a row beyond this are out of place (a stretch: up to ~2 ms)
+OFF_ONE_MS = 10.0      # ... and a single one beyond this
+WIDE_LAG_S = 10.0      # how far the second search looks
+WIDE_AGREE_S = 0.005   # its measurements must agree this closely
+WIDE_PHAT = 9.0        # its peak-to-noise: many more lags than verify, higher chance peaks
+UNMEASURED_S = 30.0    # an unmeasured stretch from here on is worth a listen ...
+BRACKETED_S = 60.0     # ... or from here on, when its segment is in place on both sides of it
+COVERAGE_PCT = 95.0
+GAP_S = 5.0            # gaps listed when the coverage is low
+HALF_WIN_S = 3.0       # verify's windows are 6 s: half of one
+
+
+def wide_window(ref16: np.ndarray, out16: np.ndarray, t: float, win: float = 6.0,
+                sub: float = 4.0) -> float | None:
+    """How late (s, negative: early) out16 plays the reference's [t, t + win], within
+    +-WIDE_LAG_S: what three of four measurements agree on, else None."""
+    def one(u: float, length: float) -> float | None:
+        a0, n, m = round(u * ANA_SR), round(length * ANA_SR), round(WIDE_LAG_S * ANA_SR)
+        a = ref16[a0:a0 + n]
+        lo, hi = max(0, a0 - m), min(len(out16), a0 + n + m)
+        b = out16[lo:hi]
+        if len(a) < n or np.sqrt(np.mean(a * a)) < 1e-4 or np.sqrt(np.mean(b * b)) < 1e-4:
+            return None
+        # both on b's time base: the window sits in silence at its own place
+        pad = np.zeros(len(b), a.dtype)
+        pad[a0 - lo:a0 - lo + len(a)] = a[:len(b) - (a0 - lo)]
+        d, conf = gcc_phat(pad, b, ANA_SR, WIDE_LAG_S)
+        if conf >= WIDE_PHAT:
+            return -d
+        r = fine_measure(ref16, out16, u, 0.0, length, max_lag=WIDE_LAG_S, phat_thr=np.inf)
+        return None if r is None else -r[0]
+    got = [one(t, win), *(one(u, sub) for u in np.linspace(t, t + win - sub, 3))]
+    v = [x for x in got if x is not None]
+    best = max(([x for x in v if abs(x - c) <= WIDE_AGREE_S] for c in v), key=len, default=[])
+    return float(np.median(best)) if len(best) >= 3 else None
+
+
+def confirmed(ref16: np.ndarray, out16: np.ndarray, c: float, late: float, sub: float = 4.0) -> bool:
+    """Two separate stretches around c play this late: one sound that comes again seconds later
+    (a word, an effect) deceives the overlapping measurements of wide_window, not these."""
+    ok = []
+    for u in np.arange(c - 8.0, c + 4.0 + 1e-9, 1.0):
+        r = fine_measure(ref16, out16, u, -late, sub, max_lag=0.05)
+        if r is not None and abs(r[0] + late) <= WIDE_AGREE_S:
+            ok.append(u)
+    return bool(ok) and bool(ok[-1] - ok[0] >= sub)
+
+
+def search_unmeasured(ref16: np.ndarray, out16: np.ndarray, points: list) -> list:
+    """[window centre (s), how late it plays (ms)] of verify's unmeasured windows that the wide
+    search finds elsewhere or, with more lags to tell a peak from noise, in place."""
+    def one(c: float) -> float | None:
+        r = wide_window(ref16, out16, c - HALF_WIN_S)
+        if r is not None and abs(r) * 1000 > OFF_MS and not confirmed(ref16, out16, c, r):
+            return None
+        return r
+    cs = [c for c, e in points if e is None]
+    res = pmap(one, cs)
+    return [[c, round(r * 1000, 3)] for c, r in zip(cs, res) if r is not None]
+
+
+def silent(ref16: np.ndarray, out16: np.ndarray, points: list) -> list[float]:
+    """Centres of the unmeasured windows where neither track has any sound."""
+    def quiet(x, c):
+        w = x[round((c - HALF_WIN_S) * ANA_SR):round((c + HALF_WIN_S) * ANA_SR)]
+        return not len(w) or np.sqrt(np.mean(w * w)) < 1e-4
+    return [c for c, e in points if e is None and quiet(ref16, c) and quiet(out16, c)]
+
+
+def _runs(items: list[tuple[float, float]], bad) -> list[list[tuple[float, float]]]:
+    """The items with bad(error), grouped: neighbours in the list, errors on the same side."""
+    out: list = []
+    last = None
+    for c, e in items:
+        side = (e >= 0) if bad(e) else None
+        if side is not None:
+            if side == last:
+                out[-1].append((c, e))
+            else:
+                out.append([(c, e)])
+        last = side
+    return out
+
+
+def review(report: dict) -> list[dict]:
+    """The stretches of an episode worth a listen, in order: {start, end, kind, text}; kind is
+    off (out of place), unmeasured or gap. From the report alone (one from before the wide
+    search has no "searched": its unmeasured stretches count as such)."""
+    v = report.get("verify") or {}
+    points = v.get("points") or []
+    out = []
+
+    def add(run, kind, text):
+        out.append({"start": max(0.0, run[0][0] - HALF_WIN_S), "end": run[-1][0] + HALF_WIN_S,
+                    "kind": kind, "text": text})
+
+    # points: + is early (ref time - out time); searched: + is late
+    late = {c: -e for c, e in points if e is not None}
+    late.update({c: e for c, e in v.get("searched") or []})
+    # (neighbours among the measured windows: one hidden by dialogue does not break a run)
+    for run in _runs(sorted(late.items()), lambda e: abs(e) > OFF_MS):
+        worst = max((e for _, e in run), key=abs)
+        if len(run) >= 2 or abs(worst) > OFF_ONE_MS:
+            size = f"{abs(worst) / 1000:.2f} s" if abs(worst) >= 1000 else f"{abs(worst):.0f} ms"
+            add(run, "off", f"plays {size} {'late' if worst > 0 else 'early'}")
+    known = set(late) | set(v.get("silent") or [])
+    good = [c for c, e in late.items() if abs(e) <= OFF_MS]
+    segs = [(s["ref_start"], s["ref_end"]) for s in report.get("segments") or []]
+    for run in _runs([(c, float(c in known)) for c, _ in points], lambda e: not e):
+        a, b = run[0][0], run[-1][0]
+        # an edit missed in there would leave the rest of the segment out of place
+        held = any(s <= a and b <= e and any(s <= c < a for c in good) and any(b < c <= e for c in good)
+                   for s, e in segs)
+        if b - a + 2 * HALF_WIN_S >= (BRACKETED_S if held else UNMEASURED_S):
+            add(run, "unmeasured", "no shared sound to check it by")
+    cov = report.get("coverage_pct")
+    if cov is not None and cov < COVERAGE_PCT:
+        out += [{"start": g["start"], "end": g["end"], "kind": "gap", "text": "no dub"}
+                for g in report.get("gaps") or [] if g["end"] - g["start"] >= GAP_S]
+    return sorted(out, key=lambda x: x["start"])
+
+
+def clock(t: float) -> str:
+    h, s = divmod(round(t), 3600)
+    return (f"{h}:{s // 60:02d}" if h else f"{s // 60}") + f":{s % 60:02d}"
+
+
+def describe(x: dict) -> str:
+    return f"{clock(x['start'])}-{clock(x['end'])} {x['text']}"

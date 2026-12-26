@@ -17,6 +17,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from ..audio import media
 from ..stretch import stems
 from ..sync.pipeline import Options, auto_pick, sync, uses_stems
+from ..sync.review import clock, describe, review
 from . import report_html, tracks
 from .progress import overall
 
@@ -256,7 +257,9 @@ def summarize(report: dict) -> dict:
             "dropouts": len(report.get("dropouts") or []),
             "median_ms": v.get("median_abs_ms"), "p95_ms": v.get("p95_abs_ms"),
             "max_ms": v.get("max_abs_ms"),
-            "within_1ms_pct": v.get("within_1ms_pct")}
+            "within_1ms_pct": v.get("within_1ms_pct"),
+            "review": [describe(x) for x in review(report)]
+                      + [f"{clock(d['start'])} dropout" for d in report.get("dropouts") or []]}
 
 
 def run_episode(ref: str, src: str, out: str, rep: str, log_path: str, opt: Options,
@@ -295,9 +298,7 @@ def episode_html(rep: str, p95_ms: float) -> str | None:
 def needs_check(r: dict, p95_ms: float) -> list[str]:
     if r.get("status") == "error":
         return ["failed, see log"]
-    why = []
-    if r.get("dropouts"):
-        why.append(f"{r['dropouts']} dropout(s)")
+    why = list(r.get("review") or [])
     if r.get("p95_ms") is not None and r["p95_ms"] > p95_ms:
         why.append(f"p95 {r['p95_ms']:.2f} ms")
     if r.get("median_ms") is None and r.get("status") == "ok":
@@ -391,7 +392,7 @@ def _pipeline(todo, done, log_fn, prog=None):
 
 def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
           ref_glob: str | None = None, src_glob: str | None = None, jobs: int = 1,
-          overwrite: bool = False, mux: bool = False, check_p95_ms: float = 1.0,
+          overwrite: bool = False, mux: bool = False, check_p95_ms: float = 2.0,
           dry_run: bool = False, log_fn=print, progress=None, track_map: dict | None = None) -> dict:
     """progress(fraction, label): the whole batch's progress (stage by stage when the
     episodes run in this process, -j 1; per finished episode otherwise)."""
@@ -507,16 +508,16 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         f.write(report_html.batch_index(summary, out_dir))
 
     log_fn("")
-    log_fn("episode   status   coverage  median ms  p95 ms  dropouts  check")
+    log_fn("episode   status   coverage  median ms  p95 ms  dropouts  verdict")
     for ep in episodes:
         cov = f"{ep['coverage_pct']:.1f}%" if ep.get("coverage_pct") is not None else "-"
         med = f"{ep['median_ms']:.3f}" if ep.get("median_ms") is not None else "-"
         mx = f"{ep['p95_ms']:.3f}" if ep.get("p95_ms") is not None else "-"
         st = "ok" if ep["status"] == "ok" else "skip" if ep["status"].startswith("skip") else "ERROR"
         log_fn(f"{ep['episode']:<9} {st:<8} {cov:>8}  {med:>9}  {mx:>6}  {ep.get('dropouts', 0) or 0:>8}  "
-               + ("; ".join(ep["check"]) or "-"))
+               + ("REVIEW: " + "; ".join(ep["check"]) if ep["check"] else "OK"))
     n_err = sum(e["status"] == "error" for e in episodes)
-    log_fn(f"{len(episodes) - n_err}/{len(episodes)} ok, {n_err} error(s), "
-           f"{sum(bool(e['check']) for e in episodes)} to check; "
+    n_chk = sum(bool(e["check"]) for e in episodes)
+    log_fn(f"{len(episodes) - n_chk}/{len(episodes)} OK, {n_chk} to review ({n_err} failed); "
            f"total {summary['seconds']:.0f} s; report in {os.path.join(out_dir, 'index.html')}")
     return summary

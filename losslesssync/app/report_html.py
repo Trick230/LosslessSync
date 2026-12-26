@@ -147,12 +147,10 @@ def review_items(r: dict, p95_ms: float = 1.0) -> list[str]:
         out.append(f"... and {len(bad) - 15} more window(s) above 1 ms")
     if "verify" in r and not v.get("measured"):
         out.append("<b class=warn>not verified</b>: no window could be measured")
-    else:
-        from ..sync.pipeline import unmeasured_spans
-        for a, b in unmeasured_spans(v.get("points") or []):
-            if b - a >= 15:
-                out.append(f"<b class=warn>not measured</b> {_t(a)} - {_t(b)}: too little "
-                           f"sound shared with the reference to check the timing; listen")
+    from ..sync.review import review
+    names = {"off": "<b class=bad>out of place</b>", "unmeasured": "<b class=warn>not measured</b>",
+             "gap": "<b class=warn>gap</b>"}
+    out += [f"{names[x['kind']]} {_t(x['start'])} - {_t(x['end'])}: {_e(x['text'])}; listen" for x in review(r)]
     cov = r.get("coverage_pct")
     if cov is not None and cov < 95:
         out.append(f"<b class=warn>coverage</b> only {cov:.1f}% of the reference has source audio")
@@ -229,17 +227,19 @@ def batch_index(summary: dict, out_dir: str) -> str:
                 f"{_e(e['episode'])}</a>" if page else _e(e["episode"]))
         st = e["status"]
         cls = "bad" if st == "error" else "mut" if st.startswith("skip") else "ok"
-        chk = "; ".join(e.get("check") or [])
+        why = e.get("check") or []
+        chk = "<b>REVIEW</b><br>" + "<br>".join(_e(w) for w in why) if why else "OK"
         rows.append(f"<tr><td>{link}</td><td class={cls}>{_e(st)}</td>"
                     f"<td class=n>{_num(e.get('coverage_pct'), '.1f', '%')}</td>"
                     f"<td class=n>{_num(e.get('median_ms'))}</td><td class=n>{_num(e.get('p95_ms'))}</td>"
                     f"<td class=n>{_num(e.get('within_1ms_pct'), '.1f', '%')}</td>"
                     f"<td class=n>{e.get('dropouts', 0) or 0}</td><td class=n>{e.get('gaps', '-')}</td>"
-                    f"<td class={'warn' if chk else 'mut'}>{_e(chk) or '-'}</td></tr>")
+                    f"<td class={'warn' if why else 'ok'}>{chk}</td></tr>")
     n_err = sum(e["status"] == "error" for e in eps)
     n_chk = sum(bool(e.get("check")) for e in eps)
     b = ["<h1>Batch report</h1>",
-         f"<div class=mut>{len(eps)} episode(s) · {n_err} error(s) · {n_chk} to check · "
+         f"<div class=mut>{len(eps)} episode(s) · {n_err} error(s) · "
+         f"{len(eps) - n_chk} OK · {n_chk} to review · "
          f"{summary.get('seconds', 0):.0f} s</div>"]
     if summary.get("warnings"):
         b.append("<h2>Warnings</h2><div class=box><ul>"
@@ -247,5 +247,5 @@ def batch_index(summary: dict, out_dir: str) -> str:
     b.append("<h2>Episodes</h2><div class=box><table><tr><th>episode</th><th>status</th>"
              "<th class=n>coverage</th><th class=n>median ms</th><th class=n>p95 ms</th>"
              "<th class=n>within 1 ms</th><th class=n>dropouts</th><th class=n>gaps</th>"
-             f"<th>check</th></tr>{''.join(rows)}</table></div>")
+             f"<th>verdict</th></tr>{''.join(rows)}</table></div>")
     return _page("Batch report", "".join(b))

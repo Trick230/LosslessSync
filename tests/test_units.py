@@ -21,7 +21,7 @@ from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noq
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
 from losslesssync.stretch import stem_cache, stems  # noqa: E402
-from losslesssync.sync import enhance  # noqa: E402
+from losslesssync.sync import enhance, review  # noqa: E402
 from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
 from losslesssync.sync.features import frame_positions, mel_filterbank, pool  # noqa: E402
@@ -268,8 +268,8 @@ class Batch(unittest.TestCase):
     def test_needs_check(self):
         self.assertEqual(needs_check({"status": "error"}, 5.0), ["failed, see log"])
         self.assertEqual(needs_check({"status": "ok", "median_ms": 0.1, "p95_ms": 1.0}, 5.0), [])
-        why = needs_check({"status": "ok", "dropouts": 2, "median_ms": 0.1, "p95_ms": 9.0}, 5.0)
-        self.assertEqual(why, ["2 dropout(s)", "p95 9.00 ms"])
+        why = needs_check({"status": "ok", "review": ["1:05 dropout"], "median_ms": 0.1, "p95_ms": 9.0}, 5.0)
+        self.assertEqual(why, ["1:05 dropout", "p95 9.00 ms"])
         self.assertEqual(needs_check({"status": "ok"}, 5.0), ["not verified"])
 
     def test_summarize(self):
@@ -277,6 +277,51 @@ class Batch(unittest.TestCase):
                        "verify": {"median_abs_ms": 0.01, "p95_abs_ms": 0.5}})
         self.assertEqual((r["coverage_pct"], r["gaps"], r["dropouts"], r["median_ms"], r["p95_ms"]),
                          (99.5, 2, 0, 0.01, 0.5))
+        self.assertEqual(r["review"], [])
+
+
+class Review(unittest.TestCase):
+    """What an episode's report says to listen to."""
+    def said(self, points, **kw):
+        rep = {"verify": {"points": [[4.0 + 5 * i, e] for i, e in enumerate(points)], **kw.pop("verify", {})}, **kw}
+        return [review.describe(x) for x in review.review(rep)]
+
+    def test_good(self):
+        self.assertEqual(self.said([0.1, None, -0.2, 2.2, 4.0, 0.0], coverage_pct=99.0), [])
+
+    def test_a_run_out_of_place(self):
+        self.assertEqual(self.said([0.1, -4.0, -5.0, 0.1]), ["0:06-0:17 plays 5 ms late"])
+        self.assertEqual(self.said([0.1, 4.0, -4.0, 0.1]), [])       # no side: noise
+        self.assertEqual(self.said([0.1, -8.0, None, None, -8.0, 0.1]), ["0:06-0:27 plays 8 ms late"])
+        self.assertEqual(self.said([0.1, -4.0, 0.1, -4.0, 0.1]), [])
+        self.assertEqual(self.said([0.1, 40.0, 0.1]), ["0:06-0:12 plays 40 ms early"])
+
+    def test_the_wide_search(self):
+        none = [0.0] + [None] * 7 + [0.0]
+        self.assertEqual(self.said(none), ["0:06-0:42 no shared sound to check it by"])
+        at = [9.0 + 5 * i for i in range(7)]
+        self.assertEqual(self.said(none, verify={"searched": [[c, 2000.0] for c in at]}),
+                         ["0:06-0:42 plays 2.00 s late"])
+        self.assertEqual(self.said(none, verify={"searched": [[at[3], 0.1]]}), [])   # in place
+        self.assertEqual(self.said(none, verify={"silent": at}), [])
+        seg = [{"ref_start": 0.0, "ref_end": 60.0}]                  # in place on both sides
+        self.assertEqual(self.said(none, segments=seg), [])
+        self.assertEqual(self.said(none, segments=[{"ref_start": 8.0, "ref_end": 60.0}]),
+                         ["0:06-0:42 no shared sound to check it by"])
+
+    def test_low_coverage_lists_the_gaps(self):
+        gaps = [{"start": 60.0, "end": 61.0}, {"start": 3700.0, "end": 3720.0}]
+        self.assertEqual(self.said([0.0], coverage_pct=90.0, gaps=gaps), ["1:01:40-1:02:00 no dub"])
+        self.assertEqual(self.said([0.0], coverage_pct=97.0, gaps=gaps), [])
+
+    def test_wide_window(self):
+        rng = np.random.default_rng(0)
+        ref = rng.normal(0, 0.1, 60 * 16000).astype(np.float32)
+        late = np.concatenate([np.zeros(32000, np.float32), ref[:-32000]])
+        self.assertAlmostEqual(review.wide_window(ref, late, 30.0), 2.0, places=3)
+        self.assertAlmostEqual(review.wide_window(late, ref, 30.0), -2.0, places=3)
+        self.assertAlmostEqual(review.wide_window(ref, late, 50.0), 2.0, places=3)   # near the end
+        self.assertIsNone(review.wide_window(ref, rng.normal(0, 0.1, len(ref)).astype(np.float32), 30.0))
 
 
 class FakeJob:

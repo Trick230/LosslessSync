@@ -21,7 +21,7 @@ from ..audio import media, wavio
 from ..audio.render import render
 from ..audio.wavio import read_info
 from ..stretch import signalsmith, stems, wsola
-from . import bridge, cuts, enhance, gaps, respeed, segments, speed
+from . import bridge, cuts, enhance, gaps, respeed, review, segments, speed
 from .features import ANA_SR, feature_energies, features, pmap, postprocess
 
 SPEED_ALIASES = {"pal": 1001 / 960, "pal24": 25 / 24, "ntsc": 960 / 1001, "1": 1.0, "none": 1.0}
@@ -587,6 +587,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                                       ref_rest16=ref_rest16)
             del rest16, ref_rest16
             v = report["verify"]
+            v["searched"] = review.search_unmeasured(ref16, out16, v["points"])
+            v["silent"] = review.silent(ref16, out16, v["points"])
             if v.get("measured"):
                 on_rest = (f" ({v['measured_on_rest']} on the source without its vocals)"
                            if v.get("measured_on_rest") else "")
@@ -597,6 +599,11 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             if um:
                 log(f"  not measurable (too little shared sound): {len(um)} stretch(es), "
                     f"{sum(b - a for a, b in um):.0f} s in all")
+            todo = review.review(report)
+            for x in todo:
+                log(f"  listen: {review.describe(x)}")
+            if not todo:
+                log("  nothing to listen to")
         except BaseException:
             futures_wait([enc])     # no encoder left writing behind the error
             if enc.exception() is None and os.path.exists(out_path):
