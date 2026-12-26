@@ -139,14 +139,18 @@ def cmd_cache(args):
     print(show.cache(args.action == "clear"))
 
 
+def separate_there(args) -> None:
+    """--separate-at, for the helper Python, which may run in another folder."""
+    if args.separate_at:
+        os.environ.update(LLS_SEPARATE_AT=str(Folder(args.separate_at)), LLS_ENV="cloud")
+
+
 def voices_ready(args) -> None:
     """Refuses before the long work what needs the separated voices when nothing here separates."""
     why = ("--fill me" if args.fill == "me" else "--enhance" if args.enhance
            else "--keep-engine stems" if args.pitch == "keep" and args.keep_engine == "stems" else "")
     ready = (args.ext_python or os.environ.get("LOSSLESSSYNC_EXT_PYTHON") or os.path.isfile(venv_python("venv-sep"))
              or importlib.util.find_spec("soundfile"))
-    if args.separate_at:      # the helper Python reads these
-        os.environ.update(LLS_SEPARATE_AT=args.separate_at, LLS_ENV="cloud")
     if why and not ready:
         how = "--cloud" if args.separate_at else "--stems"
         saved = " (saved: lls config)" if args.saved else ""
@@ -203,6 +207,7 @@ def _by_words(role: str, path: str, want, langs) -> int | None:
 def cmd_sync(args):
     if not args.output and not args.analyze_only:
         sys.exit("error: -o/--output is required (or use --analyze-only)")
+    separate_there(args)
     if not args.progress:
         use_saved(args, os.path.splitext(args.output or "")[1][1:].lower())
         if not args.analyze_only:
@@ -249,6 +254,7 @@ def cmd_batch(args):
         return
     if not args.out_dir:
         sys.exit("error: --out-dir is required")
+    separate_there(args)
     words = {"ref": args.ref_track, "src": args.src_track}
     if any(isinstance(w, str) for w in words.values()):
         track_map = track_map or {r: {"kind": None, "files": {}} for r in words}

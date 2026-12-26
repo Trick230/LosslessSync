@@ -1153,6 +1153,15 @@ class Storage(unittest.TestCase):
         self.assertEqual(self.ask(separate), b"audiom.ckpt")
         self.assertEqual(self.there("queue"), [".claims"])
 
+    def test_queue_named_from_another_folder(self):
+        ns = types.SimpleNamespace(separate_at="queue")
+        with mock.patch.dict(os.environ):
+            cli.separate_there(ns)
+            self.assertEqual(os.environ["LLS_SEPARATE_AT"], os.path.abspath("queue"))
+            ns.separate_at = "far:queue"
+            cli.separate_there(ns)
+            self.assertEqual(os.environ["LLS_SEPARATE_AT"], "far:queue")
+
     def test_worker_failure(self):
         with self.assertRaisesRegex(storage.StorageError, "no memory"):
             self.ask(RuntimeError("no memory"))
