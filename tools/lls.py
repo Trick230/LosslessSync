@@ -497,12 +497,16 @@ def setup_dsp() -> None:
         say("WARNING: no lls-dsp: the Python fallback is slower (lls setup --dev builds it)")
 
 
-def rust_env() -> dict:
+def rust_env(install: bool = False) -> dict:
+    """The environment for cargo: .lls's Rust when it is there (or being installed), else the
+    system's with its own homes (a rustup cargo finds no toolchain in an empty RUSTUP_HOME)."""
     env = dict(os.environ)
     rust = os.path.join(LOCAL, "rust")
-    env.update(RUSTUP_HOME=os.path.join(rust, "rustup"), CARGO_HOME=os.path.join(rust, "cargo"),
-               CARGO_TARGET_DIR=os.path.join(LOCAL, "cargo-target"))
-    path = [os.path.join(rust, "cargo", "bin")]
+    env["CARGO_TARGET_DIR"] = os.path.join(LOCAL, "cargo-target")
+    path = []
+    if install or os.path.isfile(os.path.join(rust, "cargo", "bin", "cargo" + EXE)):
+        env.update(RUSTUP_HOME=os.path.join(rust, "rustup"), CARGO_HOME=os.path.join(rust, "cargo"))
+        path.append(os.path.join(rust, "cargo", "bin"))
     mingw = os.environ.get("LLS_MINGW") or os.path.join(LOCAL, "mingw64", "bin")
     if WIN and os.path.isdir(mingw):         # a GCC + libclang for the signalsmith feature
         path.append(mingw)
@@ -539,7 +543,7 @@ def setup_rust() -> None:
     os.chmod(init, 0o755)
     # the GNU host on Windows x64 links with MinGW: no Visual Studio needed (ARM64 needs it)
     args = ["-y", "--no-modify-path", "--profile", "minimal", "--default-host", triple]
-    if subprocess.call([init, *args], env=rust_env()):
+    if subprocess.call([init, *args], env=rust_env(install=True)):
         raise Fail("rustup-init failed")
 
 
