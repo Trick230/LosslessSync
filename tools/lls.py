@@ -809,9 +809,8 @@ def relocate() -> None:
 def soxr_wheel(spy: str) -> str:
     """The Windows ARM soxr wheel for the stems Python, in .lls/<platform>/cache/wheels: CI's from
     the project's Drive, else built here."""
-    tag = "cp" + SEP_PY.replace(".", "")
     d = os.path.join(LOCAL, "cache", "wheels")
-    whl = os.path.join(d, f"soxr-{SOXR.partition('==')[2]}-{tag}-{tag}-win_arm64.whl")
+    whl = os.path.join(d, f"soxr-{SOXR.partition('==')[2]}-cp312-abi3-win_arm64.whl")
     if os.path.isfile(whl):
         return whl
     os.makedirs(d, exist_ok=True)
