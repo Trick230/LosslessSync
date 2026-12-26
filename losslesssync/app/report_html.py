@@ -14,7 +14,8 @@ CSS = """
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,Segoe UI,sans-serif}
 main{max-width:1100px;margin:0 auto;padding:20px 16px 48px}
 h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:28px 0 8px}
-.mut{color:var(--mut)}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--drop)}
+.mut{color:var(--mut)}.row{display:flex;flex-wrap:wrap;gap:2px 24px}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--drop)}
 .kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:16px 0}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
 .kpi b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
@@ -24,7 +25,7 @@ table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 th,td{text-align:left;padding:4px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 th{color:var(--mut);font-weight:500;font-size:12px}
 td.n,th.n{text-align:right}
-ul{margin:0;padding-left:20px}
+ul{margin:0;padding:0;list-style:none}
 svg{display:block;width:100%;height:auto}
 svg text{fill:var(--mut);font-size:11px}
 .legend span{display:inline-block;width:10px;height:10px;border-radius:2px;margin:0 4px 0 12px;
@@ -177,10 +178,10 @@ def episode_page(r: dict, p95_ms: float = 1.0) -> str:
             ("gaps", str(len(r.get("gaps", [])))),
             ("dropouts", str(len(r.get("dropouts") or [])))]
     b = [f"<h1>{_e(name)}</h1>",
-         f"<div class=mut>reference {_e(os.path.basename(r.get('reference', '')))} "
-         f"(a:{r.get('reference_track')}) · source {_e(os.path.basename(r.get('source', '')))} "
-         f"(a:{r.get('source_track')}) · speed ×{r.get('speed', 0):.7f} "
-         f"({_e(r.get('speed_fraction'))}) · mode {_e(mode)}</div>",
+         f"<div class='mut row'><span>reference {_e(os.path.basename(r.get('reference', '')))} "
+         f"(a:{r.get('reference_track')})</span><span>source {_e(os.path.basename(r.get('source', '')))} "
+         f"(a:{r.get('source_track')})</span><span>speed ×{r.get('speed', 0):.7f} "
+         f"({_e(r.get('speed_fraction'))})</span><span>mode {_e(mode)}</span></div>",
          "<div class=kpis>" + "".join(f"<div class=kpi><b>{val}</b><span>{k}</span></div>"
                                       for k, val in kpis) + "</div>"]
     items = review_items(r, p95_ms)
@@ -238,9 +239,9 @@ def batch_index(summary: dict, out_dir: str) -> str:
     n_err = sum(e["status"] == "error" for e in eps)
     n_chk = sum(bool(e.get("check")) for e in eps)
     b = ["<h1>Batch report</h1>",
-         f"<div class=mut>{len(eps)} episode(s) · {n_err} error(s) · "
-         f"{len(eps) - n_chk} OK · {n_chk} to review · "
-         f"{summary.get('seconds', 0):.0f} s</div>"]
+         "<div class='mut row'>" + "".join(f"<span>{x}</span>" for x in (
+             f"{len(eps)} episodes", f"{len(eps) - n_chk} OK", f"{n_chk} to review",
+             *([f"{n_err} failed"] if n_err else []), f"{summary.get('seconds', 0):.0f} s")) + "</div>"]
     if summary.get("warnings"):
         b.append("<h2>Warnings</h2><div class=box><ul>"
                  + "".join(f"<li>{_e(w)}</li>" for w in summary["warnings"]) + "</ul></div>")

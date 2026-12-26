@@ -606,8 +606,9 @@ pub fn status_text(state: &str, progress: f32, episode: &str, stage: &str, secon
     match state {
         "ready" => String::new(),
         "running" => {
-            let ep = if episode.is_empty() { String::new() } else { format!("{episode} · ") };
-            format!("{}% · {ep}{} · {seconds} s", (progress * 100.0).round(), stage_text(stage))
+            // em spaces between the parts
+            let ep = if episode.is_empty() { String::new() } else { format!("{episode}\u{2003}") };
+            format!("{}%\u{2003}{ep}{}\u{2003}{seconds} s", (progress * 100.0).round(), stage_text(stage))
         }
         "cancelled" => "Cancelled".into(),
         "done" => format!("Done in {seconds} s"),
@@ -716,8 +717,8 @@ mod tests {
     #[test]
     fn the_status_line() {
         assert_eq!(status_text("ready", 0.0, "", "", 0), "");
-        assert_eq!(status_text("running", 0.426, "", "anchors", 7), "43% · Finding matches · 7 s");
-        assert_eq!(status_text("running", 0.5, "s1e1", "zzz", 0), "50% · s1e1 · zzz · 0 s");
+        assert_eq!(status_text("running", 0.426, "", "anchors", 7), "43%\u{2003}Finding matches\u{2003}7 s");
+        assert_eq!(status_text("running", 0.5, "s1e1", "zzz", 0), "50%\u{2003}s1e1\u{2003}zzz\u{2003}0 s");
         assert_eq!(status_text("done", 1.0, "", "", 12), "Done in 12 s");
         assert_eq!(status_text("need-files", 0.0, "", "", 0), "Choose the reference and the dub");
         assert_eq!(status_text("anything else", 0.0, "", "", 0), "Failed");
