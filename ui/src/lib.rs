@@ -2,5 +2,4 @@
 pub mod core;
 pub mod editor;
 pub mod fit;
-pub mod i18n;
 pub mod run;

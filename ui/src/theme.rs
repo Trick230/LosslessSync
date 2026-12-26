@@ -150,6 +150,16 @@ pub fn apply_caption(window: &Window, cx: &App) {
 #[cfg(not(windows))]
 pub fn apply_caption(_window: &Window, _cx: &App) {}
 
+/// The window's font: Segoe UI (Variable Text when installed) on Windows, else the system's.
+pub fn ui_font() -> Option<&'static str> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let windir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".into());
+    let variable = std::path::Path::new(&windir).join("Fonts").join("SegUIVar.ttf").exists();
+    Some(if variable { "Segoe UI Variable Text" } else { "Segoe UI" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

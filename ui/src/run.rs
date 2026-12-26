@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::core::{self, Options, SettingsFile};
-use crate::i18n;
 
 const LOG_MAX: usize = 400_000; // characters of log kept (the status line reads it)
 pub const LOG_SHOWN: usize = 300; // lines the window gets
@@ -583,59 +582,44 @@ pub fn start_run(o: &Options, root: &Path, file: &SettingsFile, track_map: Optio
 }
 
 /// The window's word for a pipeline stage; one it does not know is shown as it is.
-pub fn stage_with(tr: impl Fn(&'static str) -> &'static str, stage: &str) -> String {
+pub fn stage_text(stage: &str) -> String {
     let text = match stage {
-        "start" => tr("Starting"),
-        "decode" => tr("Decoding"),
-        "speed" => tr("Detecting the speed"),
-        "anchors" => tr("Finding matches"),
-        "correct" => tr("Correcting the speed"),
-        "fine" => tr("Fine-tuning the sync"),
-        "dropouts" => tr("Looking for dropouts"),
-        "render" => tr("Building the track"),
-        "verify" => tr("Checking the result"),
-        "encode" => tr("Encoding"),
-        "done" | "ok" => tr("Done"),
-        "error" => tr("Failed"),
+        "start" => "Starting",
+        "decode" => "Decoding",
+        "speed" => "Detecting the speed",
+        "anchors" => "Finding matches",
+        "correct" => "Correcting the speed",
+        "fine" => "Fine-tuning the sync",
+        "dropouts" => "Looking for dropouts",
+        "render" => "Building the track",
+        "verify" => "Checking the result",
+        "encode" => "Encoding",
+        "done" | "ok" => "Done",
+        "error" => "Failed",
         other => return other.to_string(),
     };
     text.to_string()
 }
 
-pub fn stage_text(stage: &str) -> String {
-    stage_with(i18n::tr, stage)
-}
-
 /// The status line for a state ("ready": nothing).
-pub fn status_with(
-    tr: impl Fn(&'static str) -> &'static str + Copy,
-    state: &str,
-    progress: f32,
-    episode: &str,
-    stage: &str,
-    seconds: i32,
-) -> String {
+pub fn status_text(state: &str, progress: f32, episode: &str, stage: &str, seconds: i32) -> String {
     match state {
         "ready" => String::new(),
         "running" => {
             let ep = if episode.is_empty() { String::new() } else { format!("{episode} · ") };
-            format!("{}% · {ep}{} · {seconds} s", (progress * 100.0).round(), stage_with(tr, stage))
+            format!("{}% · {ep}{} · {seconds} s", (progress * 100.0).round(), stage_text(stage))
         }
-        "cancelled" => tr("Cancelled").into(),
-        "done" => tr("Done in {} s").replacen("{}", &seconds.to_string(), 1),
-        "errors" => tr("Finished with errors: see the report").into(),
-        "need-files" => tr("Choose the reference and the dub").into(),
-        "need-folders" => tr("Choose the reference and output folders").into(),
-        "same-file" => tr("The output cannot be one of the input files").into(),
-        "no-write" => tr("Cannot write to the output folder").into(),
-        "no-setup" => tr("Run “lls setup” in the LosslessSync folder first").into(),
-        "no-start" => tr("Could not start the sync").into(),
-        _ => tr("Failed").into(),
+        "cancelled" => "Cancelled".into(),
+        "done" => format!("Done in {seconds} s"),
+        "errors" => "Finished with errors: see the report".into(),
+        "need-files" => "Choose the reference and the dub".into(),
+        "need-folders" => "Choose the reference and output folders".into(),
+        "same-file" => "The output cannot be one of the input files".into(),
+        "no-write" => "Cannot write to the output folder".into(),
+        "no-setup" => "Run “lls setup” in the LosslessSync folder first".into(),
+        "no-start" => "Could not start the sync".into(),
+        _ => "Failed".into(),
     }
-}
-
-pub fn status_text(state: &str, progress: f32, episode: &str, stage: &str, seconds: i32) -> String {
-    status_with(i18n::tr, state, progress, episode, stage, seconds)
 }
 
 /// A plain "done" of one episode has nothing to add; everything else keeps its detail.
@@ -696,10 +680,6 @@ pub fn clear_cache(root: &Path, running: bool) -> usize {
 mod tests {
     use super::*;
 
-    fn id(s: &'static str) -> &'static str {
-        s
-    }
-
     fn scratch(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("lls_ui_run_{name}_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -735,14 +715,14 @@ mod tests {
 
     #[test]
     fn the_status_line() {
-        assert_eq!(status_with(id, "ready", 0.0, "", "", 0), "");
-        assert_eq!(status_with(id, "running", 0.426, "", "anchors", 7), "43% · Finding matches · 7 s");
-        assert_eq!(status_with(id, "running", 0.5, "s1e1", "zzz", 0), "50% · s1e1 · zzz · 0 s");
-        assert_eq!(status_with(id, "done", 1.0, "", "", 12), "Done in 12 s");
-        assert_eq!(status_with(id, "need-files", 0.0, "", "", 0), "Choose the reference and the dub");
-        assert_eq!(status_with(id, "anything else", 0.0, "", "", 0), "Failed");
-        assert_eq!(stage_with(id, "ok"), "Done");
-        assert_eq!(stage_with(id, "unknown"), "unknown");
+        assert_eq!(status_text("ready", 0.0, "", "", 0), "");
+        assert_eq!(status_text("running", 0.426, "", "anchors", 7), "43% · Finding matches · 7 s");
+        assert_eq!(status_text("running", 0.5, "s1e1", "zzz", 0), "50% · s1e1 · zzz · 0 s");
+        assert_eq!(status_text("done", 1.0, "", "", 12), "Done in 12 s");
+        assert_eq!(status_text("need-files", 0.0, "", "", 0), "Choose the reference and the dub");
+        assert_eq!(status_text("anything else", 0.0, "", "", 0), "Failed");
+        assert_eq!(stage_text("ok"), "Done");
+        assert_eq!(stage_text("unknown"), "unknown");
     }
 
     #[test]

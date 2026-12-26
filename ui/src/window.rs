@@ -8,13 +8,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    actions, div, prelude::*, px, relative, size, AnyElement, App, Bounds, Context, Div, Entity, ExternalPaths, FocusHandle, Font, KeyBinding,
-    KeyDownEvent, SharedString, Subscription, Task, TextRun, TitlebarOptions, Window, WindowBounds, WindowOptions,
+    actions, div, prelude::*, px, relative, size, AnyElement, App, Bounds, Context, Div, Entity, ExternalPaths, FocusHandle, KeyBinding,
+    KeyDownEvent, SharedString, Subscription, Task, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use lls_ui::core::{self, DialogKind, Field, Listing, Options, Overrides, SettingsFile, Sig, Track, MEDIA};
 use lls_ui::fit;
-use lls_ui::i18n::{self, tr};
 use lls_ui::run::{self, Run};
 
 use crate::theme::{self, Theme};
@@ -138,7 +137,7 @@ impl MainWindow {
         });
         let (cache_used, cache_has) = run::cache_usage(&root);
         let mut this = MainWindow {
-            font: i18n::ui_font(i18n::code(options.language)),
+            font: theme::ui_font(),
             dub_base: options.src_file.clone(),
             options,
             file,
@@ -556,7 +555,7 @@ impl MainWindow {
         cx.spawn_in(window, async move |this, cx| {
             let picked = match d.kind {
                 DialogKind::Open => {
-                    dialog.add_filter(tr("Audio or video"), &MEDIA).add_filter(tr("All files"), &["*"]).pick_file().await
+                    dialog.add_filter("Audio or video", &MEDIA).add_filter("All files", &["*"]).pick_file().await
                 }
                 DialogKind::Save { ext, name } => dialog.add_filter(ext.to_uppercase(), &[ext]).set_file_name(name).save_file().await,
                 DialogKind::Folder => dialog.pick_folder().await,
@@ -624,18 +623,17 @@ impl MainWindow {
 
         let head = row()
             .flex_none()
-            .child(Btn::new("back", tr("Back")).focus(&self.back_focus).on_click(move |window, cx| {
+            .child(Btn::new("back", "Back").focus(&self.back_focus).on_click(move |window, cx| {
                 t.update(cx, |t, cx| t.close_settings(window, cx)).ok();
             }))
-            .child(tr("Settings"))
+            .child("Settings")
             .into_any_element();
 
         let t = this.downgrade();
-        let t2 = this.downgrade();
-        let appearance = Section::new(tr("Appearance"))
+        let appearance = Section::new("Appearance")
             .child(
-                row().child(caption(tr("Theme").into())).child(
-                    Dropdown::new("theme", tr("Theme"), names(&[tr("System"), tr("Light"), tr("Dark")]), o.theme.max(0) as usize)
+                row().child(caption("Theme".into())).child(
+                    Dropdown::new("theme", "Theme", names(&["System", "Light", "Dark"]), o.theme.max(0) as usize)
                         .width(200.)
                         .min_width(120.)
                         .on_select(move |i, window, cx| {
@@ -649,54 +647,32 @@ impl MainWindow {
                             .ok();
                         }),
                 ),
-            )
-            .child(
-                row().child(caption(tr("Language").into())).child(
-                    Dropdown::new(
-                        "language",
-                        tr("Language"),
-                        i18n::LANGUAGES.iter().map(|l| SharedString::from(l.1)).collect(),
-                        o.language.max(0) as usize,
-                    )
-                    .width(200.)
-                    .min_width(120.)
-                    .on_select(move |i, _, cx| {
-                        t2.update(cx, |t, cx| {
-                            t.options.language = i as i32;
-                            i18n::set_language(i as i32);
-                            t.font = i18n::ui_font(i18n::code(i as i32));
-                            t.save();
-                            cx.notify();
-                        })
-                        .ok();
-                    }),
-                ),
             );
 
         let t = this.downgrade();
-        let voices = Section::new(tr("Voice separation"))
+        let voices = Section::new("Voice separation")
             .child(div().flex().flex_row().child(
-                CheckBox::new("stem-cache", tr("Keep separated voices for faster repeats"), o.stem_cache)
+                CheckBox::new("stem-cache", "Keep separated voices for faster repeats", o.stem_cache)
                     .enabled(!running)
                     .on_change(setter(&this, |o, v| o.stem_cache = v)),
             ))
             .child(
                 row()
-                    .child(div().flex_none().child(tr("Cache size (GB)")))
+                    .child(div().flex_none().child("Cache size (GB)"))
                     .child(
-                        Stepper::new("stem-cache-gb", tr("Cache size (GB)"), o.stem_cache_gb, 1, 1000)
+                        Stepper::new("stem-cache-gb", "Cache size (GB)", o.stem_cache_gb, 1, 1000)
                             .enabled(o.stem_cache && !running)
                             .on_change(setter(&this, |o, v: i32| o.stem_cache_gb = v)),
                     )
-                    .child(caption(tr("In use: {} GB").replacen("{}", &self.cache_used, 1).into()).text_color(c.dim))
-                    .child(Btn::new("clear-cache", tr("Clear cache")).enabled(!running && self.cache_has).on_click(move |_, cx| {
+                    .child(caption(format!("In use: {} GB", self.cache_used).into()).text_color(c.dim))
+                    .child(Btn::new("clear-cache", "Clear cache").enabled(!running && self.cache_has).on_click(move |_, cx| {
                         t.update(cx, |t, cx| t.clear_cache(cx)).ok();
                     })),
             );
 
-        let about = Section::new(tr("About"))
-            .child(row().child(caption("LosslessSync".into())).child(div().text_color(c.dim).child(tr("MIT license"))))
-            .child(div().text_color(c.dim).child(tr("Syncs a dub to the original release.")));
+        let about = Section::new("About")
+            .child(row().child(caption("LosslessSync".into())).child(div().text_color(c.dim).child("MIT license")))
+            .child(div().text_color(c.dim).child("Syncs a dub to the original release."));
 
         vec![head, ScrollView::new("settings-sections").child(appearance).child(voices).child(about).into_any_element()]
     }
@@ -717,16 +693,8 @@ fn setter<T: 'static>(
     }
 }
 
-/// The width of a text in the window's font (the captions' column).
-fn measure(window: &Window, font: Option<&'static str>, text: &str) -> gpui::Pixels {
-    let style = window.text_style();
-    let mut f: Font = style.font();
-    if let Some(family) = font {
-        f.family = family.into();
-    }
-    let run = TextRun { len: text.len(), font: f, color: style.color, background_color: None, underline: None, strikethrough: None };
-    window.text_system().shape_line(SharedString::from(text.to_string()), px(13.), &[run], None).width
-}
+/// The captions' column.
+const LEAD: f32 = 110.;
 
 impl Render for MainWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -737,28 +705,22 @@ impl Render for MainWindow {
         let stems = o.pitch == 0 && o.engine == 0; // only "keep" uses the engine
         let folder = o.mode == 1;
         let names = |v: &[&'static str]| -> Vec<SharedString> { v.iter().map(|s| SharedString::from(*s)).collect() };
-        let fills = names(&[tr("Reference music and effects"), tr("Reference audio, with dialogue"), tr("Silence")]);
-        let speeds = names(&[tr("Automatic"), tr("NTSC / film (23.976 fps)"), tr("Film (24 fps)"), "PAL (25 fps)"]);
-        let engines = names(&[tr("Separate the voice (stems)"), "Signalsmith", "WSOLA", "Rubber Band"]);
-        let bits = if o.format == 0 { names(&["16 bit", "24 bit"]) } else { names(&["16 bit", "24 bit", tr("32-bit float")]) };
-        let rates = names(&[tr("Same as the dub"), "44.1 kHz", "48 kHz", "96 kHz"]);
+        let fills = names(&["Reference music and effects", "Reference audio, with dialogue", "Silence"]);
+        let speeds = names(&["Automatic", "NTSC / film (23.976 fps)", "Film (24 fps)", "PAL (25 fps)"]);
+        let engines = names(&["Separate the voice (stems)", "Signalsmith", "WSOLA", "Rubber Band"]);
+        let bits = if o.format == 0 { names(&["16 bit", "24 bit"]) } else { names(&["16 bit", "24 bit", "32-bit float"]) };
+        let rates = names(&["Same as the dub", "44.1 kHz", "48 kHz", "96 kHz"]);
         let row = || div().flex().flex_row().items_center().gap(px(8.));
-        // the captions' column: as wide as the longest one in the language
-        let captions = [
-            tr("Reference"), tr("Dub"), tr("Output"), tr("Audio track"), tr("Pitch"), tr("Missing parts"), tr("Reference speed"),
-            tr("Dub speed"), tr("Bit depth"),
-        ];
-        let lead_w = captions.iter().fold(px(80.), |w, t| w.max(measure(window, self.font, t))) + px(8.);
-        let lead = |text: &'static str| div().flex_none().w(lead_w).whitespace_nowrap().text_color(c.dim).child(text);
+        let lead = |text: &'static str| div().flex_none().w(px(LEAD)).whitespace_nowrap().text_color(c.dim).child(text);
         let cap = |text: &'static str| div().flex_none().whitespace_nowrap().text_color(c.dim).child(text);
-        let indent = || div().flex_none().w(lead_w);
+        let indent = || div().flex_none().w(px(LEAD));
 
         // a caption, a text box and its Browse button; the output's has the format before the box
         let mut path_row = |field: Field, label: &'static str, hint: &'static str, id: &'static str, format: Option<Dropdown>| {
             let b = self.boxes[slot(field)].clone();
             b.update(cx, |t, _| t.configure(label.into(), hint.into(), !running));
             let t = this.downgrade();
-            row().child(lead(label)).children(format).child(b).child(Btn::new(id, tr("Browse...")).enabled(!running).on_click(move |window, cx| {
+            row().child(lead(label)).children(format).child(b).child(Btn::new(id, "Browse...").enabled(!running).on_click(move |window, cx| {
                 t.update(cx, |t, cx| t.browse(field, window, cx)).ok();
             }))
         };
@@ -777,8 +739,8 @@ impl Render for MainWindow {
         let track_row = |role: usize| {
             let tracks = &self.tracks[role];
             let first = match tracks.iter().find(|t| t.auto) {
-                Some(t) => format!("{}: {}", tr("Automatic"), t.label()),
-                None => tr("Automatic").to_string(),
+                Some(t) => format!("{}: {}", "Automatic", t.label()),
+                None => "Automatic".to_string(),
             };
             let chosen = if role == 0 { o.ref_track } else { o.src_track };
             // no list (file unavailable, probe failed): the chosen number alone, so it can be seen and reset
@@ -788,8 +750,8 @@ impl Render for MainWindow {
             };
             let items: Vec<SharedString> = std::iter::once(first).chain(labels).map(SharedString::from).collect();
             let index = chosen.and_then(|v| ids.iter().position(|a| *a == v)).map_or(0, |i| i + 1);
-            row().child(lead(tr("Audio track"))).child(
-                Dropdown::new(["ref-track", "src-track"][role], tr("Audio track"), items, index)
+            row().child(lead("Audio track")).child(
+                Dropdown::new(["ref-track", "src-track"][role], "Audio track", items, index)
                     .stretch(120.)
                     .enabled(!running)
                     .on_select(setter(&this, move |o, i: usize| {
@@ -812,10 +774,10 @@ impl Render for MainWindow {
                 labels.push(c.label());
                 sigs.push(c.clone());
             }
-            let items: Vec<SharedString> = std::iter::once(tr("Automatic").to_string()).chain(labels).map(SharedString::from).collect();
+            let items: Vec<SharedString> = std::iter::once("Automatic".to_string()).chain(labels).map(SharedString::from).collect();
             let index = chosen.as_ref().and_then(|c| sigs.iter().position(|s| s == c)).map_or(0, |i| i + 1);
-            row().child(lead(tr("Audio track"))).child(
-                Dropdown::new(["batch-ref-track", "batch-src-track"][role], tr("Audio track"), items, index)
+            row().child(lead("Audio track")).child(
+                Dropdown::new(["batch-ref-track", "batch-src-track"][role], "Audio track", items, index)
                     .stretch(120.)
                     .enabled(!running)
                     .on_select(setter(&this, move |o, i: usize| {
@@ -836,14 +798,14 @@ impl Render for MainWindow {
                 .h(px(theme::HEIGHT))
                 .flex_none()
                 .child(div().flex_none().w(px(70.)).truncate().child(r.key.clone()))
-                .child(div().flex_none().w(px(90.)).truncate().child(if role == 0 { tr("Reference") } else { tr("Dub") }));
+                .child(div().flex_none().w(px(90.)).truncate().child(if role == 0 { "Reference" } else { "Dub" }));
             if !r.error.is_empty() {
                 // the file could not be probed: the run will fail on it alone
                 return head.child(div().flex_1().min_w_0().truncate().text_color(c.warn).child(r.error.clone()));
             }
             head
                 .child(
-                    Dropdown::new(format!("check-{}-{}", r.ep, role), tr("Episodes to check"), labels, index).stretch(120.).enabled(!running).on_select(
+                    Dropdown::new(format!("check-{}-{}", r.ep, role), "Episodes to check", labels, index).stretch(120.).enabled(!running).on_select(
                         move |i, _, cx| {
                             t.update(cx, |t, cx| {
                                 if let Some(tr) = tracks.get(i) {
@@ -863,7 +825,7 @@ impl Render for MainWindow {
         };
 
         let t = this.downgrade();
-        let format = Dropdown::new("format", tr("Format"), names(&["FLAC", "WAV"]), o.format.max(0) as usize)
+        let format = Dropdown::new("format", "Format", names(&["FLAC", "WAV"]), o.format.max(0) as usize)
             .width(84.)
             .min_width(84.)
             .enabled(!running)
@@ -876,27 +838,27 @@ impl Render for MainWindow {
                 .ok();
             });
         let (ref_hint, src_hint, out_hint) = if folder {
-            (tr("Folder with the original episodes"), tr("Same folder (EN/PT in the names)"), tr("Folder for the results"))
+            ("Folder with the original episodes", "Same folder (EN/PT in the names)", "Folder for the results")
         } else {
-            (tr("The original release"), tr("The recording to sync"), tr("Next to the dub"))
+            ("The original release", "The recording to sync", "Next to the dub")
         };
         let group = || div().flex().flex_col().gap(px(8.));
         let files = group()
-            .child(takes("ref-row", f_ref, path_row(f_ref, tr("Reference"), ref_hint, "browse-ref", None)))
+            .child(takes("ref-row", f_ref, path_row(f_ref, "Reference", ref_hint, "browse-ref", None)))
             .when(!folder && show_row(0), |d| d.child(track_row(0)))
             .when(folder && show_frow(0), |d| d.child(folder_row(0)))
-            .child(takes("dub-row", f_src, path_row(f_src, tr("Dub"), src_hint, "browse-src", None)))
+            .child(takes("dub-row", f_src, path_row(f_src, "Dub", src_hint, "browse-src", None)))
             .when(!folder && show_row(1), |d| d.child(track_row(1)))
             .when(folder && show_frow(1), |d| d.child(folder_row(1)))
-            .child(path_row(f_out, tr("Output"), out_hint, "browse-out", Some(format)));
+            .child(path_row(f_out, "Output", out_hint, "browse-out", Some(format)));
 
         let voices = stems || o.fill == 0 || o.enhance; // what needs the separated voices
         let options = group()
             .child(
                 row()
-                    .child(lead(tr("Pitch")))
+                    .child(lead("Pitch"))
                     .child(
-                        Radios::new("pitch", tr("Pitch"), tr("Restore"), tr("Keep"), o.pitch)
+                        Radios::new("pitch", "Pitch", "Restore", "Keep", o.pitch)
                             .reversed(true)
                             .enabled(!running)
                             .on_change(setter(&this, |o, v: i32| o.pitch = v)),
@@ -904,7 +866,7 @@ impl Render for MainWindow {
                     // only a kept pitch uses the engine
                     .when(o.pitch == 0, |d| {
                         d.child(
-                            Dropdown::new("engine", tr("Engine"), engines, o.engine.max(0) as usize)
+                            Dropdown::new("engine", "Engine", engines, o.engine.max(0) as usize)
                                 .width(250.)
                                 .min_width(120.)
                                 .enabled(!running)
@@ -913,25 +875,25 @@ impl Render for MainWindow {
                     }),
             )
             .child(
-                row().child(lead(tr("Missing parts"))).child(
-                    Dropdown::new("fill", tr("Missing parts"), fills, o.fill.max(0) as usize)
+                row().child(lead("Missing parts")).child(
+                    Dropdown::new("fill", "Missing parts", fills, o.fill.max(0) as usize)
                         .width(250.)
                         .enabled(!running)
                         .on_select(setter(&this, |o, i: usize| o.fill = i as i32)),
                 ),
             )
             .child(row().child(indent()).child(
-                CheckBox::new("loudness", tr("Match the reference's loudness"), o.loudness)
+                CheckBox::new("loudness", "Match the reference's loudness", o.loudness)
                     .enabled(!running)
                     .on_change(setter(&this, |o, v| o.loudness = v)),
             ))
             .child(row().child(indent()).child(
-                CheckBox::new("enhance", tr("Enhance the dub's sound"), o.enhance)
+                CheckBox::new("enhance", "Enhance the dub's sound", o.enhance)
                     .enabled(!running)
                     .on_change(setter(&this, |o, v| o.enhance = v)),
             ))
             .when(voices && !self.stems_ready, |d| {
-                let text = tr("Separating the voice needs “lls setup --stems” first");
+                let text = "Separating the voice needs “lls setup --stems” first";
                 d.child(row().child(indent()).child(div().flex_1().min_w_0().text_color(c.warn).child(text)))
             });
 
@@ -940,7 +902,7 @@ impl Render for MainWindow {
         let set = {
             let base = Options::default();
             let mut set: Vec<String> = vec![];
-            for (name, v, was) in [(tr("Reference speed"), o.ref_speed, base.ref_speed), (tr("Dub speed"), o.dub_speed, base.dub_speed)] {
+            for (name, v, was) in [("Reference speed", o.ref_speed, base.ref_speed), ("Dub speed", o.dub_speed, base.dub_speed)] {
                 if v != was {
                     set.push(format!("{name}: {}", speeds.get(v.max(0) as usize).cloned().unwrap_or_default()));
                 }
@@ -951,10 +913,10 @@ impl Render for MainWindow {
                 }
             }
             if o.verify_deep && stems {
-                set.push(tr("Deep check").into());
+                set.push("Deep check".into());
             }
             if folder && o.jobs != base.jobs {
-                set.push(format!("{}: {}", tr("Episodes at the same time"), o.jobs));
+                set.push(format!("{}: {}", "Episodes at the same time", o.jobs));
             }
             set.join("\u{2003}")
         };
@@ -962,7 +924,7 @@ impl Render for MainWindow {
         let options = options.child(
             row()
                 .child(indent())
-                .child(Btn::new("advanced", tr("Advanced")).disclosure(advanced, widgets::chevron(!advanced, c.dim)).on_click(move |_, cx| {
+                .child(Btn::new("advanced", "Advanced").disclosure(advanced, widgets::chevron(!advanced, c.dim)).on_click(move |_, cx| {
                     t.update(cx, |t, cx| {
                         t.advanced = !t.advanced;
                         cx.notify();
@@ -973,16 +935,16 @@ impl Render for MainWindow {
         );
         let options = options.when(advanced, |d| {
             d.child(
-                row().child(lead(tr("Reference speed"))).child(
-                    Dropdown::new("ref-speed", tr("Reference speed"), speeds.clone(), o.ref_speed.max(0) as usize)
+                row().child(lead("Reference speed")).child(
+                    Dropdown::new("ref-speed", "Reference speed", speeds.clone(), o.ref_speed.max(0) as usize)
                         .width(250.)
                         .enabled(!running)
                         .on_select(setter(&this, |o, i: usize| o.ref_speed = i as i32)),
                 ),
             )
             .child(
-                row().child(lead(tr("Dub speed"))).child(
-                    Dropdown::new("dub-speed", tr("Dub speed"), speeds, o.dub_speed.max(0) as usize)
+                row().child(lead("Dub speed")).child(
+                    Dropdown::new("dub-speed", "Dub speed", speeds, o.dub_speed.max(0) as usize)
                         .width(250.)
                         .enabled(!running)
                         .on_select(setter(&this, |o, i: usize| o.dub_speed = i as i32)),
@@ -990,31 +952,31 @@ impl Render for MainWindow {
             )
             .child(
                 row()
-                    .child(lead(tr("Bit depth")))
+                    .child(lead("Bit depth"))
                     .child(
-                        Dropdown::new("bit-depth", tr("Bit depth"), bits, o.bit_depth.max(0) as usize)
+                        Dropdown::new("bit-depth", "Bit depth", bits, o.bit_depth.max(0) as usize)
                             .width(120.)
                             .enabled(!running)
                             .on_select(setter(&this, |o, i: usize| o.bit_depth = i as i32)),
                     )
-                    .child(cap(tr("Sample rate")))
+                    .child(cap("Sample rate"))
                     .child(
-                        Dropdown::new("sample-rate", tr("Sample rate"), rates, o.sample_rate.max(0) as usize)
+                        Dropdown::new("sample-rate", "Sample rate", rates, o.sample_rate.max(0) as usize)
                             .width(160.)
                             .enabled(!running)
                             .on_select(setter(&this, |o, i: usize| o.sample_rate = i as i32)),
                     ),
             )
             .when(folder, |d| {
-                d.child(row().child(indent()).child(cap(tr("Episodes at the same time"))).child(
-                    Stepper::new("jobs", tr("Episodes at the same time"), o.jobs, 1, 8)
+                d.child(row().child(indent()).child(cap("Episodes at the same time")).child(
+                    Stepper::new("jobs", "Episodes at the same time", o.jobs, 1, 8)
                         .enabled(!running)
                         .on_change(setter(&this, |o, v: i32| o.jobs = v)),
                 ))
             })
             // it checks what the separated voices hide
             .child(row().child(indent()).child(
-                CheckBox::new("verify-deep", tr("Deep check"), o.verify_deep)
+                CheckBox::new("verify-deep", "Deep check", o.verify_deep)
                     .enabled(!running && stems)
                     .on_change(setter(&this, |o, v| o.verify_deep = v)),
             ))
@@ -1045,7 +1007,7 @@ impl Render for MainWindow {
                 .items_center()
                 .justify_between()
                 .child(
-                    Radios::new("mode", "", tr("One episode"), tr("Folder"), o.mode)
+                    Radios::new("mode", "", "One episode", "Folder", o.mode)
                         .enabled(!running)
                         .on_change(move |v: i32, _, cx| {
                             t_mode
@@ -1061,7 +1023,7 @@ impl Render for MainWindow {
                         }),
                 )
                 .child(
-                    IconButton::new("settings", tr("Settings"))
+                    IconButton::new("settings", "Settings")
                         .glyph(widgets::gear(c.dim))
                         .focus_handle(self.gear_focus.clone())
                         .on_click(move |window, cx| {
@@ -1103,7 +1065,7 @@ impl Render for MainWindow {
                 let h = n.min(6) as f32 * (theme::HEIGHT + 8.) - 8.;
                 div().flex().flex_col().flex_none().h(px(h)).child(ScrollView::new("checks").children(checks.iter().map(check_row))).into_any_element()
             };
-            sections.child(Section::new(tr("Episodes to check")).child(list))
+            sections.child(Section::new("Episodes to check").child(list))
         };
         // the options stand a little apart from the files
         let sections = sections.child(options.pt(px(8.)));
@@ -1172,13 +1134,13 @@ impl Render for MainWindow {
                     })
                     .when(has_run || self.show_log, |d| {
                         let chevron = widgets::chevron(!self.show_log, c.dim);
-                        d.child(Btn::new("show-log", tr("Show log")).disclosure(self.show_log, chevron).on_click(move |_, cx| {
+                        d.child(Btn::new("show-log", "Show log").disclosure(self.show_log, chevron).on_click(move |_, cx| {
                             tw.update(cx, |t, cx| t.toggle_log(cx)).ok();
                         }))
                     })
                     .when(has_run && !running, |d| {
                         let t = this.downgrade();
-                        d.child(Btn::new("open-folder", tr("Open folder")).on_click(move |_, cx| {
+                        d.child(Btn::new("open-folder", "Open folder").on_click(move |_, cx| {
                             t.update(cx, |t, _| {
                                 let dir = t.live_run().and_then(|r| r.lock().unwrap().out_dir.clone());
                                 if let Some(d) = dir.filter(|d| d.is_dir()) {
@@ -1190,7 +1152,7 @@ impl Render for MainWindow {
                     })
                     .when(self.report_ready && !running, |d| {
                         let t = this.downgrade();
-                        d.child(Btn::new("open-report", tr("Open report")).on_click(move |_, cx| {
+                        d.child(Btn::new("open-report", "Open report").on_click(move |_, cx| {
                             t.update(cx, |t, _| {
                                 let p = t.live_run().and_then(|r| r.lock().unwrap().report.clone());
                                 if let Some(p) = p.filter(|p| p.is_file()) {
@@ -1201,7 +1163,7 @@ impl Render for MainWindow {
                         }))
                     })
                     .child(
-                        Btn::new("sync", if running { tr("Cancel") } else { tr("Sync") })
+                        Btn::new("sync", if running { "Cancel" } else { "Sync" })
                             .solid(!running)
                             .min_width(120.)
                             .on_click(move |window, cx| {
@@ -1286,7 +1248,6 @@ pub fn run(hidden: bool) {
     HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
     let root = core::repo_root();
     let (file, options) = SettingsFile::load(core::settings_path(&root));
-    i18n::set_language(options.language);
     let stems_ready = core::stems_ready(&root);
     let slot: Slot = Arc::default();
     let after = slot.clone();

@@ -96,17 +96,9 @@ while a run goes.
 Cancel stops the whole process tree and removes the run's temporary folder; the last choices are
 kept in `.lls/ui-settings.txt`.
 The gear button at the top right opens a full-window Settings page (Esc or Back closes
-it): the theme (system, light or dark), the language, the voice separation cache (on or off, its
+it): the theme (system, light or dark), the voice separation cache (on or off, its
 size limit in GB, the space in use and Clear cache, which deletes only the cache's own files and
 is disabled while a run goes) and About, which shows the program and its MIT license.
-
-It opens in English whatever the system's language; the language list in the Settings page has 23
-more, and the choice is kept. The translations have not been reviewed by native speakers, the
-Arabic one does not mirror the layout, and the engine's log and summary lines stay in English.
-Chinese, Japanese, Korean, Arabic and Hindi need a system font that covers them. To add a
-language, copy a `ui/lang/<code>/LC_MESSAGES/lls-ui.po`, translate its `msgstr` lines, add the
-code and the language's own name to `LANGUAGES` in `ui/src/i18n.rs` (and raise the count in
-its type), and run `lls ui-build` (the unit tests check that every file is complete).
 
 Build notes: on Linux the build needs a C compiler (`cc`) and the runtime libraries libxkbcommon,
 libxkbcommon-x11 and libxcb, installed but not their -dev packages. On Windows ARM64 it needs

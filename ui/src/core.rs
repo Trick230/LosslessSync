@@ -4,7 +4,6 @@ use std::collections::HashMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use crate::i18n::{self, LANGUAGES};
 
 pub const PITCH: [&str; 2] = ["keep", "resample"];
 // engines by name (no silent fallback), so the window says what runs; index 0 is the default
@@ -21,7 +20,6 @@ pub const FORMAT: [&str; 2] = ["flac", "wav"];
 /// Everything the window saves; the choices are indices into the tables above.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
-    pub language: i32, // index into LANGUAGES
     pub mode: i32,     // 0: one episode, 1: a folder (batch)
     pub ref_file: String,
     pub src_file: String,
@@ -52,7 +50,6 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Options {
-            language: 0,
             mode: 0,
             ref_file: String::new(),
             src_file: String::new(),
@@ -91,7 +88,6 @@ impl Options {
         let boolean = |k: &str| s.get(k).map(|v| v == "true");
         let text = |k: &str| s.get(k).cloned();
         let version = s.get("settings").and_then(|v| v.parse::<i32>().ok()).unwrap_or(0);
-        o.language = s.get("language").and_then(|v| LANGUAGES.iter().position(|(c, _)| c == v)).unwrap_or(0) as i32;
         if let Some(v) = int("mode", 2) { o.mode = v }
         if let Some(v) = text("ref-file") { o.ref_file = v }
         if let Some(v) = text("src-file") { o.src_file = v }
@@ -173,7 +169,6 @@ impl Options {
     /// The settings file's lines, in file order.
     fn to_text(&self) -> String {
         let s = [
-            ("language", i18n::code(self.language).to_string()),
             ("mode", self.mode.to_string()),
             ("ref-file", self.ref_file.clone()),
             ("src-file", self.src_file.clone()),
@@ -1249,7 +1244,6 @@ mod tests {
         let (file, first) = SettingsFile::load(path.clone());
         assert_eq!(first, Options::default());
         let o = Options {
-            language: 11,
             mode: 1,
             ref_file: "C:\\a b\\ref.mka".into(),
             src_file: "dub.mkv".into(),

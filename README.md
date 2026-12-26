@@ -127,7 +127,7 @@ lls lint           # ruff + mypy
 | `losslesssync/audio/`, `losslesssync/stretch/` | decoding, rendering, pitch-keeping stretchers |
 | `losslesssync/app/` | CLI, GUI, batch, reports |
 | `dsp/` | native kernels in Rust (`lls-dsp`) |
-| `ui/` | native window in 24 languages, in Rust + [GPUI](https://gpui.rs) (`lls ui-build`, then `lls gui`) |
+| `ui/` | native window, in Rust + [GPUI](https://gpui.rs) (`lls ui-build`, then `lls gui`) |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
 
 On Windows x64, building the window needs `lls setup --dev`, which downloads about 600 MB of

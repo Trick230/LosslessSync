@@ -2,7 +2,6 @@
 next to the synthetic cases."""
 import json
 import os
-import re
 import struct
 import sys
 import tempfile
@@ -252,37 +251,6 @@ class EncodeArgs(unittest.TestCase):
         _, flt = encode_args("flac", "16", 44100)
         self.assertEqual(flt[1], "aresample=44100:resampler=soxr:precision=28,"
                                  "aresample=osf=s16:dither_method=triangular")
-
-
-class Translations(unittest.TestCase):
-    """The GPUI window's .po files against its tr() texts and its language list."""
-
-    def test_complete(self):
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        base = os.path.join(root, "ui")
-
-        def read(*parts):
-            with open(os.path.join(base, *parts), encoding="utf-8") as f:
-                return f.read()
-        texts = set()
-        for dirpath, _, names in os.walk(os.path.join(base, "src")):
-            for name in names:
-                if name.endswith(".rs"):
-                    texts.update(re.findall(r'\btr\(\s*"([^"]*)"', read(dirpath, name)))
-        table = re.search(r"const LANGUAGES.*?= \[(.*?)\n\];", read("src", "i18n.rs"), re.S)
-        self.assertTrue(texts and table)
-        codes = re.findall(r'\("(\w+)", "', table.group(1))
-        self.assertEqual(codes[0], "en")          # the default: the texts in the code
-        self.assertEqual(sorted(codes[1:]), sorted(os.listdir(os.path.join(base, "lang"))))
-        for code in codes[1:]:
-            with self.subTest(code):
-                po = re.findall(r'^msgid "(.+)"\nmsgstr "(.*)"$',
-                                read("lang", code, "LC_MESSAGES", "lls-ui.po"), re.M)
-                self.assertEqual(len(po), len(dict(po)))
-                self.assertEqual(set(dict(po)), texts)
-                for text, translated in po:
-                    self.assertTrue(translated.strip(), text)
-                    self.assertEqual(translated.count("{}"), text.count("{}"), text)
 
 
 class Batch(unittest.TestCase):
