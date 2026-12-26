@@ -724,7 +724,8 @@ def lock_stamp() -> str:
 
 
 def setup_venv() -> None:
-    uv("sync", "--locked", "--python", PY, "--project", ROOT, "-q")
+    # frozen: --locked refuses the lock where uv is set to another package index (`lls lint` checks it)
+    uv("sync", "--frozen", "--python", PY, "--project", ROOT, "-q")
     with open(os.path.join(LOCAL, "venv", "lls.lock"), "w") as f:
         f.write(lock_stamp())
 
@@ -986,8 +987,10 @@ def ensure() -> None:
 
 
 def lint() -> int:
-    """ruff, then mypy against the project's venv (its numpy/scipy types)."""
+    """The lock against pyproject.toml, ruff, then mypy against the project's venv (its numpy/scipy
+    types)."""
     ensure()
+    rc0 = uv("lock", "--check", "-q", "--project", ROOT, check=False)
     paths = [os.path.join(ROOT, d) for d in LINT_PATHS]
     cache = os.path.join(LOCAL, "cache")     # not the repo root
     rc = uv("tool", "run", "--isolated", RUFF, "check", "--cache-dir", os.path.join(cache, "ruff"),
@@ -995,7 +998,7 @@ def lint() -> int:
     rc2 = uv("tool", "run", "--isolated", MYPY, "--config-file", os.path.join(ROOT, "pyproject.toml"),
              "--cache-dir", os.path.join(cache, "mypy"), "--python-executable", venv_python("venv"),
              *paths, check=False)
-    return 1 if rc or rc2 else 0
+    return 1 if rc0 or rc or rc2 else 0
 
 
 def ui_exe() -> str | None:

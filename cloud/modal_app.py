@@ -3,7 +3,7 @@
     pip install modal && modal setup                      once
     modal volume create losslesssync                      once
     modal volume put losslesssync ./season1 season1       files up
-    modal run cloud/modal_app.py --args "batch --ref-dir season1/refs --src-dir season1/dubs --out-dir synced"
+    modal run cloud/modal_app.py::main --args "batch --ref-dir season1/refs --src-dir season1/dubs --out-dir synced"
     modal volume get losslesssync synced .                results down
 
 --args is any `lls` command; its paths are inside the volume. LLS_MODAL_GPU picks the GPU (default T4).
