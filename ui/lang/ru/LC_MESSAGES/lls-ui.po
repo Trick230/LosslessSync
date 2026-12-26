@@ -209,14 +209,8 @@ msgstr "NTSC / кино (23,976 к/с)"
 msgid "Film (24 fps)"
 msgstr "Кино (24 к/с)"
 
-msgid "Speed"
-msgstr "Скорость"
-
 msgid "Browse..."
 msgstr "Обзор..."
-
-msgid "Options"
-msgstr "Параметры"
 
 msgid "About"
 msgstr "О программе"
@@ -256,3 +250,6 @@ msgstr "Звуковая дорожка"
 
 msgid "Episodes to check"
 msgstr "Эпизоды для проверки"
+
+msgid "Advanced"
+msgstr "Дополнительно"

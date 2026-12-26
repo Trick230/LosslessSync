@@ -209,14 +209,8 @@ msgstr "NTSC / film (23,976 fps)"
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
 
-msgid "Speed"
-msgstr "Rychlost"
-
 msgid "Browse..."
 msgstr "Procházet..."
-
-msgid "Options"
-msgstr "Možnosti"
 
 msgid "About"
 msgstr "O aplikaci"
@@ -256,3 +250,6 @@ msgstr "Zvuková stopa"
 
 msgid "Episodes to check"
 msgstr "Epizody ke kontrole"
+
+msgid "Advanced"
+msgstr "Pokročilé"

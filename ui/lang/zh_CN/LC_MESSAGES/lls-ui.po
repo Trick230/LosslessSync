@@ -209,14 +209,8 @@ msgstr "NTSC / 电影 (23.976 fps)"
 msgid "Film (24 fps)"
 msgstr "电影 (24 fps)"
 
-msgid "Speed"
-msgstr "速度"
-
 msgid "Browse..."
 msgstr "浏览..."
-
-msgid "Options"
-msgstr "选项"
 
 msgid "About"
 msgstr "关于"
@@ -256,3 +250,6 @@ msgstr "音轨"
 
 msgid "Episodes to check"
 msgstr "需要检查的剧集"
+
+msgid "Advanced"
+msgstr "高级"

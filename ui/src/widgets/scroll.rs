@@ -145,7 +145,20 @@ impl RenderOnce for ScrollView {
         .left_0()
         .size_full();
 
+        // gpui's scroll listener lets the wheel through to the views around this one
+        let moved = {
+            let (handle, at) = (handle.clone(), handle.offset().y);
+            move |cx: &mut App| {
+                // the offset is only clamped at the next layout
+                let clamped = |y: Pixels| y.clamp(-handle.max_offset().y, px(0.));
+                if clamped(handle.offset().y) != clamped(at) {
+                    cx.stop_propagation();
+                }
+            }
+        };
         div()
+            // runs after the inner element's listener, which was registered later
+            .on_scroll(move |_, _, cx| moved(cx))
             .relative()
             .flex_1()
             .min_h(px(120.))

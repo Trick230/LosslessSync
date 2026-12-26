@@ -209,14 +209,8 @@ msgstr "NTSC / Film (23,976 fps)"
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
 
-msgid "Speed"
-msgstr "Geschwindigkeit"
-
 msgid "Browse..."
 msgstr "Durchsuchen..."
-
-msgid "Options"
-msgstr "Optionen"
 
 msgid "About"
 msgstr "Info"
@@ -256,3 +250,6 @@ msgstr "Tonspur"
 
 msgid "Episodes to check"
 msgstr "Zu prüfende Folgen"
+
+msgid "Advanced"
+msgstr "Erweitert"

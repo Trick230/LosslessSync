@@ -209,14 +209,8 @@ msgstr "NTSC / فيلم (23.976 إطارًا/ث)"
 msgid "Film (24 fps)"
 msgstr "فيلم (24 إطارًا/ث)"
 
-msgid "Speed"
-msgstr "السرعة"
-
 msgid "Browse..."
 msgstr "استعراض..."
-
-msgid "Options"
-msgstr "خيارات"
 
 msgid "About"
 msgstr "حول"
@@ -256,3 +250,6 @@ msgstr "مسار الصوت"
 
 msgid "Episodes to check"
 msgstr "الحلقات للمراجعة"
+
+msgid "Advanced"
+msgstr "متقدم"

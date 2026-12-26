@@ -1,8 +1,8 @@
-use gpui::{div, prelude::*, px, AnyElement, App, IntoElement, ParentElement, SharedString, Window};
+use gpui::{div, prelude::*, px, AnyElement, App, FontWeight, IntoElement, ParentElement, SharedString, Window};
 
 use crate::theme;
 
-/// A group box: a dim header and a thin bordered panel under it.
+/// A group box: a bold header and a thin bordered panel under it.
 #[derive(IntoElement)]
 pub struct Section {
     title: SharedString,
@@ -13,6 +13,7 @@ impl Section {
     pub fn new(title: impl Into<SharedString>) -> Self {
         Section { title: title.into(), children: vec![] }
     }
+
 }
 
 impl ParentElement for Section {
@@ -28,7 +29,7 @@ impl RenderOnce for Section {
             .flex()
             .flex_col()
             .gap(px(3.))
-            .child(div().h(px(16.)).flex().items_center().text_color(c.dim).child(self.title))
+            .child(div().h(px(16.)).flex().items_center().font_weight(FontWeight::SEMIBOLD).text_color(c.text).child(self.title))
             .child(
                 div()
                     .relative()
@@ -36,9 +37,11 @@ impl RenderOnce for Section {
                     .flex_col()
                     .gap(px(6.))
                     .p(px(10.))
+                    .rounded(px(theme::RADIUS))
+                    .bg(c.edit)
                     .children(self.children)
                     // the border is drawn over the padding, like the others: it adds nothing to the size
-                    .child(div().absolute().inset_0().rounded(px(2.)).border_1().border_color(c.panel_line)),
+                    .child(div().absolute().inset_0().rounded(px(theme::RADIUS)).border_1().border_color(c.panel_line)),
             )
     }
 }

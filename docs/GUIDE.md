@@ -60,20 +60,24 @@ with `librubberband` for Apple Silicon).
 `lls ui-build` (needs `lls setup --dev`; the binary goes to `.lls/<platform>/bin/lls-ui`),
 else the Tk one (`lls gui --tk` forces it). The native window holds no sync logic: it turns
 its choices into an `lls sync` or `lls batch` command line with `--progress` and shows the
-`@progress FRACTION LABEL` lines it prints, the log, and the report at the end. The window looks
-like a classic Windows 11 program (plain controls, a fixed accent colour; light or dark as the
-system asks). A pair of radio buttons picks one episode or a folder. The choices sit in four
-always-visible sections, each a thin bordered panel: Reference (a path box you can type or paste
-into, Browse..., its frame rate: Automatic, NTSC / film 23.976, 24 or PAL 25 fps; the window
-turns the pair into one `--speed` ratio, a starting point refined from the audio, and with only
-one of the two set the speed is detected automatically), Dub (the same, plus Pitch as two radio
-buttons, Restore or Keep, and the Engine, voice separation (stems, the default), Signalsmith,
-WSOLA or Rubber Band, which is enabled only when the pitch is kept), Output (the path box,
-empty = next to the dub; format, bit depth, 16, 24 or 32-bit float, the last for WAV only;
-sample rate, the dub's, 44.1, 48 or 96 kHz) and Options (loudness matching, the deep verify,
-enabled only with the stems engine, enhancing the dub's sound (`--enhance`), the missing parts:
-the reference's music and effects (the default), the reference's audio with dialogue, or silence;
-and, for a folder, the number of episodes at the same time).
+`@progress FRACTION LABEL` lines it prints, the log, and the report at the end. The window is
+black on a near white or white on a near black (as the system asks, or as chosen in Settings),
+with one solid button, Sync. A switch at the top picks one episode or a folder. Under it are the
+rows of the files: Reference and Dub (a path box you can type or paste into, and Browse...) and
+Output (the format, FLAC or WAV, and the path box, empty = next to the dub). Then the options:
+Pitch, Restore or Keep; the engine beside it, shown only when the pitch is kept (voice separation
+(stems, the default), Signalsmith, WSOLA or Rubber Band); the missing parts: the reference's music
+and effects (the default), the reference's audio with dialogue, or silence; loudness matching;
+and enhancing the dub's sound (`--enhance`).
+**Advanced** opens the rest; while it is closed, what is changed there is listed beside it. It has
+the frame rate of the reference and of the dub (Automatic, NTSC / film 23.976, 24 or PAL 25 fps;
+the window turns the pair into one `--speed` ratio, a starting point refined from the audio, and
+with only one of the two set the speed is detected automatically), the bit depth (16, 24 or 32-bit
+float, the last for WAV only), the sample rate (the dub's, 44.1, 48 or 96 kHz), the deep check
+(enabled only with the stems engine) and, for a folder, the number of episodes at the same time.
+Files can be dropped on the window (folders, in folder mode): on the Reference or Dub row they go
+there, elsewhere they fill the ones of the two that are still empty, the reference first.
+Ctrl+Enter is Sync; it never cancels.
 Video files work directly: when the reference or the dub has two or more audio tracks, an
 Audio track list appears under its path (one episode only); Automatic, the default, names the
 track the sync will pick, or choose another (`--ref-track` / `--src-track`). In folder mode
@@ -86,12 +90,12 @@ passes the chosen kind and the hand picks as `--track-map`; the run itself finds
 episode's track, so the list is only a preview. A chosen kind stays chosen until you change
 it, even in a folder where no file has exactly that kind (another season, another codec): it
 then shows `(0/N)` and every episode is listed under Episodes to check with its best match.
-The progress bar and status are at the bottom left, with Show log; Open folder and Open report
-(once there is one) sit next to Sync at the bottom right, and Sync becomes Cancel while a run
-goes. Dropping files onto the window is not supported.
+The status is at the bottom left, with the progress bar while a run goes; Show log, Open folder
+and Open report (once there is one) sit next to Sync at the bottom right, and Sync becomes Cancel
+while a run goes.
 Cancel stops the whole process tree and removes the run's temporary folder; the last choices are
 kept in `.lls/ui-settings.txt`.
-The gear button at the top right opens a full-window Settings page (Esc or the back arrow closes
+The gear button at the top right opens a full-window Settings page (Esc or Back closes
 it): the theme (system, light or dark), the language, the voice separation cache (on or off, its
 size limit in GB, the space in use and Clear cache, which deletes only the cache's own files and
 is disabled while a run goes) and About, which shows the program and its MIT license.

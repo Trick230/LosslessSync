@@ -209,14 +209,8 @@ msgstr "NTSC / phim (23,976 fps)"
 msgid "Film (24 fps)"
 msgstr "Phim (24 fps)"
 
-msgid "Speed"
-msgstr "Tốc độ"
-
 msgid "Browse..."
 msgstr "Duyệt..."
-
-msgid "Options"
-msgstr "Tùy chọn"
 
 msgid "About"
 msgstr "Giới thiệu"
@@ -256,3 +250,6 @@ msgstr "Bản âm thanh"
 
 msgid "Episodes to check"
 msgstr "Các tập cần kiểm tra"
+
+msgid "Advanced"
+msgstr "Nâng cao"

@@ -1,14 +1,14 @@
-// The window: the mode, the Reference, Dub, Output and Options sections, the footer with the
-// status, the log and Sync/Cancel, and the Settings page.
+// The window: the mode, the rows of the files and the options (the less used ones under Advanced), the
+// footer with the status, the log and Sync/Cancel, and the Settings page.
 use std::cell::Cell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use gpui::{
-    actions, div, prelude::*, px, relative, size, AnyElement, App, Bounds, Context, Entity, FocusHandle, Font, KeyBinding,
+    actions, div, prelude::*, px, relative, size, AnyElement, App, Bounds, Context, Div, Entity, ExternalPaths, FocusHandle, Font, KeyBinding,
     KeyDownEvent, SharedString, Subscription, Task, TextRun, TitlebarOptions, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
@@ -19,7 +19,7 @@ use lls_ui::run::{self, Run};
 
 use crate::theme::{self, Theme};
 use crate::widgets::{
-    self, Btn, CheckBox, Dropdown, IconButton, Radios, ScrollView, Section, Stepper, TextBox, TextBoxEvent, TextToggle,
+    self, Btn, CheckBox, Dropdown, IconButton, Radios, ScrollView, Section, Stepper, TextBox, TextBoxEvent,
 };
 use crate::winapi;
 
@@ -58,6 +58,7 @@ struct MainWindow {
     list_pending: bool,          // a listing is waiting or running
     overrides: Overrides,        // the tracks picked by hand in "Episodes to check"
     browsing: bool,              // a file dialog is open
+    advanced: bool,              // the less used options are shown
     // the current run
     running: bool,
     state: &'static str,
@@ -159,6 +160,7 @@ impl MainWindow {
             list_pending: false,
             overrides: Overrides::new(),
             browsing: false,
+            advanced: false,
             running: false,
             state: "ready",
             detail: String::new(),
@@ -562,25 +564,50 @@ impl MainWindow {
             this.update_in(cx, |t, window, cx| {
                 t.browsing = false;
                 if let Some(p) = picked {
-                    let old = f.get(&t.options).to_string();
-                    t.options.browsed(f, &p.path().to_string_lossy());
-                    t.options.file_changed(f, &old);
-                    t.track_probe(f, 0, cx);
-                    if f.get(&t.options) != old {
-                        t.folder_changed(f, 0, cx);
-                    }
-                    if f == Field::OutFile {
-                        t.options.out_set(&mut t.dub_base);
-                    }
-                    if f == Field::SrcFile {
-                        t.dub_base = t.options.src_file.clone();
-                    }
-                    t.sync_boxes(window, cx);
+                    t.picked(f, &p.path().to_string_lossy(), window, cx);
                 }
             })
             .ok();
         })
         .detach();
+    }
+
+    /// A path chosen for `f` in a dialog or dropped on it.
+    fn picked(&mut self, f: Field, path: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let old = f.get(&self.options).to_string();
+        self.options.browsed(f, path);
+        self.options.file_changed(f, &old);
+        self.track_probe(f, 0, cx);
+        if f.get(&self.options) != old {
+            self.folder_changed(f, 0, cx);
+        }
+        if f == Field::OutFile {
+            self.options.out_set(&mut self.dub_base);
+        }
+        if f == Field::SrcFile {
+            self.dub_base = self.options.src_file.clone();
+        }
+        self.sync_boxes(window, cx);
+    }
+
+    /// Files (one episode) or folders dropped on the row of `onto`, or elsewhere: then they fill the
+    /// reference and the dub that are still empty, in that order.
+    fn dropped(&mut self, onto: Option<Field>, paths: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        if self.running || self.settings_open {
+            return;
+        }
+        // typed text that has not left its box yet
+        self.settle_dub(window, cx);
+        let folder = self.options.mode == 1;
+        let inputs = if folder { [Field::RefDir, Field::SrcDir] } else { [Field::RefFile, Field::SrcFile] };
+        let into: Vec<Field> = match onto {
+            Some(f) => vec![f],
+            None => inputs.into_iter().filter(|f| f.get(&self.options).trim().is_empty()).collect(),
+        };
+        let fits = |p: &&PathBuf| if folder { Path::is_dir(p) } else { Path::is_file(p) };
+        for (f, p) in into.into_iter().zip(paths.iter().filter(fits)) {
+            self.picked(f, &p.to_string_lossy(), window, cx);
+        }
     }
 }
 
@@ -595,21 +622,12 @@ impl MainWindow {
         let caption = |text: SharedString| div().flex_1().min_w(px(40.)).whitespace_nowrap().child(text);
         let t = this.downgrade();
 
-        let back = IconButton::new("back", tr("Back"))
-            .focus_handle(self.back_focus.clone())
-            .glyph(div().text_size(px(16.)).text_color(c.text).child("←").into_any_element())
-            .on_click(move |window, cx| {
-                t.update(cx, |t, cx| t.close_settings(window, cx)).ok();
-            });
-        let head = div()
-            .flex()
-            .flex_row()
+        let head = row()
             .flex_none()
-            .items_center()
-            .h(px(30.))
-            .gap(px(8.))
-            .child(back)
-            .child(div().text_size(px(18.)).font_weight(gpui::FontWeight::BOLD).child(tr("Settings")))
+            .child(Btn::new("back", tr("Back")).focus(&self.back_focus).on_click(move |window, cx| {
+                t.update(cx, |t, cx| t.close_settings(window, cx)).ok();
+            }))
+            .child(tr("Settings"))
             .into_any_element();
 
         let t = this.downgrade();
@@ -663,30 +681,22 @@ impl MainWindow {
                     .on_change(setter(&this, |o, v| o.stem_cache = v)),
             ))
             .child(
-                row().child(caption(tr("Cache size (GB)").into())).child(
-                    Stepper::new("stem-cache-gb", tr("Cache size (GB)"), o.stem_cache_gb, 1, 1000)
-                        .enabled(o.stem_cache && !running)
-                        .on_change(setter(&this, |o, v: i32| o.stem_cache_gb = v)),
-                ),
-            )
-            .child(
                 row()
+                    .child(div().flex_none().child(tr("Cache size (GB)")))
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(40.))
-                            .text_color(c.dim)
-                            .child(tr("In use: {} GB").replacen("{}", &self.cache_used, 1)),
+                        Stepper::new("stem-cache-gb", tr("Cache size (GB)"), o.stem_cache_gb, 1, 1000)
+                            .enabled(o.stem_cache && !running)
+                            .on_change(setter(&this, |o, v: i32| o.stem_cache_gb = v)),
                     )
+                    .child(caption(tr("In use: {} GB").replacen("{}", &self.cache_used, 1).into()).text_color(c.dim))
                     .child(Btn::new("clear-cache", tr("Clear cache")).enabled(!running && self.cache_has).on_click(move |_, cx| {
                         t.update(cx, |t, cx| t.clear_cache(cx)).ok();
                     })),
             );
 
         let about = Section::new(tr("About"))
-            .child(div().flex().justify_center().font_weight(gpui::FontWeight::BOLD).child("LosslessSync"))
-            .child(div().flex().justify_center().text_center().text_color(c.dim).child(tr("Syncs a dub to the original release.")))
-            .child(div().flex().justify_center().text_color(c.dim).child(tr("MIT license")));
+            .child(row().child(caption("LosslessSync".into())).child(div().text_color(c.dim).child(tr("MIT license"))))
+            .child(div().text_color(c.dim).child(tr("Syncs a dub to the original release.")));
 
         vec![head, ScrollView::new("settings-sections").child(appearance).child(voices).child(about).into_any_element()]
     }
@@ -732,20 +742,35 @@ impl Render for MainWindow {
         let engines = names(&[tr("Separate the voice (stems)"), "Signalsmith", "WSOLA", "Rubber Band"]);
         let bits = if o.format == 0 { names(&["16 bit", "24 bit"]) } else { names(&["16 bit", "24 bit", tr("32-bit float")]) };
         let rates = names(&[tr("Same as the dub"), "44.1 kHz", "48 kHz", "96 kHz"]);
-        let cap_w = px(100.).max(measure(window, self.font, tr("Speed"))).max(measure(window, self.font, tr("Pitch"))).max(measure(window, self.font, tr("Audio track")));
-        let cap = |text: &'static str| div().flex_none().whitespace_nowrap().child(text);
-        let wide = |text: &'static str| div().flex_none().w(cap_w).whitespace_nowrap().child(text);
-        let row = || div().flex().flex_row().items_center().gap(px(6.));
-        let spacer = |w: f32| div().flex_none().w(px(w)).h(px(1.));
+        let row = || div().flex().flex_row().items_center().gap(px(8.));
+        // the captions' column: as wide as the longest one in the language
+        let captions = [
+            tr("Reference"), tr("Dub"), tr("Output"), tr("Audio track"), tr("Pitch"), tr("Missing parts"), tr("Reference speed"),
+            tr("Dub speed"), tr("Bit depth"),
+        ];
+        let lead_w = captions.iter().fold(px(80.), |w, t| w.max(measure(window, self.font, t))) + px(8.);
+        let lead = |text: &'static str| div().flex_none().w(lead_w).whitespace_nowrap().text_color(c.dim).child(text);
+        let cap = |text: &'static str| div().flex_none().whitespace_nowrap().text_color(c.dim).child(text);
+        let indent = || div().flex_none().w(lead_w);
 
-        // one text box and its Browse button
-        let mut path_row = |field: Field, label: &'static str, hint: &'static str, id: &'static str| {
+        // a caption, a text box and its Browse button; the output's has the format before the box
+        let mut path_row = |field: Field, label: &'static str, hint: &'static str, id: &'static str, format: Option<Dropdown>| {
             let b = self.boxes[slot(field)].clone();
             b.update(cx, |t, _| t.configure(label.into(), hint.into(), !running));
             let t = this.downgrade();
-            row().child(b).child(Btn::new(id, tr("Browse...")).enabled(!running).on_click(move |window, cx| {
+            row().child(lead(label)).children(format).child(b).child(Btn::new(id, tr("Browse...")).enabled(!running).on_click(move |window, cx| {
                 t.update(cx, |t, cx| t.browse(field, window, cx)).ok();
             }))
+        };
+        // the reference's and the dub's rows take what is dropped on them
+        let pick = c.pick;
+        let takes = |id: &'static str, field: Field, row: Div| {
+            let t = this.downgrade();
+            row.id(id).rounded(px(theme::RADIUS)).when(!running, |d| {
+                d.drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(pick)).on_drop(move |paths: &ExternalPaths, window, cx| {
+                    t.update(cx, |t, cx| t.dropped(Some(field), paths.paths(), window, cx)).ok();
+                })
+            })
         };
         let show_row = |role: usize| core::show_track_row(self.tracks[role].len(), [o.ref_track, o.src_track][role], self.probe_pending[role]);
         // the audio tracks of a file with several: Automatic names the pick
@@ -763,7 +788,7 @@ impl Render for MainWindow {
             };
             let items: Vec<SharedString> = std::iter::once(first).chain(labels).map(SharedString::from).collect();
             let index = chosen.and_then(|v| ids.iter().position(|a| *a == v)).map_or(0, |i| i + 1);
-            row().child(wide(tr("Audio track"))).child(
+            row().child(lead(tr("Audio track"))).child(
                 Dropdown::new(["ref-track", "src-track"][role], tr("Audio track"), items, index)
                     .stretch(120.)
                     .enabled(!running)
@@ -773,8 +798,7 @@ impl Render for MainWindow {
                     })),
             )
         };
-        // a folder's kinds of audio track (the engine matched each file); one shared folder: both rows under the first
-        let shared = o.src_dir.trim().is_empty();
+        // a folder's kinds of audio track (the engine matched each file)
         let show_frow = |role: usize| core::show_folder_row(self.listing.as_ref(), role, o.batch_track[role].is_some(), self.list_pending);
         let folder_row = |role: usize| {
             let chosen = &o.batch_track[role];
@@ -790,8 +814,7 @@ impl Render for MainWindow {
             }
             let items: Vec<SharedString> = std::iter::once(tr("Automatic").to_string()).chain(labels).map(SharedString::from).collect();
             let index = chosen.as_ref().and_then(|c| sigs.iter().position(|s| s == c)).map_or(0, |i| i + 1);
-            let caption = if !shared { tr("Audio track") } else if role == 0 { tr("Reference") } else { tr("Dub") };
-            row().child(wide(caption)).child(
+            row().child(lead(tr("Audio track"))).child(
                 Dropdown::new(["batch-ref-track", "batch-src-track"][role], tr("Audio track"), items, index)
                     .stretch(120.)
                     .enabled(!running)
@@ -810,7 +833,7 @@ impl Render for MainWindow {
             let index = r.tracks.iter().position(|t| t.aidx == r.pick).unwrap_or(0);
             let (role, file, t, tracks) = (r.role, r.file.clone(), this.downgrade(), r.tracks.clone());
             let head = row()
-                .h(px(30.))
+                .h(px(theme::HEIGHT))
                 .flex_none()
                 .child(div().flex_none().w(px(70.)).truncate().child(r.key.clone()))
                 .child(div().flex_none().w(px(90.)).truncate().child(if role == 0 { tr("Reference") } else { tr("Dub") }));
@@ -839,136 +862,169 @@ impl Render for MainWindow {
             (Field::RefFile, Field::SrcFile, Field::OutFile)
         };
 
-        let reference = Section::new(tr("Reference"))
-            .child(path_row(f_ref, tr("Reference"), if folder { tr("Folder with the original episodes") } else { tr("The original release") }, "browse-ref"))
-            .when(!folder && show_row(0), |s| s.child(track_row(0)))
-            .when(folder && show_frow(0), |s| s.child(folder_row(0)))
-            .when(folder && shared && show_frow(1), |s| s.child(folder_row(1)))
+        let t = this.downgrade();
+        let format = Dropdown::new("format", tr("Format"), names(&["FLAC", "WAV"]), o.format.max(0) as usize)
+            .width(84.)
+            .min_width(84.)
+            .enabled(!running)
+            .on_select(move |i, window, cx| {
+                t.update(cx, |t, cx| {
+                    t.options.format = i as i32;
+                    t.options.format_changed();
+                    t.sync_boxes(window, cx);
+                })
+                .ok();
+            });
+        let (ref_hint, src_hint, out_hint) = if folder {
+            (tr("Folder with the original episodes"), tr("Same folder (EN/PT in the names)"), tr("Folder for the results"))
+        } else {
+            (tr("The original release"), tr("The recording to sync"), tr("Next to the dub"))
+        };
+        let group = || div().flex().flex_col().gap(px(8.));
+        let files = group()
+            .child(takes("ref-row", f_ref, path_row(f_ref, tr("Reference"), ref_hint, "browse-ref", None)))
+            .when(!folder && show_row(0), |d| d.child(track_row(0)))
+            .when(folder && show_frow(0), |d| d.child(folder_row(0)))
+            .child(takes("dub-row", f_src, path_row(f_src, tr("Dub"), src_hint, "browse-src", None)))
+            .when(!folder && show_row(1), |d| d.child(track_row(1)))
+            .when(folder && show_frow(1), |d| d.child(folder_row(1)))
+            .child(path_row(f_out, tr("Output"), out_hint, "browse-out", Some(format)));
+
+        let voices = stems || o.fill == 0 || o.enhance; // what needs the separated voices
+        let options = group()
             .child(
                 row()
-                    .child(wide(tr("Speed")))
-                    .child(
-                        Dropdown::new("ref-speed", tr("Reference speed"), speeds.clone(), o.ref_speed.max(0) as usize)
-                            .width(220.)
-                            .enabled(!running)
-                            .on_select(setter(&this, |o, i: usize| o.ref_speed = i as i32)),
-                    ),
-            );
-        let dub = Section::new(tr("Dub"))
-            .child(path_row(f_src, tr("Dub"), if folder { tr("Same folder (EN/PT in the names)") } else { tr("The recording to sync") }, "browse-src"))
-            .when(!folder && show_row(1), |s| s.child(track_row(1)))
-            .when(folder && !shared && show_frow(1), |s| s.child(folder_row(1)))
-            .child(
-                row()
-                    .child(wide(tr("Speed")))
-                    .child(
-                        Dropdown::new("dub-speed", tr("Dub speed"), speeds, o.dub_speed.max(0) as usize)
-                            .width(220.)
-                            .enabled(!running)
-                            .on_select(setter(&this, |o, i: usize| o.dub_speed = i as i32)),
-                    ),
-            )
-            .child(
-                row()
-                    .child(wide(tr("Pitch")))
+                    .child(lead(tr("Pitch")))
                     .child(
                         Radios::new("pitch", tr("Pitch"), tr("Restore"), tr("Keep"), o.pitch)
                             .reversed(true)
                             .enabled(!running)
                             .on_change(setter(&this, |o, v: i32| o.pitch = v)),
                     )
-                    .child(spacer(10.))
-                    .child(cap(tr("Engine")))
-                    .child(
-                        Dropdown::new("engine", tr("Engine"), engines, o.engine.max(0) as usize)
-                            .stretch(120.)
-                            .enabled(!running && o.pitch == 0)
-                            .on_select(setter(&this, |o, i: usize| o.engine = i as i32)),
-                    ),
+                    // only a kept pitch uses the engine
+                    .when(o.pitch == 0, |d| {
+                        d.child(
+                            Dropdown::new("engine", tr("Engine"), engines, o.engine.max(0) as usize)
+                                .width(250.)
+                                .min_width(120.)
+                                .enabled(!running)
+                                .on_select(setter(&this, |o, i: usize| o.engine = i as i32)),
+                        )
+                    }),
             )
-            .when(stems && !self.stems_ready, |s| {
-                s.child(div().text_color(c.warn).child(tr("Separating the voice needs “lls setup --stems” first")))
-            });
-        let t = this.downgrade();
-        let output = Section::new(tr("Output"))
-            .child(path_row(f_out, tr("Output"), if folder { tr("Folder for the results") } else { tr("Next to the dub") }, "browse-out"))
             .child(
-                row()
-                    .child(cap(tr("Format")))
-                    .child(
-                        Dropdown::new("format", tr("Format"), names(&["FLAC", "WAV"]), o.format.max(0) as usize)
-                            .width(76.)
-                            .min_width(84.)
-                            .enabled(!running)
-                            .on_select(move |i, window, cx| {
-                                t.update(cx, |t, cx| {
-                                    t.options.format = i as i32;
-                                    t.options.format_changed();
-                                    t.sync_boxes(window, cx);
-                                })
-                                .ok();
-                            }),
-                    )
-                    .child(spacer(6.))
-                    .child(cap(tr("Bit depth")))
-                    .child(
-                        Dropdown::new("bit-depth", tr("Bit depth"), bits, o.bit_depth.max(0) as usize)
-                            .width(110.)
-                            .enabled(!running)
-                            .on_select(setter(&this, |o, i: usize| o.bit_depth = i as i32)),
-                    )
-                    .child(spacer(6.))
-                    .child(cap(tr("Sample rate")))
-                    .child(
-                        Dropdown::new("sample-rate", tr("Sample rate"), rates, o.sample_rate.max(0) as usize)
-                            .width(130.)
-                            .enabled(!running)
-                            .on_select(setter(&this, |o, i: usize| o.sample_rate = i as i32)),
-                    ),
-            );
-        let options = Section::new(tr("Options"))
-            .child(row().child(
+                row().child(lead(tr("Missing parts"))).child(
+                    Dropdown::new("fill", tr("Missing parts"), fills, o.fill.max(0) as usize)
+                        .width(250.)
+                        .enabled(!running)
+                        .on_select(setter(&this, |o, i: usize| o.fill = i as i32)),
+                ),
+            )
+            .child(row().child(indent()).child(
                 CheckBox::new("loudness", tr("Match the reference's loudness"), o.loudness)
                     .enabled(!running)
                     .on_change(setter(&this, |o, v| o.loudness = v)),
             ))
-            .child(row().child(
-                CheckBox::new("verify-deep", tr("Deep check"), o.verify_deep)
-                    .enabled(!running && stems)
-                    .on_change(setter(&this, |o, v| o.verify_deep = v)),
-            ))
-            .child(row().child(
+            .child(row().child(indent()).child(
                 CheckBox::new("enhance", tr("Enhance the dub's sound"), o.enhance)
                     .enabled(!running)
                     .on_change(setter(&this, |o, v| o.enhance = v)),
             ))
+            .when(voices && !self.stems_ready, |d| {
+                let text = tr("Separating the voice needs “lls setup --stems” first");
+                d.child(row().child(indent()).child(div().flex_1().min_w_0().text_color(c.warn).child(text)))
+            });
+
+        // what is set behind the closed line
+        let advanced = self.advanced;
+        let set = {
+            let base = Options::default();
+            let mut set: Vec<String> = vec![];
+            for (name, v, was) in [(tr("Reference speed"), o.ref_speed, base.ref_speed), (tr("Dub speed"), o.dub_speed, base.dub_speed)] {
+                if v != was {
+                    set.push(format!("{name}: {}", speeds.get(v.max(0) as usize).cloned().unwrap_or_default()));
+                }
+            }
+            for (list, v, was) in [(&bits, o.bit_depth, base.bit_depth), (&rates, o.sample_rate, base.sample_rate)] {
+                if v != was {
+                    set.extend(list.get(v.max(0) as usize).map(|s| s.to_string()));
+                }
+            }
+            if o.verify_deep && stems {
+                set.push(tr("Deep check").into());
+            }
+            if folder && o.jobs != base.jobs {
+                set.push(format!("{}: {}", tr("Episodes at the same time"), o.jobs));
+            }
+            set.join("\u{2003}")
+        };
+        let t = this.downgrade();
+        let options = options.child(
+            row()
+                .child(indent())
+                .child(Btn::new("advanced", tr("Advanced")).disclosure(advanced, widgets::chevron(!advanced, c.dim)).on_click(move |_, cx| {
+                    t.update(cx, |t, cx| {
+                        t.advanced = !t.advanced;
+                        cx.notify();
+                    })
+                    .ok();
+                }))
+                .when(!advanced && !set.is_empty(), |d| d.child(div().flex_1().min_w_0().truncate().text_color(c.dim).child(set))),
+        );
+        let options = options.when(advanced, |d| {
+            d.child(
+                row().child(lead(tr("Reference speed"))).child(
+                    Dropdown::new("ref-speed", tr("Reference speed"), speeds.clone(), o.ref_speed.max(0) as usize)
+                        .width(250.)
+                        .enabled(!running)
+                        .on_select(setter(&this, |o, i: usize| o.ref_speed = i as i32)),
+                ),
+            )
+            .child(
+                row().child(lead(tr("Dub speed"))).child(
+                    Dropdown::new("dub-speed", tr("Dub speed"), speeds, o.dub_speed.max(0) as usize)
+                        .width(250.)
+                        .enabled(!running)
+                        .on_select(setter(&this, |o, i: usize| o.dub_speed = i as i32)),
+                ),
+            )
             .child(
                 row()
-                    .h(px(30.))
-                    .child(cap(tr("Missing parts")))
+                    .child(lead(tr("Bit depth")))
                     .child(
-                        Dropdown::new("fill", tr("Missing parts"), fills, o.fill.max(0) as usize)
-                            .width(250.)
+                        Dropdown::new("bit-depth", tr("Bit depth"), bits, o.bit_depth.max(0) as usize)
+                            .width(120.)
                             .enabled(!running)
-                            .on_select(setter(&this, |o, i: usize| o.fill = i as i32)),
+                            .on_select(setter(&this, |o, i: usize| o.bit_depth = i as i32)),
+                    )
+                    .child(cap(tr("Sample rate")))
+                    .child(
+                        Dropdown::new("sample-rate", tr("Sample rate"), rates, o.sample_rate.max(0) as usize)
+                            .width(160.)
+                            .enabled(!running)
+                            .on_select(setter(&this, |o, i: usize| o.sample_rate = i as i32)),
                     ),
             )
-            .when((o.fill == 0 || o.enhance) && !stems && !self.stems_ready, |s| {
-                s.child(div().text_color(c.warn).child(tr("Separating the voice needs “lls setup --stems” first")))
-            })
-            .when(folder, |s| {
-                s.child(row().child(cap(tr("Episodes at the same time"))).child(
+            .when(folder, |d| {
+                d.child(row().child(indent()).child(cap(tr("Episodes at the same time"))).child(
                     Stepper::new("jobs", tr("Episodes at the same time"), o.jobs, 1, 8)
                         .enabled(!running)
                         .on_change(setter(&this, |o, v: i32| o.jobs = v)),
                 ))
-            });
+            })
+            // it checks what the separated voices hide
+            .child(row().child(indent()).child(
+                CheckBox::new("verify-deep", tr("Deep check"), o.verify_deep)
+                    .enabled(!running && stems)
+                    .on_change(setter(&this, |o, v| o.verify_deep = v)),
+            ))
+        });
 
         #[cfg(feature = "drive")]
         let options = options.when(std::env::var_os("LLS_UI_DRIVE_LONG").is_some(), |options| {
             let t = this.downgrade();
             let items = (1..=24).map(|i| SharedString::from(format!("Item {i}"))).collect();
-            options.child(row().h(px(30.)).child(cap("24 items")).child(
+            options.child(row().child(lead("24 items")).child(
                 Dropdown::new("long", "24 items", items, self.long).width(250.).on_select(move |i, _, cx| {
                     t.update(cx, |t, cx| {
                         t.long = i;
@@ -988,7 +1044,6 @@ impl Render for MainWindow {
                 .flex_none()
                 .items_center()
                 .justify_between()
-                .h(px(30.))
                 .child(
                     Radios::new("mode", "", tr("One episode"), tr("Folder"), o.mode)
                         .enabled(!running)
@@ -1036,8 +1091,7 @@ impl Render for MainWindow {
                     t.update(cx, |t, cx| t.fit(window, cx)).ok();
                 });
             })
-            .child(reference)
-            .child(dub);
+            .child(files);
         let sections = if checks.is_empty() {
             sections
         } else {
@@ -1046,19 +1100,20 @@ impl Render for MainWindow {
             let list = if n <= 3 {
                 div().flex().flex_col().gap(px(8.)).children(checks.iter().map(check_row)).into_any_element()
             } else {
-                let h = n.min(6) as f32 * 38. - 8.;
+                let h = n.min(6) as f32 * (theme::HEIGHT + 8.) - 8.;
                 div().flex().flex_col().flex_none().h(px(h)).child(ScrollView::new("checks").children(checks.iter().map(check_row))).into_any_element()
             };
             sections.child(Section::new(tr("Episodes to check")).child(list))
         };
-        let sections = sections.child(output).child(options);
+        // the options stand a little apart from the files
+        let sections = sections.child(options.pt(px(8.)));
 
         // the latest lines, anchored at the bottom (a batch's full logs are in its output folder)
         let log_panel = div()
             .relative()
             .flex_none()
             .h(px(150.))
-            .rounded(px(2.))
+            .rounded(px(theme::RADIUS))
             .bg(c.edit)
             .overflow_hidden()
             .child(
@@ -1086,9 +1141,9 @@ impl Render for MainWindow {
                             .map(|l| div().flex_none().h(px(17.)).child(if l.is_empty() { " " } else { l }.to_string())),
                     ),
             )
-            .child(div().absolute().inset_0().rounded(px(2.)).border_1().border_color(c.panel_line));
+            .child(div().absolute().inset_0().rounded(px(theme::RADIUS)).border_1().border_color(c.edit_line));
 
-        // the status and the progress bar on the left, the buttons on the right; the detail under them
+        // the status on the left, the rail while a sync runs, the buttons on the right; the detail under them
         let status = run::status_text(self.state, self.progress, &self.episode, &self.stage, self.seconds);
         let (tw, tc) = (this.downgrade(), this.downgrade());
         let footer = div()
@@ -1098,100 +1153,67 @@ impl Render for MainWindow {
             .flex_col()
             .gap(px(6.))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
+                row()
                     .flex_none()
-                    .h(px(30.))
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(6.))
-                            .child(
+                    .child(div().flex_1().min_w_0().truncate().text_color(c.dim).child(status))
+                    .when(running, |d| {
+                        d.child(
+                            div().relative().flex_none().w(px(160.)).h(px(4.)).rounded(px(2.)).bg(c.track).child(
                                 div()
-                                    .flex()
-                                    .flex_row()
-                                    .items_center()
-                                    .flex_none()
-                                    .h(px(20.))
-                                    .gap(px(8.))
-                                    .child(div().flex_1().min_w_0().truncate().child(status))
-                                    .when(has_run || self.show_log, |d| {
-                                        d.child(TextToggle::new("show-log", tr("Show log"), self.show_log).on_toggle(move |_, cx| {
-                                            tw.update(cx, |t, cx| t.toggle_log(cx)).ok();
-                                        }))
-                                    }),
-                            )
-                            // the rail only while a sync runs; its room stays, so nothing moves
-                            .child(
-                                div()
-                                    .relative()
-                                    .flex_none()
-                                    .h(px(4.))
+                                    .absolute()
+                                    .top_0()
+                                    .left_0()
+                                    .h_full()
+                                    .w(relative(self.progress.clamp(0., 1.)))
                                     .rounded(px(2.))
-                                    .when(running, |d| {
-                                        d.bg(c.track).child(
-                                            div()
-                                                .absolute()
-                                                .top_0()
-                                                .left_0()
-                                                .h_full()
-                                                .w(relative(self.progress.clamp(0., 1.)))
-                                                .rounded(px(2.))
-                                                .bg(c.accent),
-                                        )
-                                    }),
+                                    .bg(c.accent),
                             ),
-                    )
+                        )
+                    })
+                    .when(has_run || self.show_log, |d| {
+                        let chevron = widgets::chevron(!self.show_log, c.dim);
+                        d.child(Btn::new("show-log", tr("Show log")).disclosure(self.show_log, chevron).on_click(move |_, cx| {
+                            tw.update(cx, |t, cx| t.toggle_log(cx)).ok();
+                        }))
+                    })
+                    .when(has_run && !running, |d| {
+                        let t = this.downgrade();
+                        d.child(Btn::new("open-folder", tr("Open folder")).on_click(move |_, cx| {
+                            t.update(cx, |t, _| {
+                                let dir = t.live_run().and_then(|r| r.lock().unwrap().out_dir.clone());
+                                if let Some(d) = dir.filter(|d| d.is_dir()) {
+                                    run::open_path(&d);
+                                }
+                            })
+                            .ok();
+                        }))
+                    })
+                    .when(self.report_ready && !running, |d| {
+                        let t = this.downgrade();
+                        d.child(Btn::new("open-report", tr("Open report")).on_click(move |_, cx| {
+                            t.update(cx, |t, _| {
+                                let p = t.live_run().and_then(|r| r.lock().unwrap().report.clone());
+                                if let Some(p) = p.filter(|p| p.is_file()) {
+                                    run::open_path(&p);
+                                }
+                            })
+                            .ok();
+                        }))
+                    })
                     .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_none()
-                            .items_center()
-                            .gap(px(6.))
-                            .when(has_run && !running, |d| {
-                                let t = this.downgrade();
-                                d.child(Btn::new("open-folder", tr("Open folder")).on_click(move |_, cx| {
-                                    t.update(cx, |t, _| {
-                                        let dir = t.live_run().and_then(|r| r.lock().unwrap().out_dir.clone());
-                                        if let Some(d) = dir.filter(|d| d.is_dir()) {
-                                            run::open_path(&d);
-                                        }
-                                    })
-                                    .ok();
-                                }))
-                            })
-                            .when(self.report_ready && !running, |d| {
-                                let t = this.downgrade();
-                                d.child(Btn::new("open-report", tr("Open report")).on_click(move |_, cx| {
-                                    t.update(cx, |t, _| {
-                                        let p = t.live_run().and_then(|r| r.lock().unwrap().report.clone());
-                                        if let Some(p) = p.filter(|p| p.is_file()) {
-                                            run::open_path(&p);
-                                        }
-                                    })
-                                    .ok();
-                                }))
-                            })
-                            .child(
-                                Btn::new("sync", if running { tr("Cancel") } else { tr("Sync") })
-                                    .primary(!running)
-                                    .on_click(move |window, cx| {
-                                        tc.update(cx, |t, cx| {
-                                            if t.running {
-                                                t.cancel();
-                                            } else {
-                                                t.start(window, cx);
-                                            }
-                                        })
-                                        .ok();
-                                    }),
-                            ),
+                        Btn::new("sync", if running { tr("Cancel") } else { tr("Sync") })
+                            .solid(!running)
+                            .min_width(120.)
+                            .on_click(move |window, cx| {
+                                tc.update(cx, |t, cx| {
+                                    if t.running {
+                                        t.cancel();
+                                    } else {
+                                        t.start(window, cx);
+                                    }
+                                })
+                                .ok();
+                            }),
                     ),
             )
             .when(show_detail, |d| {
@@ -1219,11 +1241,24 @@ impl Render for MainWindow {
                     cx.stop_propagation();
                 }
             }))
+            // Ctrl+Enter is Sync, before a focused button or box can take it; it never cancels
+            .capture_key_down(cx.listener(|t, e: &KeyDownEvent, window, cx| {
+                let m = &e.keystroke.modifiers;
+                if e.keystroke.key != "enter" || !m.secondary(cx) || m.shift || m.alt {
+                    return;
+                }
+                if !e.is_held && !t.running && !t.settings_open {
+                    t.start(window, cx);
+                }
+                cx.stop_propagation();
+            }))
+            // the whole window takes files and folders
+            .on_drop(cx.listener(|t, paths: &ExternalPaths, window, cx| t.dropped(None, paths.paths(), window, cx)))
             .size_full()
             .flex()
             .flex_col()
-            .p(px(10.))
-            .gap(px(8.))
+            .p(px(16.))
+            .gap(px(12.))
             .bg(c.window)
             .text_color(c.text)
             .text_size(px(13.));
@@ -1266,12 +1301,12 @@ pub fn run(hidden: bool) {
             }
         })
         .detach();
-        let bounds = Bounds::centered(None, size(px(640.), px(590.)), cx);
+        let bounds = Bounds::centered(None, size(px(720.), px(440.)), cx);
         let theme_choice = options.theme;
         let open = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(560.), px(300.))),
+                window_min_size: Some(size(px(620.), px(300.))),
                 focus: !hidden,
                 titlebar: Some(TitlebarOptions { title: Some("LosslessSync".into()), ..Default::default() }),
                 ..Default::default()

@@ -1,14 +1,17 @@
 use std::rc::Rc;
 
-use gpui::{div, prelude::*, px, App, ElementId, IntoElement, KeyDownEvent, MouseButton, Role, SharedString, Window};
+use gpui::{
+    div, prelude::*, px, AnimationExt, App, ElementId, FontWeight, IntoElement, KeyDownEvent,
+    MouseButton, Role, SharedString, SpringAnimation, Window,
+};
 
 use super::set_keyboard;
 use crate::theme;
 
 type OnChange = Rc<dyn Fn(i32, &mut Window, &mut App)>;
 
-/// Two round choices side by side, one focus stop: the arrows pick. `reversed`: the first item
-/// stands for index 1.
+/// A switch between two choices, the chosen one a step off the box; one focus stop: the arrows pick.
+/// `reversed`: the first item stands for index 1.
 #[derive(IntoElement)]
 pub struct Radios {
     id: SharedString,
@@ -51,13 +54,13 @@ impl RenderOnce for Radios {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let c = theme::colors(cx);
         let Radios { id, label, items, index, reversed, enabled, on_change } = self;
+        let val = move |i: i32| if reversed { 1 - i } else { i };
         let eid = ElementId::from(id.clone());
         let focus = window.use_keyed_state(eid.clone(), cx, |_, cx| cx.focus_handle().tab_stop(true)).read(cx).clone();
         let focused = enabled && focus.is_focused(window) && super::keyboard(cx);
         if !enabled && focus.is_focused(window) {
             window.defer(cx, |window, cx| window.focus_next(cx));
         }
-        let val = move |i: i32| if reversed { 1 - i } else { i };
         let pick = move |v: i32, window: &mut Window, cx: &mut App| {
             if let Some(f) = &on_change {
                 f(v, window, cx);
@@ -68,35 +71,37 @@ impl RenderOnce for Radios {
         let item = |i: usize, text: SharedString| {
             let selected = index == val(i as i32);
             let group = SharedString::from(format!("{id}-{i}"));
-            let dot = div()
-                .id(ElementId::from(SharedString::from(format!("{group}-dot"))))
-                .size(px(16.))
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .when(selected, |d| {
-                    d.bg(if enabled { c.accent } else { c.disabled })
-                        .when(enabled, |d| {
-                            d.group_hover(group.clone(), |s| s.bg(c.accent_hover)).group_active(group.clone(), |s| s.bg(c.accent_press))
-                        })
-                        .child(div().size(px(6.)).rounded_full().bg(c.on_accent))
-                })
-                .when(!selected, |d| {
-                    d.bg(c.edit).border_1().border_color(if enabled { c.mark } else { c.disabled }).when(enabled, |d| {
-                        d.group_hover(group.clone(), |s| s.bg(c.ctl_hover)).group_active(group.clone(), |s| s.bg(c.ctl_press))
-                    })
-                });
             let click = pick.clone();
             let focus = focus.clone();
             div()
                 .id(ElementId::from(group.clone()))
-                .group(group)
+                .group(group.clone())
                 .relative()
                 .flex_none()
-                .h(px(20.))
+                .h_full()
+                .px(px(12.))
+                .rounded(px(theme::RADIUS - 2.))
                 .flex()
                 .items_center()
+                .whitespace_nowrap()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(if !enabled {
+                    c.disabled
+                } else if selected {
+                    c.text
+                } else {
+                    c.dim
+                })
+                // the fill fades from the old choice to the new one
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(theme::RADIUS - 2.))
+                        .bg(c.pick)
+                        .with_spring("chosen", SpringAnimation::new(super::QUICK).to(selected), |d, p| d.opacity(p.0.clamp(0., 1.))),
+                )
+                .when(!selected && enabled, |d| d.group_hover(group, |s| s.text_color(c.text)))
                 .role(Role::Tab)
                 .aria_label(text.clone())
                 .aria_selected(selected)
@@ -106,18 +111,20 @@ impl RenderOnce for Radios {
                         window.focus(&focus, cx);
                     })
                 })
-                .child(div().w(px(24.)).h_full().pl(px(2.)).flex().items_center().child(dot))
-                .child(div().whitespace_nowrap().text_color(if enabled { c.text } else { c.disabled }).child(text))
-                .when(focused && selected, |d| d.child(div().absolute().inset_0().rounded(px(3.)).border_1().border_color(c.text)))
+                .child(text)
+                .when(focused && selected, |d| d.child(div().absolute().inset_0().rounded(px(theme::RADIUS - 2.)).border_2().border_color(c.accent)))
         };
 
         div()
             .id(ElementId::from(id.clone()))
+            .relative()
             .flex()
             .flex_row()
             .flex_none()
-            .gap(px(16.))
-            .h(px(20.))
+            .h(px(theme::HEIGHT))
+            .p(px(2.))
+            .rounded(px(theme::RADIUS))
+            .bg(c.pick)
             .role(Role::TabList)
             .aria_label(label)
             .when(enabled, |d| {
@@ -133,5 +140,6 @@ impl RenderOnce for Radios {
             })
             .child(item(0, items[0].clone()))
             .child(item(1, items[1].clone()))
+            .child(div().absolute().inset_0().rounded(px(theme::RADIUS)).border_1().border_color(c.ctl_line))
     }
 }

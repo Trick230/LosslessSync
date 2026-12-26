@@ -209,14 +209,8 @@ msgstr "NTSC / フィルム (23.976 fps)"
 msgid "Film (24 fps)"
 msgstr "フィルム (24 fps)"
 
-msgid "Speed"
-msgstr "速度"
-
 msgid "Browse..."
 msgstr "参照..."
-
-msgid "Options"
-msgstr "オプション"
 
 msgid "About"
 msgstr "このアプリについて"
@@ -256,3 +250,6 @@ msgstr "音声トラック"
 
 msgid "Episodes to check"
 msgstr "確認するエピソード"
+
+msgid "Advanced"
+msgstr "詳細設定"

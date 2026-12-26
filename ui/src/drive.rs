@@ -4,6 +4,7 @@
 //   wait:MS  key:KEYSTROKE (tab, shift-tab, space, down, ctrl-a ...)  move:X,Y  click:X,Y  wheel:X,Y,DY
 //   text:STRING (typed through the focused text box's input handler; no ";")  dblclick:X,Y
 //   drag:X1,Y1,X2,Y2 (button down, moves, up, with a frame between)  resize:W,H
+//   drop:X,Y,PATH (a file or folder dragged in and dropped; no "," in the path)
 //   close (WM_CLOSE to the window, as the title bar's X does; Windows only)
 //   shot:NAME (writes DIR/NAME.req, then waits for DIR/NAME.ack: the caller takes
 //   the screenshot)  and, after the last step, DIR/done. Positions are logical pixels in the window.
@@ -12,7 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui::{
-    point, px, size, App, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+    point, px, size, App, ExternalPaths, FileDropEvent, KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
     Point, ScrollDelta, ScrollEvent, Window,
 };
 
@@ -82,6 +83,12 @@ fn play(name: &str, arg: &str, n: &[f32], window: &mut Window, cx: &mut App) {
                 }),
                 cx,
             );
+        }
+        "drop" => {
+            let (position, paths) = (at(0), ExternalPaths([PathBuf::from(arg.splitn(3, ',').nth(2).unwrap_or_default())].into_iter().collect()));
+            for ev in [FileDropEvent::Entered { position, paths }, FileDropEvent::Pending { position }, FileDropEvent::Submit { position }] {
+                window.dispatch_event(PlatformInput::FileDrop(ev), cx);
+            }
         }
         "resize" => window.resize(size(px(n[0]), px(n[1]))),
         #[cfg(windows)]

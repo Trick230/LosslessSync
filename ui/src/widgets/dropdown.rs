@@ -2,15 +2,17 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui::{
-    anchored, canvas, deferred, div, point, prelude::*, px, Anchor, App, Bounds, Context, ElementId, FocusHandle,
-    IntoElement, KeyDownEvent, LineCap, LineJoin, MouseButton, PathBuilder, PathStyle, Pixels, Role, ScrollHandle,
-    SharedString, StrokeOptions, Subscription, Window,
+    anchored, canvas, deferred, div, ease_out_quint, point, prelude::*, px, Anchor, Animation, AnimationExt, App, Bounds,
+    Context, ElementId, FocusHandle, IntoElement, KeyDownEvent, LineCap, LineJoin, MouseButton, PathBuilder, PathStyle,
+    Pixels, Rgba, Role, ScrollHandle, SharedString, StrokeOptions, Subscription, Window,
 };
 
 use super::{keyboard, set_keyboard};
 use crate::theme;
 
-const ROW: f32 = 28.;
+const ROW: f32 = theme::HEIGHT;
+/// How long a list takes to open.
+const OPENING: std::time::Duration = std::time::Duration::from_millis(110);
 
 type OnSelect = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 
@@ -18,6 +20,8 @@ type OnSelect = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 struct State {
     open: bool,
     hi: usize, // the highlighted item
+    at: usize, // the choice when it opened
+    n: usize,  // the number of items then
     scroll: ScrollHandle,
     control: Rc<Cell<Bounds<Pixels>>>, // where the control was painted, to anchor the list to
     focus: FocusHandle,
@@ -29,12 +33,14 @@ impl State {
         let focus = cx.focus_handle().tab_stop(true);
         // Tab (or anything else) taking the focus away closes the list
         let _blur = cx.on_focus_out(&focus, window, |s, _, _, cx| s.close(cx));
-        State { open: false, hi: 0, scroll: ScrollHandle::new(), control: Rc::default(), focus, _blur }
+        State { open: false, hi: 0, at: 0, n: 0, scroll: ScrollHandle::new(), control: Rc::default(), focus, _blur }
     }
 
-    fn open(&mut self, index: usize, cx: &mut Context<Self>) {
+    fn open(&mut self, index: usize, n: usize, cx: &mut Context<Self>) {
         self.open = true;
         self.hi = index;
+        self.at = index;
+        self.n = n;
         self.scroll.set_offset(point(px(0.), px(0.)));
         self.scroll.scroll_to_item(index);
         cx.notify();
@@ -120,9 +126,9 @@ impl RenderOnce for Dropdown {
         let c = theme::colors(cx);
         let Dropdown { id, label, items, index, width, min_width, stretch, enabled, on_select } = self;
         let state = window.use_keyed_state(ElementId::from(id.clone()), cx, State::new);
-        let (open, hi, focus, scroll, control) = {
+        let (open, hi, at, count, focus, scroll, control) = {
             let s = state.read(cx);
-            (s.open, s.hi, s.focus.clone(), s.scroll.clone(), s.control.clone())
+            (s.open, s.hi, s.at, s.n, s.focus.clone(), s.scroll.clone(), s.control.clone())
         };
         let ring = enabled && focus.is_focused(window) && keyboard(cx);
         if !enabled {
@@ -134,9 +140,21 @@ impl RenderOnce for Dropdown {
                 window.defer(cx, |window, cx| window.focus_next(cx));
             }
         }
-        let open = open && enabled;
         let n = items.len();
+        // the list changed under the highlight: Enter would choose another item
+        let moved = at != index.min(n.saturating_sub(1)) || count != n;
+        if open && moved {
+            state.update(cx, |s, cx| s.close(cx));
+        }
+        let open = open && enabled && !moved;
         let shown = items.get(index).cloned().unwrap_or_default();
+        let (rest, hover, down, ink, mark) = if enabled {
+            (c.edit, c.ctl_hover, c.ctl_press, c.text, c.dim)
+        } else {
+            (c.edit, c.edit, c.edit, c.disabled, c.disabled)
+        };
+
+        let fill = super::hover_fill(&ElementId::from(id.clone()), enabled, "dd", hover, down, window, cx);
 
         let choose = {
             let state = state.clone();
@@ -151,7 +169,6 @@ impl RenderOnce for Dropdown {
         let chevron = canvas(
             |_, _, _| (),
             move |b, _, window, _| {
-                let color = if enabled { c.dim } else { c.disabled };
                 let at = |x: f32, y: f32| b.origin + point(px(x), px(y));
                 let mut path = PathBuilder::stroke(px(1.5)).with_style(PathStyle::Stroke(StrokeOptions {
                     line_width: 1.5,
@@ -163,7 +180,7 @@ impl RenderOnce for Dropdown {
                 path.line_to(at(5., 7.));
                 path.line_to(at(9., 3.));
                 if let Ok(path) = path.build() {
-                    window.paint_path(path, color);
+                    window.paint_path(path, mark);
                 }
             },
         )
@@ -195,44 +212,33 @@ impl RenderOnce for Dropdown {
             .when(stretch, |d| d.flex_1())
             .when(!stretch, |d| d.w(px(width)).flex_shrink(1.))
             .min_w(px(min_width))
-            .h(px(30.))
-            .rounded(px(4.))
+            .h(px(theme::HEIGHT))
+            .rounded(px(theme::RADIUS))
             .flex()
             .flex_row()
             .items_center()
             .gap(px(6.))
             .px(px(8.))
-            .bg(c.edit)
+            .bg(rest)
             .role(Role::ComboBox)
             .aria_label(label)
             .aria_value(shown.clone())
             .aria_expanded(open)
+            .child(fill)
             .child(measure)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(20.))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
-                    .text_color(if enabled { c.text } else { c.disabled })
-                    .child(shown),
-            )
+            .child(div().flex_1().min_w(px(20.)).overflow_hidden().whitespace_nowrap().text_ellipsis().text_color(ink).child(shown))
             .child(chevron)
+            // the border, drawn over the content: 2px accent with the keyboard focus
             .child(
-                // the border, drawn over the content: 2px accent with the keyboard focus
                 div()
                     .absolute()
                     .inset_0()
-                    .rounded(px(4.))
+                    .rounded(px(theme::RADIUS))
                     .border(px(if ring { 2. } else { 1. }))
                     .border_color(if ring { c.accent } else { c.edit_line }),
             );
         if enabled {
-            root = root
-                .group_hover("dd", |s| s.bg(c.ctl_hover))
-                .group_active("dd", |s| s.bg(c.ctl_press))
-                .track_focus(&focus);
+            root = root.track_focus(&focus);
         }
         let (st, choose_key) = (state.clone(), choose.clone());
         if enabled {
@@ -245,7 +251,7 @@ impl RenderOnce for Dropdown {
                         if e.is_keyboard() {
                             return;
                         }
-                        st.update(cx, |s, cx| if s.open { s.close(cx) } else { s.open(index.min(n.saturating_sub(1)), cx) });
+                        st.update(cx, |s, cx| if s.open { s.close(cx) } else { s.open(index.min(n.saturating_sub(1)), n, cx) });
                     }
                 })
                 .on_key_down(move |e: &KeyDownEvent, window, cx| {
@@ -258,7 +264,7 @@ impl RenderOnce for Dropdown {
                     let last = n.saturating_sub(1);
                     if !open {
                         if matches!(key, "enter" | "space" | "down") && n > 0 {
-                            st.update(cx, |s, cx| s.open(index.min(last), cx));
+                            st.update(cx, |s, cx| s.open(index.min(last), n, cx));
                             cx.stop_propagation();
                         }
                         return;
@@ -298,10 +304,11 @@ impl RenderOnce for Dropdown {
                     .relative()
                     .flex_none()
                     .h(px(ROW))
-                    .pl(px(12.))
+                    // without the list's border: the text is under the control's, the tick under its chevron
+                    .px(px(7.))
                     .flex()
                     .items_center()
-                    .rounded(px(3.))
+                    .gap(px(6.))
                     .whitespace_nowrap()
                     .text_color(c.text)
                     .when(hi == i, |d| d.bg(c.pick))
@@ -310,9 +317,6 @@ impl RenderOnce for Dropdown {
                     .aria_selected(index == i)
                     .aria_position_in_set(i + 1)
                     .aria_size_of_set(n)
-                    .when(index == i, |d| {
-                        d.child(div().absolute().left_0().top(px((ROW - 14.) / 2.)).w(px(3.)).h(px(14.)).rounded(px(1.5)).bg(c.accent))
-                    })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| set_keyboard(false, cx))
                     .on_mouse_move(move |_, _, cx| hover.update(cx, |s, cx| s.hover(i, cx)))
                     .on_click(move |e, window, cx| {
@@ -320,14 +324,15 @@ impl RenderOnce for Dropdown {
                             click(i, window, cx);
                         }
                     })
-                    .child(text.clone())
+                    .child(div().flex_1().min_w(px(0.)).overflow_hidden().text_ellipsis().child(text.clone()))
+                    .child(div().flex_none().w(px(10.)).h(px(10.)).when(index == i, |d| d.child(tick(c.text))))
             });
             let list = div()
                 .id(ElementId::from(SharedString::from(format!("{id}-list"))))
                 .w(pop_w)
                 .h(pop_h)
                 .bg(c.popup)
-                .rounded(px(4.))
+                .rounded(px(theme::RADIUS))
                 .border_1()
                 .border_color(c.ctl_line)
                 .occlude()
@@ -344,13 +349,17 @@ impl RenderOnce for Dropdown {
                     div()
                         .id(ElementId::from(SharedString::from(format!("{id}-scroll"))))
                         .size_full()
-                        .p(px(4.))
+                        .py(px(4.))
                         .flex()
                         .flex_col()
                         .overflow_y_scroll()
                         .track_scroll(&scroll)
                         .children(rows),
-                );
+                )
+                // it opens with a short fade and slide away from the control, and closes at once
+                .with_animation("open", Animation::new(OPENING).with_easing(ease_out_quint()), move |d, t| {
+                    d.opacity(t.clamp(0., 1.)).top(px((1. - t) * if up { 6. } else { -6. }))
+                });
             root = root.child(
                 deferred(anchored().anchor(anchor).attach(b, corner).offset(point(px(0.), px(dy))).snap_to_window_with_margin(px(8.)).child(list))
                     .priority(1),
@@ -358,4 +367,27 @@ impl RenderOnce for Dropdown {
         }
         root
     }
+}
+
+/// The mark of the chosen item.
+fn tick(color: Rgba) -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        move |b, _, window, _| {
+            let at = |x: f32, y: f32| b.origin + point(px(x), px(y));
+            let mut path = PathBuilder::stroke(px(1.5)).with_style(PathStyle::Stroke(StrokeOptions {
+                line_width: 1.5,
+                line_cap: LineCap::Round,
+                line_join: LineJoin::Round,
+                ..StrokeOptions::default()
+            }));
+            path.move_to(at(1., 5.5));
+            path.line_to(at(4., 8.5));
+            path.line_to(at(9., 2.));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .size_full()
 }

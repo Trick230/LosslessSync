@@ -209,14 +209,8 @@ msgstr "NTSC / 필름 (23.976 fps)"
 msgid "Film (24 fps)"
 msgstr "필름 (24 fps)"
 
-msgid "Speed"
-msgstr "속도"
-
 msgid "Browse..."
 msgstr "찾아보기..."
-
-msgid "Options"
-msgstr "옵션"
 
 msgid "About"
 msgstr "정보"
@@ -256,3 +250,6 @@ msgstr "오디오 트랙"
 
 msgid "Episodes to check"
 msgstr "확인할 에피소드"
+
+msgid "Advanced"
+msgstr "고급"

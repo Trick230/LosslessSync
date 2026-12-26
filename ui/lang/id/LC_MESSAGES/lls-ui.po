@@ -209,14 +209,8 @@ msgstr "NTSC / film (23,976 fps)"
 msgid "Film (24 fps)"
 msgstr "Film (24 fps)"
 
-msgid "Speed"
-msgstr "Kecepatan"
-
 msgid "Browse..."
 msgstr "Telusuri..."
-
-msgid "Options"
-msgstr "Opsi"
 
 msgid "About"
 msgstr "Tentang"
@@ -256,3 +250,6 @@ msgstr "Trek audio"
 
 msgid "Episodes to check"
 msgstr "Episode yang perlu diperiksa"
+
+msgid "Advanced"
+msgstr "Lanjutan"

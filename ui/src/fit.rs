@@ -1,15 +1,15 @@
 // The window's height rules (no GUI): what the content needs, when a height the user chose is left
 // alone, and keeping the window above the screen's bottom.
 
-/// The status line and the bar (30px), and the detail's two lines under them when there is one.
+/// The status and the buttons (32px), and the detail's two lines under them when there is one.
 pub fn footer_h(show_detail: bool) -> f32 {
-    if show_detail { 66. } else { 30. }
+    if show_detail { 68. } else { 32. }
 }
 
 /// The height that shows everything (capped): the padding, the top row, the sections, the log and
-/// the footer, with the 8px between them.
+/// the footer, with the 12px between them.
 pub fn wanted(content: f32, show_log: bool, footer: f32) -> f32 {
-    (20. + 30. + 8. + content + 8. + if show_log { 158. } else { 0. } + footer).min(760.)
+    (32. + 32. + 12. + content + 12. + if show_log { 162. } else { 0. } + footer).min(760.)
 }
 
 /// A height other than the last two fits is one the user chose: it is left alone. (The size may
@@ -38,11 +38,11 @@ mod tests {
 
     #[test]
     fn wanted_is_the_sum_and_capped() {
-        assert_eq!(wanted(400., false, 30.), 20. + 30. + 8. + 400. + 8. + 30.);
-        assert_eq!(wanted(400., true, 66.), 20. + 30. + 8. + 400. + 8. + 158. + 66.);
-        assert_eq!(wanted(2000., true, 66.), 760.);
-        assert_eq!(footer_h(true), 66.);
-        assert_eq!(footer_h(false), 30.);
+        assert_eq!(wanted(400., false, 32.), 32. + 32. + 12. + 400. + 12. + 32.);
+        assert_eq!(wanted(400., true, 68.), 32. + 32. + 12. + 400. + 12. + 162. + 68.);
+        assert_eq!(wanted(2000., true, 68.), 760.);
+        assert_eq!(footer_h(true), 68.);
+        assert_eq!(footer_h(false), 32.);
     }
 
     #[test]
