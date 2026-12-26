@@ -106,8 +106,9 @@ STEMS = ["audio-separator[gpu]==0.48.0", *STEMS_COMMON] + (["triton-windows==3.9
 STEMS_OTHER = ["audio-separator[cpu]==0.48.0", *STEMS_COMMON]
 # Windows ARM: the CPU torch, and only what the RoFormer path of audio-separator imports (installed
 # without its dependencies): diffq-fixed, samplerate and python-stretch have no ARM wheels. soxr has
-# none either: CI builds it (.github/workflows/windows-arm.yml)
-STEMS_ARM = ["onnxruntime", "numpy>=2", "scipy>=1.13,<2", "librosa>=0.10", "soundfile==0.14.0",
+# none either: CI builds it (.github/workflows/windows-arm.yml). librosa 1 no longer brings audioread,
+# which audio-separator imports
+STEMS_ARM = ["onnxruntime", "numpy>=2", "scipy>=1.13,<2", "librosa>=0.10,<1", "soundfile==0.14.0",
              "beartype>=0.18.5,<0.19", "einops>=0.7", "ml_collections", "packaging", "pydub>=0.25",
              "pyyaml", "requests>=2", "rotary-embedding-torch>=0.6.1,<0.7", "six>=1.16", "tqdm"]
 SOXR = "soxr==1.1.0"
