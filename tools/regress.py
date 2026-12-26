@@ -1,7 +1,7 @@
 """Regression check on a real episode: sync it and compare the report with a stored baseline.
 
 usage: python tools/regress.py [--update] [--keep]
-The episode is test_out/batch2/Ep S01E01 (EN reference + PT TV recording). When it is not on
+For the project's own CI. The episode is test_out/batch2/Ep S01E01 (EN reference + PT TV recording). When it is not on
 this machine it comes from the project's Drive (devcloud `dc drive get`) into
 .lls/media-cache/regress and is deleted afterwards (--keep leaves it). The baseline holds only
 numbers (speed, cut points, verify stats): tools/regress.json, written by --update.
@@ -18,8 +18,6 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from losslesssync import dc_launcher  # noqa: E402
-
 DRIVE_DIR = "test_out/batch2"
 REF, SRC = "Ep S01E01 EN.wav", "Ep S01E01 PT.aac"
 BASELINE = os.path.join(ROOT, "tools", "regress.json")
@@ -31,6 +29,17 @@ MEDIAN_SLACK_MS = 0.05     # verify median may grow by this much
 MAX_SLACK_MS = 0.2         # verify max likewise
 MEASURED_SLACK = 5         # verify windows that may be lost
 COVERAGE_SLACK = 0.2       # coverage percentage points that may be lost
+
+
+def dc_launcher() -> str | None:
+    """devcloud's dc (https://github.com/Trick230/devcloud): DEVCLOUD,
+    .devcloud/ (devcloud's Actions runner) or ~/devcloud."""
+    name = "dc.cmd" if os.name == "nt" else "dc"
+    for d in (os.environ.get("DEVCLOUD", ""),
+              os.path.join(ROOT, ".devcloud"), os.path.expanduser(os.path.join("~", "devcloud"))):
+        if d and os.path.isfile(os.path.join(d, name)):
+            return os.path.abspath(os.path.join(d, name))
+    return None
 
 
 def fetch() -> tuple[str, str, bool]:

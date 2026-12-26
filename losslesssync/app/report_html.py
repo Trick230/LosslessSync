@@ -224,7 +224,9 @@ def batch_index(summary: dict, out_dir: str) -> str:
     rows = []
     for e in eps:
         page = e.get("html")
-        link = (f"<a href='{_e(os.path.relpath(page, out_dir).replace(os.sep, '/'))}'>"
+        if page and os.path.isabs(page):
+            page = os.path.relpath(page, out_dir).replace(os.sep, "/")
+        link = (f"<a href='{_e(page)}'>"
                 f"{_e(e['episode'])}</a>" if page else _e(e["episode"]))
         st = e["status"]
         cls = "bad" if st == "error" else "mut" if st.startswith("skip") else "ok"

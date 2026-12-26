@@ -6,21 +6,20 @@
     lls review DIR                                 what to listen to after a batch
     lls config                                     the options you want every time
     lls cache                                      the separated voices kept on disk
+    lls worker FOLDER                              separate the voices for other machines
+    lls rclone config                              storages for REMOTE:path folders (any rclone command)
     lls gui [--tk]                                 the window
 
     lls setup [--stems] [--dev] [--cloud | --pc]   install or repair (repeatable)
     lls check                                      what is there
 
     lls test [all | CASE,CASE...]                  unit tests + synthetic cases (default pal,tempo,drop_pal)
-    lls test --remote [all | CASE,CASE...]         the same, one GitHub Actions job per case, in parallel
     lls lint                                       ruff + mypy (pinned, fetched by uv into .lls)
     lls py SCRIPT [ARGS]                           a script with the project's Python
     lls cargo ARGS                                 cargo in dsp/ (after setup --dev)
     lls ui-build [test|build] [CARGO ARGS]         build (or test) the native window (Rust + GPUI; setup --dev)
-    lls remote -- "COMMAND" ["COMMAND"...]         each command on GitHub Actions (4 CPUs,
-                                                   16 GB; devcloud's `dc run`), in parallel
 
-`lls COMMAND --help` says more of the first seven.
+`lls COMMAND --help` says more of the first ones.
 
 Everything the project runs is downloaded into .lls/<platform>/ at the repo root (nothing is
 installed on the system, nothing is added to PATH or the environment for good):
@@ -30,13 +29,10 @@ separation models. A moved or copied folder works again after `lls setup`.
 
 --stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU, else
 the CPU: slow). --cloud: no
-torch, the separation runs elsewhere: LLS_SEPARATE_CMD, or devcloud (docs/GUIDE.md); --pc undoes it. --dev: Rust
+torch, the separation runs elsewhere: --separate-at or LLS_SEPARATE_CMD (docs/GUIDE.md); --pc
+undoes it. --dev: Rust
 in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources);
 on Windows x64 it also downloads Microsoft's CRT + SDK (about 600 MB, xwin) for `lls ui-build`.
-
-remote: the runner checks out the pushed commit (dc run pushes a web session's claude/*
-branch first) and runs `./lls setup --cloud` before the command. Its logs are public: commands and
-their output must not name media.
 """
 from __future__ import annotations
 
@@ -56,7 +52,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from losslesssync import BIN, LOCAL, MODELS, platform_key, venv_python  # noqa: E402
+from losslesssync import BIN, LOCAL, MODELS, dotenv, platform_key, venv_python  # noqa: E402
 
 PLAT = platform_key()
 WIN = os.name == "nt"
@@ -85,6 +81,12 @@ FFMPEG = {   # static GPL builds (with librubberband); pinned to a month's last 
                       "2c33782b84f6f6693a6a850a0905cfe570cc49016514c72c4c20b71ae52bfdd8",
                       f"{FF}/latest/ffmpeg-n8.1-latest-winarm64-gpl-8.1.zip"),
 }
+# the storages of REMOTE:path folders, fetched the first time one is named
+RCLONE_V = "v1.76.1"
+RCLONE = {"windows-x64": ("windows-amd64", "dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8"),
+          "linux-x64": ("linux-amd64", "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31"),
+          "linux-arm64": ("linux-arm64", "3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698"),
+          "windows-arm64": ("windows-arm64", "66b5f01604aa913284689a6b0c1111523c4d8317d47650232cf995a9fe50f805")}
 # macOS is not supported: no static ffmpeg with librubberband for Apple Silicon exists
 # GCC + libclang for the signalsmith feature of lls-dsp on Windows (setup --dev; LLS_MINGW
 # overrides it)
@@ -954,28 +956,19 @@ def check() -> int:
     return 0 if os.path.isfile(vpy) and has_rubberband() else 1
 
 
-# ---------------------------------------------------------------- remote
+# ---------------------------------------------------------------- rclone
 
-def remote(args: list[str]) -> int:
-    from losslesssync import dc_launcher
-    cmds = args[1:] if args[:1] == ["--"] else args
-    if not cmds:
-        raise Fail('lls remote -- "COMMAND" ["COMMAND"...]')
-    dc = dc_launcher()
-    if not dc:
-        raise Fail("devcloud not found (DEVCLOUD, or ~/devcloud)")
-    return subprocess.call([dc, "run", "--each", "--", *(f"./lls setup --cloud && {c}" for c in cmds)],
-                           cwd=ROOT, stdin=subprocess.DEVNULL)
-
-
-def test_cases(sel: str) -> list[str]:
-    """`lls test --remote`: one `./lls test CASE` per synthetic case (tests/test_synth.py's
-    selection: empty for the quick set, `all`, or a comma list)."""
-    sys.path[:0] = [os.path.join(ROOT, "tools"), os.path.join(ROOT, "tests")]
-    import run_synth  # standard library only, like this launcher
-    import test_synth
-    cases = list(run_synth.CASES) if sel == "all" else [c for c in sel.split(",") if c] or test_synth.QUICK
-    return [f"./lls test {c}" for c in cases]
+def setup_rclone(args: list[str]) -> None:
+    """rclone, once a command names a folder that is somewhere else (or one on PATH)."""
+    from losslesssync.app.storage import is_remote
+    need = (args[0] in ("rclone", "worker") or "--shared" in args
+            or any(a.startswith("--separate-at") or is_remote(a.split("=", 1)[-1] if a[:2] == "--" else a)
+                   for a in args)
+            or os.environ.get("LLS_SEPARATE_AT") or dotenv().get("LLS_SEPARATE_AT"))
+    if need and not shutil.which("rclone"):
+        plat, sha = RCLONE[PLAT]
+        url = f"{GH}/rclone/rclone/releases/download/{RCLONE_V}/rclone-{RCLONE_V}-{plat}.zip"
+        extract(fetch(url, sha), url, ["rclone" + EXE])
 
 
 # ---------------------------------------------------------------- run
@@ -1137,11 +1130,11 @@ def main(argv: list[str]) -> int:
             return subprocess.call([exe, *rest], cwd=os.path.join(ROOT, "dsp"), env=rust_env())
         if cmd == "py":
             return python(rest)
-        if cmd == "remote":
-            return remote(rest)
-        if cmd == "test" and rest[:1] == ["--remote"]:
-            return remote(test_cases(rest[1] if len(rest) > 1 else ""))
+        if cmd == "rclone":
+            setup_rclone(argv)
+            return subprocess.call([shutil.which("rclone") or "rclone", *rest], env=run_env())
         if cmd == "test":                    # tests/: LLS_CASES picks the synthetic cases
+            setup_rclone(["rclone"])
             os.environ["LLS_CASES"] = rest[0] if rest else os.environ.get("LLS_CASES", "")
             return python(["-m", "unittest", "discover", "-v", "-s", os.path.join(ROOT, "tests")])
         if cmd == "lint":
@@ -1150,6 +1143,7 @@ def main(argv: list[str]) -> int:
             return gui(rest)
         if cmd == "ui-build":
             return ui_build(rest)
+        setup_rclone(argv)
         os.environ.setdefault("LLS_CONFIG", "1")   # sync and batch start from the saved options
         return python(["-m", "losslesssync", cmd, *rest])
     except Fail as e:

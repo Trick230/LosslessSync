@@ -13,7 +13,8 @@ STAGES = {"decode": (0.00, 0.10), "speed": (0.10, 0.05), "anchors": (0.15, 0.30)
 STAGE_TEXT = {"start": "Starting", "decode": "Decoding", "speed": "Detecting the speed",
               "anchors": "Finding matches", "correct": "Correcting the speed", "fine": "Fine-tuning the sync",
               "dropouts": "Looking for dropouts", "render": "Building the track",
-              "verify": "Checking the result", "encode": "Encoding", "done": "Done", "ok": "Done",
+              "verify": "Checking the result", "encode": "Encoding", "fetch": "Downloading",
+              "send": "Uploading", "done": "Done", "ok": "Done",
               "error": "Failed"}   # the window's words
 
 

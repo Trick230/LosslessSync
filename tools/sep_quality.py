@@ -4,7 +4,7 @@ The reference and a dub synced onto it (an `lls sync` output) carry the same mus
 effects under different dialogue. A good vocals model leaves two rests (mix - vocals) that
 agree where the dialogue differs, and leaves the mix alone where there is no dialogue.
 Each model separates one file: the reference's excerpts followed by the dub's, so one GPU
-job per model (through the stems helper: local GPU, or `dc gpu` with LLS_ENV=cloud).
+job per model (through the stems helper: local GPU, or elsewhere, see docs/GUIDE.md).
 
     python tools/sep_quality.py REF OUT --report REPORT.json [--models M1,M2,...]
            [--n 6] [--len 45] [--pitch F] [--keep DIR]

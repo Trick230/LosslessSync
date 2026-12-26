@@ -5,12 +5,14 @@ import argparse
 import importlib.util
 import math
 import os
+import subprocess
 import sys
 
 from .. import MODELS, venv_python
 from ..audio import media
 from ..sync.pipeline import Options, auto_pick, sync
 from . import config, tracks
+from .storage import Folder, StorageError, is_remote
 
 
 def tracks_lines(role: str, streams, ref_langs) -> list[str]:
@@ -70,11 +72,25 @@ def cmd_tracks(args):
 
 
 def cmd_review(args):
-    from . import show
+    if is_remote(args.folder):
+        from . import remote
+        with remote.workdir() as here:
+            outs = Folder(args.folder)
+            remote.mirror(outs, here, pages=args.open)
+            _review(args, here, outs)
+            if args.open and os.path.isfile(os.path.join(here, "index.html")):
+                input("Enter closes it ")      # the copies go when this ends
+        return
+    _review(args, args.folder, None)
+
+
+def _review(args, folder: str, outs: Folder | None):
+    """folder: the reports, here; outs: where they are when that is somewhere else."""
+    from . import remote, show
     from .listen import accept
-    eps = show.results(args.folder)
+    eps = show.results(folder)
     if args.open:
-        page = os.path.join(args.folder, "index.html")
+        page = os.path.join(folder, "index.html")
         if not os.path.isfile(page):
             raise media.MediaError(f"no index.html in {args.folder}")
         print(page)
@@ -87,13 +103,21 @@ def cmd_review(args):
         return
     chosen = [e for e in show.choose(eps, args.episodes) if e["report"]]
     if args.listen:
-        made = show.clips(chosen, args.clips_dir)
+        made = []
+        for e in chosen:
+            if outs and e["stretches"]:
+                print(f"downloading {show.label(e['key'])} ...", flush=True)
+                e = {**e, **{k: remote.fetch(e[k], os.path.join(folder, k)) for k in ("ref", "dub")}}
+            made += show.clips([e], args.clips_dir)
         print("\n".join(made) or "nothing to listen to")
         if made and not args.clips_dir:
             show.open_file(made[0] if len(made) == 1 else os.path.dirname(made[0]))
     elif args.ok:
+        if outs:
+            remote.accept_there(outs, folder, [e["report"] for e in chosen])
         for e in chosen:
-            accept(e["report"])
+            if not outs:
+                accept(e["report"])
             print(f"{show.label(e['key'])}  OK")
     else:
         print("\n".join(show.review_text(args.folder, show.choose(eps, args.episodes))))
@@ -121,10 +145,13 @@ def voices_ready(args) -> None:
            else "--keep-engine stems" if args.pitch == "keep" and args.keep_engine == "stems" else "")
     ready = (args.ext_python or os.environ.get("LOSSLESSSYNC_EXT_PYTHON") or os.path.isfile(venv_python("venv-sep"))
              or importlib.util.find_spec("soundfile"))
+    if args.separate_at:      # the helper Python reads these
+        os.environ.update(LLS_SEPARATE_AT=args.separate_at, LLS_ENV="cloud")
     if why and not ready:
+        how = "--cloud" if args.separate_at else "--stems"
         saved = " (saved: lls config)" if args.saved else ""
         other = "; or --fill silence" if why == "--fill me" else ""
-        raise media.MediaError(f"{why}{saved} separates the voice: run `lls setup --stems` first{other}")
+        raise media.MediaError(f"{why}{saved} separates the voice: run `lls setup {how}` first{other}")
 
 
 def use_saved(args, out_ext: str) -> None:
@@ -203,8 +230,16 @@ def cmd_accept(args):
         accept(path)
 
 
+def cmd_worker(args):
+    python = os.environ.get("LOSSLESSSYNC_EXT_PYTHON") or venv_python("venv-sep")
+    if not os.path.isfile(python):
+        raise media.MediaError("the worker separates voices: run `lls setup --stems` first")
+    sys.exit(subprocess.call([python, "-m", "losslesssync.app.worker", "serve", args.queue,
+                              "--idle", str(args.idle)]))
+
+
 def cmd_batch(args):
-    from . import console
+    from . import console, remote
     from .batch import batch, list_tracks, load_pairs, load_track_map, only
     track_map = load_track_map(args.track_map) if args.track_map else None
     if args.list_tracks:
@@ -225,7 +260,16 @@ def cmd_batch(args):
         if not args.dry_run:
             voices_ready(args)
 
+    away = args.shared or any(map(is_remote, (args.ref_dir, args.src_dir, args.out_dir)))
+    if away and (args.pairs or args.track_map or args.progress):
+        raise media.MediaError("--pairs, --track-map and --progress are for folders of this machine")
+
     def run(**watched) -> dict:
+        if away:
+            return remote.run(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
+                              fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
+                              overwrite=args.overwrite, mux=args.mux, track_map=track_map,
+                              dry_run=args.dry_run, only=only(args.only) if args.only else None, **watched)
         return batch(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
                      fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
                      jobs=args.jobs, overwrite=args.overwrite, mux=args.mux, track_map=track_map,
@@ -235,7 +279,7 @@ def cmd_batch(args):
     if args.progress:
         summary = run(progress=_emit(), event=_event)
     elif console.interactive() and not args.dry_run:
-        with console.Watch(args.jobs) as w:
+        with console.Watch(1 if away else args.jobs) as w:
             summary = run(progress=w.progress, log_fn=w.log, stop_asked=w.stop, skip=w.skip)
     else:
         summary = run()
@@ -340,6 +384,9 @@ def add_common(s):
                    help="WSOLA may widen its search up to this (ms) when that gives a "
                         "clearly better splice (default 10; set equal to --wsola-tol-ms "
                         "for a hard bound)")
+    g.add_argument("--separate-at", metavar="FOLDER",
+                   help="separate the voices on another machine, the one running `lls worker FOLDER` "
+                        "(REMOTE:path, or a folder both see)")
     g.add_argument("--sep-model", default="vocals_mel_band_roformer.ckpt",
                    help="audio-separator vocals model for --keep-engine stems")
     g.add_argument("--sep-model-dir", default=MODELS,
@@ -362,6 +409,7 @@ USAGE = """\
   review    what to listen to after a batch, clips of it, and marking it OK
   config    the options you want every time (the window has the same)
   cache     the separated voices kept on disk
+  worker    separate the voices for other machines (the one with the GPU)
   gui       the window
 
 `lls COMMAND --help` for the options of one; `lls help` for setup and development."""
@@ -390,15 +438,20 @@ def main(argv=None):
     b = sub.add_parser("batch", usage="lls batch --ref-dir DIR [--src-dir DIR] --out-dir DIR [options]",
                        description="Sync every episode of a folder, paired by the names. "
                        "In a terminal: [s] skips the episode at work, [q] stops after it.")
-    b.add_argument("--ref-dir", required=True, help="folder with the reference files")
+    b.add_argument("--ref-dir", required=True, help="folder with the reference files; this and the other two may be "
+                                                     "REMOTE:path, a storage of rclone (add one: `lls rclone config`)")
     b.add_argument("--src-dir", help="folder with the sources (default: same as --ref-dir; "
                                      "then EN/PT in the names tells them apart)")
     b.add_argument("--out-dir", help="folder for outputs, reports and logs")
     b.add_argument("--only", metavar="EPISODES", help="only these, e.g. S01E03,S01E05-E08")
+    b.add_argument("--shared", action="store_true",
+                   help="several machines run this same command on the same folders: each takes "
+                        "episodes no other has (always so with REMOTE:path)")
     b.add_argument("--dry-run", action="store_true", help="only show the pairing")
     b.add_argument("--overwrite", action="store_true", help="redo episodes already done")
     b.add_argument("-j", "--jobs", type=int, default=1,
-                   help="episodes in parallel (default 1; each already uses all cores)")
+                   help="episodes in parallel (default 1; each already uses all cores); one at a "
+                        "time with REMOTE:path or --shared")
     b.add_argument("--format", default="flac", help="output extension (default flac)")
     b.add_argument("--mux", action="store_true", help="also write reference + synced MKV")
     b.add_argument("--ref-glob", help="only reference files matching this, e.g. '* EN.*'")
@@ -443,6 +496,14 @@ def main(argv=None):
     c.add_argument("changes", nargs="*", metavar="NAME=VALUE")
     c.set_defaults(fn=cmd_config)
 
+    w = sub.add_parser("worker", description="Separates the voices for other machines, which only need the "
+                       "same folder: they run sync or batch with --separate-at FOLDER. For the machine with "
+                       "the GPU, after `lls setup --stems`.")
+    w.add_argument("queue", metavar="FOLDER", help="where the audio comes and goes: REMOTE:path, or a folder "
+                                                   "both machines see")
+    w.add_argument("--idle", type=float, default=0, metavar="MIN", help="end after this long without work")
+    w.set_defaults(fn=cmd_worker)
+
     k = sub.add_parser("cache", description="The separated voices kept on disk, so a repeat skips the GPU.")
     k.add_argument("action", nargs="?", choices=["clear"])
     k.set_defaults(fn=cmd_cache)
@@ -479,7 +540,7 @@ def main(argv=None):
             parser.set_defaults(**saved)
         args = p.parse_args(argv, argparse.Namespace(saved=saved))
         args.fn(args)
-    except media.MediaError as e:
+    except (media.MediaError, StorageError) as e:
         sys.exit(f"error: {e}")
     except KeyboardInterrupt:
         sys.exit("stopped")

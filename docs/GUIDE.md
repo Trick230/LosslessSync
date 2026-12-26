@@ -73,6 +73,7 @@ git clone https://github.com/Trick230/LosslessSync.git && cd LosslessSync
 ```sh
 docker build -t losslesssync .
 docker run --rm -v "$PWD:/data" losslesssync batch --ref-dir refs --src-dir dubs --out-dir synced
+docker run --rm -v ~/.config/rclone:/root/.config/rclone losslesssync batch --ref-dir cloud:show/refs ...
 docker build -t losslesssync:gpu --build-arg STEMS=1 .       # with the voice separation: run with --gpus all
 ```
 
@@ -83,17 +84,51 @@ names the torch build (`cu126` by default; `cu130` for the RTX 20 series and lat
 **Modal**: `cloud/modal_app.py` runs any `lls` command on a Modal GPU, with the files in a volume;
 the steps are at its top.
 
-**Only the voice separation elsewhere**, the rest here: `lls setup --cloud` installs no torch, and
-`LLS_SEPARATE_CMD` (in the environment, or in `.env` at the repo root) is the command that
-separates. `{in}` is a 24-bit FLAC, `{out}` the FLAC of its vocals to write, with the same rate and
-length, and `{model}` the model's name:
+### Files in a storage
+
+The folders of `lls batch` can be anywhere [rclone](https://rclone.org) reaches (S3, R2, Google Drive,
+OneDrive, SFTP and many more), written `REMOTE:path`:
+
+```sh
+lls rclone config                                  # add a storage, once; here it was called "cloud"
+lls batch --ref-dir cloud:show/refs --src-dir cloud:show/dubs --out-dir cloud:show/synced
+lls review cloud:show/synced
+```
+
+rclone comes by itself the first time a command names one. Each episode is downloaded, synced,
+uploaded and deleted here before the next, so the disk only needs room for one. The options, `--only`
+and the keys are those of any batch, one episode at a time; `--pairs`, `--track-map` and `--progress`
+(for front ends), and `lls sync` and `lls tracks`, need the files on this machine.
+
+**Several machines** can run that same command at once: each takes an episode that no other has, and
+the last to end writes the page of them all. For a folder they all see (a network drive, a cloud
+volume), add `--shared`. A machine holds an episode through a small file in `.claims`, inside the
+output folder; when one dies in the middle, its episode is free again after 30 minutes.
+
+### The GPU on another machine
+
+Only the voice separation needs a GPU, and it can be on a machine of its own. The two only need a
+folder in common, `REMOTE:path` or one that both see:
+
+```sh
+lls worker cloud:queue                             # the machine with the GPU, after lls setup --stems
+lls batch ... --separate-at cloud:queue            # the other one, after lls setup --cloud (no torch)
+```
+
+The audio to separate goes to that folder, its voice comes back, and both are deleted from it. Several
+workers share the work, and `--idle 10` ends one after 10 minutes without any, for a machine paid by
+the hour. A job no worker takes in an hour fails that episode. `LLS_SEPARATE_AT` in the environment, or
+in `.env` at the repo root, is the same as the option on a machine set up with `--cloud`.
+
+A cloud that runs one job at a time instead, with its own way of sending files, goes in
+`LLS_SEPARATE_CMD` (same places): the command that separates. `{in}` is a 24-bit FLAC, `{out}` the FLAC
+of its vocals to write, with the same rate and length, and `{model}` the model's name:
 
 ```
 LLS_SEPARATE_CMD=modal run cloud/modal_app.py::separate --src {in} --out {out} --model {model}
 ```
 
-On the other machine `gpu/separate.py IN_DIR OUT_DIR` does it with the same model and settings.
-Without that command, [devcloud](https://github.com/Trick230/devcloud) is used when it is there.
+On the other side `gpu/separate.py IN_DIR OUT_DIR` does it with the same model and settings.
 `lls setup --pc` goes back to separating on this machine.
 
 ## Command line
@@ -110,6 +145,8 @@ The same on Windows (`lls`, from the folder) and Linux (`./lls`), and all that t
 | `lls review DIR S01E02 --ok` | listened to: nothing left to review (`all` for every episode) |
 | `lls config` | the saved options; `lls config fill=silence jobs=2` changes some, `lls config reset` goes back to the window's defaults |
 | `lls cache` | the separated voices on disk; `lls cache clear` deletes them |
+| `lls worker DIR` | separates the voices for other machines ([The GPU on another machine](#the-gpu-on-another-machine)) |
+| `lls rclone ...` | any rclone command; `lls rclone config` adds a storage ([Files in a storage](#files-in-a-storage)) |
 
 **Saved options** are the window's own (`.lls/ui-settings.txt`): `sync` and `batch` start from them and
 say so, and an option on the command line wins. Without the file the defaults are those of the
@@ -327,7 +364,6 @@ into `.lls/`; settings in `pyproject.toml`); CI runs both.
 lls test                      # unit tests + quick cases: pal, tempo, drop_pal
 lls test all                  # all thirteen
 lls test pal,drop_pal         # these
-lls test --remote all         # all thirteen on GitHub Actions, one job per case
 lls lint                      # ruff + mypy
 lls py tools/run_synth.py [test_out] [--cases pal,drop_pal]
 ```

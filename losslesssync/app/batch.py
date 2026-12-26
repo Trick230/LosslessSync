@@ -78,13 +78,13 @@ def _code(key: str) -> tuple[int, int] | None:
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def _list(folder: str, pattern: str | None) -> list[str]:
+def _list(folder: str, pattern: str | None, files: dict[str, list[str]] | None = None) -> list[str]:
     out = []
-    if not os.path.isdir(folder):
+    if files is None and not os.path.isdir(folder):
         raise media.MediaError(f"no such folder: {folder}")
-    for n in sorted(os.listdir(folder)):
+    for n in sorted(os.listdir(folder) if files is None else files[folder]):
         p = os.path.join(folder, n)
-        if (os.path.isfile(p) and os.path.splitext(n)[1].lower() in MEDIA_EXT
+        if ((files is not None or os.path.isfile(p)) and os.path.splitext(n)[1].lower() in MEDIA_EXT
                 and not os.path.splitext(n)[0].lower().endswith("_synced")):  # our outputs
             if pattern is None or fnmatch.fnmatch(n.lower(), pattern.lower()):
                 out.append(p)
@@ -97,19 +97,20 @@ def _lang(path: str) -> str | None:
     return "ref" if r and not s else "src" if s and not r else None
 
 
-def pair_files(ref_dir: str, src_dir: str, ref_glob: str | None = None,
-               src_glob: str | None = None) -> tuple[list[tuple[str, str, str]], list[str]]:
+def pair_files(ref_dir: str, src_dir: str, ref_glob: str | None = None, src_glob: str | None = None,
+               files: dict[str, list[str]] | None = None) -> tuple[list[tuple[str, str, str]], list[str]]:
     """Returns ([(key, ref, src)], warnings). In one shared folder without globs the
-    language word in the name (EN / PT ...) tells reference from source."""
-    rows, warn = pair_rows(ref_dir, src_dir, ref_glob, src_glob)
+    language word in the name (EN / PT ...) tells reference from source. files: what each
+    folder holds, for folders that are not on this machine."""
+    rows, warn = pair_rows(ref_dir, src_dir, ref_glob, src_glob, files)
     return [r for r in rows if r[1] and r[2]], warn
 
 
-def pair_rows(ref_dir: str, src_dir: str, ref_glob: str | None = None,
-              src_glob: str | None = None) -> tuple[list[tuple[str, str, str]], list[str]]:
+def pair_rows(ref_dir: str, src_dir: str, ref_glob: str | None = None, src_glob: str | None = None,
+              files: dict[str, list[str]] | None = None) -> tuple[list[tuple[str, str, str]], list[str]]:
     """pair_files, and after the pairs the files left without one, the other side empty."""
     same = os.path.normcase(os.path.abspath(ref_dir)) == os.path.normcase(os.path.abspath(src_dir))
-    refs, srcs = _list(ref_dir, ref_glob), _list(src_dir, src_glob)
+    refs, srcs = _list(ref_dir, ref_glob, files), _list(src_dir, src_glob, files)
     if same:
         if ref_glob is None:
             refs = [p for p in refs if _lang(p) == "ref" or (src_glob and p not in srcs)]
@@ -118,7 +119,7 @@ def pair_rows(ref_dir: str, src_dir: str, ref_glob: str | None = None,
         refs = [p for p in refs if p not in srcs]
     warn = []
     if same and (ref_glob is None or src_glob is None):
-        unk = [p for p in _list(ref_dir, None) if p not in refs and p not in srcs]
+        unk = [p for p in _list(ref_dir, None, files) if p not in refs and p not in srcs]
         warn += [f"cannot tell if {os.path.basename(p)} is reference or source "
                  f"(no EN/PT in the name; use --ref-glob/--src-glob)" for p in unk]
     by_key: dict[str, list[str]] = {}
@@ -499,6 +500,28 @@ def _pipeline(todo, done, log_fn, prog=None, stop=None, skip=None):
             p.close()
 
 
+def first_line(text) -> str:
+    return (str(text or "").strip().splitlines() or [""])[0][:200]
+
+
+def result_line(key: str, r: dict) -> str:
+    msg = (f"coverage {r['coverage_pct']:.1f}%, median {r['median_ms'] or 0:.3f} ms, "
+           f"p95 {r['p95_ms'] or 0:.3f} ms" if r["status"] == "ok" else first_line(r.get("error")))
+    return f"{key} {r['status']} ({r['seconds']:.0f} s) {msg}"
+
+
+def table(episodes: list[dict]) -> list[str]:
+    out = ["episode   status   coverage  median ms  p95 ms  dropouts  verdict"]
+    for ep in episodes:
+        cov = f"{ep['coverage_pct']:.1f}%" if ep.get("coverage_pct") is not None else "-"
+        med = f"{ep['median_ms']:.3f}" if ep.get("median_ms") is not None else "-"
+        mx = f"{ep['p95_ms']:.3f}" if ep.get("p95_ms") is not None else "-"
+        st = "ok" if ep["status"] == "ok" else "skip" if ep["status"].startswith("skip") else "ERROR"
+        out.append(f"{ep['episode']:<9} {st:<8} {cov:>8}  {med:>9}  {mx:>6}  {ep.get('dropouts', 0) or 0:>8}  "
+                   + ("REVIEW: " + "; ".join(ep["check"]) if ep["check"] else "OK"))
+    return out
+
+
 def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
           ref_glob: str | None = None, src_glob: str | None = None, jobs: int = 1,
           overwrite: bool = False, mux: bool = False, check_p95_ms: float = 2.0,
@@ -604,7 +627,7 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         if event:
             why = needs_check(r, check_p95_ms)
             if r["status"] == "error":
-                why = [(r.get("error") or why[0]).splitlines()[0][:200]]
+                why = [first_line(r.get("error")) or why[0]]
             event(place[k], "failed" if r["status"] == "error" else "review" if why else "ok", *why)
 
     for k, r in results.items():
@@ -620,10 +643,7 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
             return
         results[t[0]] = r
         verdict(t[0], r)
-        msg = (f"coverage {r['coverage_pct']:.1f}%, median {r['median_ms'] or 0:.3f} ms, "
-               f"p95 {r['p95_ms'] or 0:.3f} ms" if r["status"] == "ok"
-               else r.get("error", "").splitlines()[0][:200])
-        log_fn(f"[{len(results)}/{len(tasks)}] {t[0]} {r['status']} ({r['seconds']:.0f} s) {msg}")
+        log_fn(f"[{len(results)}/{len(tasks)}] {result_line(t[0], r)}")
 
     if jobs == 1 and todo and uses_stems(todo[0][3], todo[0][6]):
         _run_stems_pipelined(todo, done, log_fn, ep_prog, stop, skip)
@@ -672,14 +692,8 @@ def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "fl
         f.write(report_html.batch_index(summary, out_dir))
 
     log_fn("")
-    log_fn("episode   status   coverage  median ms  p95 ms  dropouts  verdict")
-    for ep in episodes:
-        cov = f"{ep['coverage_pct']:.1f}%" if ep.get("coverage_pct") is not None else "-"
-        med = f"{ep['median_ms']:.3f}" if ep.get("median_ms") is not None else "-"
-        mx = f"{ep['p95_ms']:.3f}" if ep.get("p95_ms") is not None else "-"
-        st = "ok" if ep["status"] == "ok" else "skip" if ep["status"].startswith("skip") else "ERROR"
-        log_fn(f"{ep['episode']:<9} {st:<8} {cov:>8}  {med:>9}  {mx:>6}  {ep.get('dropouts', 0) or 0:>8}  "
-               + ("REVIEW: " + "; ".join(ep["check"]) if ep["check"] else "OK"))
+    for line in table(episodes):
+        log_fn(line)
     n_err = sum(e["status"] == "error" for e in episodes)
     n_chk = sum(bool(e["check"]) for e in episodes)
     log_fn(f"{len(episodes) - n_chk}/{len(episodes)} OK, {n_chk} to review ({n_err} failed); "

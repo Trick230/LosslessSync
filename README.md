@@ -90,6 +90,7 @@ lls sync --ref episode.mkv --src tv.ts -o dub.flac --mux episode_dub.mkv
 lls sync --ref episode.mkv --src tv.ts --pitch keep -o dub.flac   # keep the original pitch
 lls batch --ref-dir season5 --out-dir synced -j 2              # a whole season
 lls review synced                                              # what to listen to
+lls batch --ref-dir cloud:refs --src-dir cloud:dubs --out-dir cloud:synced   # folders in a storage
 lls config                                                     # the options you want every time
 lls gui                                                        # graphical interface
 ```

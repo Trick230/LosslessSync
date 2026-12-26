@@ -17,7 +17,7 @@
 One separation uses the local GPU at a time (lls-gpu.lock in the system temp folder,
 across worktrees). With
 LLS_ENV=cloud, or with LLS_GPU_FALLBACK=cloud while the lock is held, the vocals come from
-elsewhere: LLS_SEPARATE_CMD, or devcloud's `dc gpu`, with gpu/separate.py (same model and settings).
+elsewhere: LLS_SEPARATE_AT or LLS_SEPARATE_CMD (see _cloud_vocals).
 
 Only numpy and soundfile from the main package's dependencies are needed here, so the
 helper Python can be a venv with torch (see README). Outputs are float WAV.
@@ -205,36 +205,36 @@ def gain24(path: str) -> float:
 
 
 def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
-    """The vocals stem from another machine: LLS_SEPARATE_CMD (environment or .env), a command
-    whose {in}, {out} and {model} are the source, the stem to write (both 24-bit FLAC) and the
-    model's name; else devcloud's `dc gpu` with gpu/separate.json. Returns its path."""
+    """The vocals stem from another machine: LLS_SEPARATE_AT, the shared folder a worker looks at
+    (app/worker.py), or LLS_SEPARATE_CMD, a command whose {in}, {out} and {model} are the source,
+    the stem to write (both 24-bit FLAC) and the model's name. Either in the environment or in
+    .env. Returns its path."""
     import shlex
     import shutil
     import subprocess
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     sys.path.insert(0, root)
-    from losslesssync import dc_launcher, dotenv
-    own, dc = os.environ.get("LLS_SEPARATE_CMD") or dotenv().get("LLS_SEPARATE_CMD"), dc_launcher()
-    if not own and not dc:
-        raise RuntimeError("separating elsewhere needs LLS_SEPARATE_CMD (docs/GUIDE.md); "
+    from losslesssync import dotenv
+    queue, own = (os.environ.get(k) or dotenv().get(k) for k in ("LLS_SEPARATE_AT", "LLS_SEPARATE_CMD"))
+    if not own and not queue:
+        raise RuntimeError("separating elsewhere needs --separate-at or LLS_SEPARATE_CMD (docs/GUIDE.md); "
                            "`lls setup --pc --stems` separates on this machine")
     d = tempfile.mkdtemp(dir=os.path.dirname(work))
     src, out = os.path.join(d, "src.flac"), work + ".cloud_vocals.flac"
     write24(src, x, sr)
     got = os.path.join(d, "vocals.flac")
-    print(f"separating elsewhere ({'LLS_SEPARATE_CMD' if own else 'dc gpu'})", file=sys.stderr, flush=True)
-    # stdin stays the caller's K line: the dispatcher and its CLIs must not read it
-    long = ["--long"] if os.environ.get("LLS_GPU_LONG") == "1" else []   # Kaggle first
-    if own:   # Windows paths keep their backslashes
-        cmd = [w.strip('"') if os.name == "nt" else w for w in shlex.split(own, posix=os.name != "nt")]
+    print(f"separating elsewhere ({queue or 'LLS_SEPARATE_CMD'})", file=sys.stderr, flush=True)
+    if queue:
+        cmd = [sys.executable, "-m", "losslesssync.app.worker", "ask", queue, src, got, model]
+    else:     # Windows paths keep their backslashes
+        cmd = [w.strip('"') if os.name == "nt" else w for w in shlex.split(str(own), posix=os.name != "nt")]
         for word, value in (("{in}", src), ("{out}", got), ("{model}", model)):
             cmd = [w.replace(word, value) for w in cmd]
-    else:
-        cmd = [str(dc), "gpu", *long, os.path.join(root, "gpu", "separate.json"),
-               "--in", src, "--out", d, "--", "--model", model]
+    # stdin stays the caller's K line: the command must not read it
     try:
-        rc = subprocess.call(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=sys.stderr)
+        r = subprocess.run(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False)
+        rc = r.returncode
     except OSError as e:
         print(f"{cmd[0]}: {e}", file=sys.stderr, flush=True)
         rc = 127
@@ -826,7 +826,7 @@ def serve():
     import traceback
     # the parent ends it (cancel, EOF): a console Ctrl+C reaching this process too would
     # stop it reading stdin while its jobs keep running, and the parent waits minutes.
-    # A handler, not SIG_IGN: an ignored SIGINT would be inherited by its children (dc gpu)
+    # A handler, not SIG_IGN: an ignored SIGINT would be inherited by its children
     signal.signal(signal.SIGINT, lambda *_: None)
     out = threading.Lock()
     jobs: dict[str, tuple[queue.Queue, Cancel]] = {}

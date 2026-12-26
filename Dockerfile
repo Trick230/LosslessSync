@@ -17,7 +17,7 @@ COPY . .
 ARG STEMS=""
 ARG TORCH=cu126
 RUN if [ -n "$STEMS" ]; then LLS_TORCH=$TORCH ./lls setup --stems; else ./lls setup; fi \
-    && rm -rf .lls/*/cache/downloads .lls/*/cache/uv
+    && ./lls rclone version && rm -rf .lls/*/cache/downloads .lls/*/cache/uv
 WORKDIR /data
 ENTRYPOINT ["/app/lls"]
 CMD ["help"]
