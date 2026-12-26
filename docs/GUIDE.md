@@ -40,6 +40,8 @@ with `librubberband` for Apple Silicon).
   `lls-dsp` (built with the `signalsmith` feature) stretches the rest while the GPU is still
   separating the vocals, instead of afterwards (T05E01: 151 s -> 115-139 s; a 2-episode
   batch: 250 s -> 200 s, and it no longer holds the whole residual in memory).
+  Without a supported GPU, `lls setup --pc --stems` separates on the CPU: 4 to 10 times the
+  length of the audio on 4 cores (Windows ARM64 is the slow end).
 - Optional, `lls setup --dev`: Rust in `.lls/` to rebuild `lls-dsp` (`lls cargo build
   --release --features signalsmith`). The `signalsmith` feature compiles C++, so it needs a
   C++ compiler and libclang: on Windows x64 `--dev` downloads a WinLibs GCC with LLVM into
@@ -101,8 +103,9 @@ size limit in GB, the space in use and Clear cache, which deletes only the cache
 is disabled while a run goes) and About, which shows the program and its MIT license.
 
 Build notes: on Linux the build needs a C compiler (`cc`) and the runtime libraries libxkbcommon,
-libxkbcommon-x11 and libxcb, installed but not their -dev packages. On Windows ARM64 it needs
-Visual Studio's build tools and is untested. `lls ui-build test` runs the window's tests.
+libxkbcommon-x11 and libxcb, installed but not their -dev packages. On Windows ARM64
+`lls setup` fetches the window CI built, when it can; building it there needs Visual Studio's
+build tools. `lls ui-build test` runs the window's tests.
 
 ## Batch mode
 
