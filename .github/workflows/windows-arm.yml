@@ -92,14 +92,14 @@ jobs:
           persist-credentials: false
       - name: setup
         run: ./lls.cmd setup --pc --stems
-      # a short PAL dub kept at its pitch: its voice has to be separated to be stretched
+      # part of a PAL dub kept at its pitch (its stretch is measured over 3 minutes): its voice has to be separated to be stretched
       - name: sync with the voice separated
         run: |
           ./lls.cmd py tools/make_synth.py test_out/arm --variant pal
           if ($LASTEXITCODE) { exit 1 }
           $ff = ".lls/windows-arm64/bin/ffmpeg.exe"
-          & $ff -v error -i test_out/arm/ref.mka -t 100 -c:a flac test_out/arm/ref_short.mka
-          & $ff -v error -i test_out/arm/tv.ts -t 100 -c:a flac test_out/arm/tv_short.mka
+          & $ff -v error -i test_out/arm/ref.mka -t 220 -c:a flac test_out/arm/ref_short.mka
+          & $ff -v error -i test_out/arm/tv.ts -t 220 -c:a flac test_out/arm/tv_short.mka
           ./lls.cmd sync --ref test_out/arm/ref_short.mka --src test_out/arm/tv_short.mka -o test_out/arm/out.flac --report test_out/arm/report.json --pitch keep --keep-engine stems --stem-cache 0
           if ($LASTEXITCODE) { exit 1 }
           $r = Get-Content test_out/arm/report.json | ConvertFrom-Json
