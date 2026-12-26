@@ -1,0 +1,13 @@
+# only what the program runs from: no media, no .env, no .git
+*
+!lls
+!losslesssync
+!tools
+!dsp
+!gpu
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+**/__pycache__
+**/target

@@ -78,6 +78,9 @@ kernels) into `.lls/`. The folder can be moved or copied. Windows and Linux, x64
 
 Optional: `./lls setup --stems` adds GPU source separation (NVIDIA, AMD or Intel Arc, 3-5 GB).
 
+On a server or in the cloud, the same commands work, or use the `Dockerfile` or the Modal example:
+[Servers and clouds](docs/GUIDE.md#servers-and-clouds).
+
 ## Usage
 
 ```sh
@@ -128,6 +131,7 @@ lls lint           # ruff + mypy
 | `losslesssync/app/` | CLI, GUI, batch, reports |
 | `dsp/` | native kernels in Rust (`lls-dsp`) |
 | `ui/` | native window, in Rust + [GPUI](https://gpui.rs) (`lls ui-build`, then `lls gui`) |
+| `cloud/`, `Dockerfile` | running on Modal and in containers |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
 
 On Windows x64, building the window needs `lls setup --dev`, which downloads about 600 MB of
@@ -135,7 +139,7 @@ Microsoft's C runtime and Windows SDK into `.lls/` and accepts the
 [Microsoft Software License Terms](https://go.microsoft.com/fwlink/?LinkId=2086102) for you;
 details in [docs/GUIDE.md](docs/GUIDE.md).
 
-Cloud features (remote jobs, cloud GPU separation) are optional and need external tooling.
+Cloud features (remote jobs, voice separation on another machine) are optional.
 
 ## Data and privacy
 

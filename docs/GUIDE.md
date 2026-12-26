@@ -4,6 +4,7 @@ The full reference behind the [README](../README.md): setup details, every optio
 pipeline step by step, the report and the test suite.
 
 - [Setup details](#setup-details)
+- [Servers and clouds](#servers-and-clouds)
 - [Batch mode](#batch-mode)
 - [Options](#options)
 - [How it works](#how-it-works)
@@ -15,8 +16,8 @@ pipeline step by step, the report and the test suite.
 Nothing to install by hand. `lls` (Linux) and `lls.cmd` (Windows) at the repo root
 download everything into `.lls/` inside the project, with pinned versions and checksums:
 uv, Python, the venv (`uv.lock`), a static ffmpeg with `librubberband` and `lls-dsp` (the
-native kernels, prebuilt by CI for each version of `dsp/` and downloaded when the optional
-cloud tooling is configured, otherwise built with `cargo` after `lls setup --dev`). Nothing goes outside the folder, and no system variable or `PATH` is changed, so a
+native kernels, prebuilt by CI for each version of `dsp/` and downloaded from this
+repository's releases; for changed sources, built with `cargo` after `lls setup --dev`). Nothing goes outside the folder, and no system variable or `PATH` is changed, so a
 copied or moved folder works as it is (the venvs are rebuilt from the cache on the next
 `lls`). Windows x64 and ARM64, Linux x64 and arm64; not macOS (there is no static ffmpeg
 with `librubberband` for Apple Silicon).
@@ -26,8 +27,9 @@ with `librubberband` for Apple Silicon).
   model in `.lls/models` (3-5 GB), for `--keep-engine stems`. The torch build follows the GPU:
   NVIDIA (CUDA), AMD (ROCm: Linux, or AMD's Windows wheels for Radeon RX 6000/7000/9000 and
   Ryzen AI iGPUs), Intel Arc and Core Ultra iGPUs (XPU). Without one of these the
-  separation runs on the CPU (much slower), or, when configured, as a remote job on a cloud
-  GPU (`gpu/separate.py`, spec in `gpu/separate.json`). Only NVIDIA has been measured.
+  separation runs on the CPU: 4 to 10 times the length of the audio on 4 cores (Windows
+  ARM64 is the slow end). It can also run elsewhere
+  ([Servers and clouds](#servers-and-clouds)). Only NVIDIA has been measured.
 
   With Triton the model's repeated blocks are compiled
   (`torch.compile`): separation chunks run 2.15x faster on an RTX 4060 (2-episode batch
@@ -40,8 +42,6 @@ with `librubberband` for Apple Silicon).
   `lls-dsp` (built with the `signalsmith` feature) stretches the rest while the GPU is still
   separating the vocals, instead of afterwards (T05E01: 151 s -> 115-139 s; a 2-episode
   batch: 250 s -> 200 s, and it no longer holds the whole residual in memory).
-  Without a supported GPU, `lls setup --pc --stems` separates on the CPU: 4 to 10 times the
-  length of the audio on 4 cores (Windows ARM64 is the slow end).
 - Optional, `lls setup --dev`: Rust in `.lls/` to rebuild `lls-dsp` (`lls cargo build
   --release --features signalsmith`). The `signalsmith` feature compiles C++, so it needs a
   C++ compiler and libclang: on Windows x64 `--dev` downloads a WinLibs GCC with LLVM into
@@ -55,6 +55,45 @@ with `librubberband` for Apple Silicon).
   Mode (Settings > System > For developers) or an administrator terminal.
   `LOSSLESSSYNC_DSP=off` forces the Python code (the WSOLA stretch is
   bit-identical, about 6x slower).
+
+## Servers and clouds
+
+Everything but the window is the command line, so it runs on any Linux or Windows machine, with no
+account and nothing else set up. On a Linux VM (Google Cloud, AWS, your own):
+
+```sh
+git clone https://github.com/Trick230/LosslessSync.git && cd LosslessSync
+./lls setup                # with an NVIDIA GPU, and to separate voices: ./lls setup --stems
+./lls batch --ref-dir refs --src-dir dubs --out-dir synced
+```
+
+**Docker**, for whatever runs containers; `/data` is the folder the paths are in:
+
+```sh
+docker build -t losslesssync .
+docker run --rm -v "$PWD:/data" losslesssync batch --ref-dir refs --src-dir dubs --out-dir synced
+docker build -t losslesssync:gpu --build-arg STEMS=1 .       # with the voice separation: run with --gpus all
+```
+
+An image is often built where there is no GPU, so it does not look for one: `--build-arg TORCH=`
+names the torch build (`cu126` by default; `cu130` for the RTX 20 series and later with driver
+580+). Outside Docker, `LLS_TORCH` does the same for `lls setup --stems`.
+
+**Modal**: `cloud/modal_app.py` runs any `lls` command on a Modal GPU, with the files in a volume;
+the steps are at its top.
+
+**Only the voice separation elsewhere**, the rest here: `lls setup --cloud` installs no torch, and
+`LLS_SEPARATE_CMD` (in the environment, or in `.env` at the repo root) is the command that
+separates. `{in}` is a 24-bit FLAC, `{out}` the FLAC of its vocals to write, with the same rate and
+length, and `{model}` the model's name:
+
+```
+LLS_SEPARATE_CMD=modal run cloud/modal_app.py::separate --src {in} --out {out} --model {model}
+```
+
+On the other machine `gpu/separate.py IN_DIR OUT_DIR` does it with the same model and settings.
+Without that command, [devcloud](https://github.com/Trick230/devcloud) is used when it is there.
+`lls setup --pc` goes back to separating on this machine.
 
 ## Graphical interface
 
