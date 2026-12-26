@@ -1110,7 +1110,9 @@ class BatchTracks(unittest.TestCase):
         return {"ref": {"kind": None, "files": {}}, "src": {"kind": kind, "files": files or {}}}
 
     def test_hand_pick_is_kept(self):
-        pick = {self.path("show s01e02 pt.MKV"): {"aidx": 1, "kind": self.POR_EAC3}}
+        # Windows paths compare without case
+        name = "show s01e02 pt.MKV" if os.name == "nt" else "Show S01E02 PT.mkv"
+        pick = {self.path(name): {"aidx": 1, "kind": self.POR_EAC3}}
         seen, logs, _ = self.run_batch(self.src_map(None, pick), src_track=0)
         self.assertEqual(seen["Show S01E02 PT.mkv"], (None, 1))
         self.assertEqual(seen["Show S01E01 PT.mkv"], (None, 0))     # the option for the rest
