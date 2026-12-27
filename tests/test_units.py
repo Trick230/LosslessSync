@@ -316,6 +316,24 @@ class Review(unittest.TestCase):
         self.assertEqual(self.said([0.0], coverage_pct=90.0, gaps=gaps), ["1:01:40-1:02:00 no dub"])
         self.assertEqual(self.said([0.0], coverage_pct=97.0, gaps=gaps), [])
 
+    def test_the_short_search(self):
+        fine = [0.0] * 9
+        short = [[20.0, 300.0], [21.0, 300.0], [30.0, -40.0], [31.0, -40.0]]
+        self.assertEqual(self.said(fine, verify={"short": short}),
+                         ["0:17-0:24 plays 300 ms late", "0:27-0:34 plays 40 ms early"])
+        # already said by verify's windows
+        self.assertEqual(self.said([0.0, 0.0, 0.0, -300.0, 0.0], verify={"short": short[:2]}),
+                         ["0:16-0:22 plays 300 ms late"])
+        rng = np.random.default_rng(0)
+        ref = rng.normal(0, 0.1, 40 * 16000).astype(np.float32)
+        out = ref.copy()
+        out[15 * 16000:21 * 16000] = ref[15 * 16000 - 4800:21 * 16000 - 4800]
+        pieces = [{"start": 0.0, "end": 40.0}]
+        got = review.search_short(ref, out, pieces)
+        self.assertTrue(got)
+        self.assertTrue(all(15 <= c <= 21 and abs(e - 300.0) < 0.1 for c, e in got), got)
+        self.assertEqual(review.search_short(ref, ref, pieces), [])
+
     def test_wide_window(self):
         rng = np.random.default_rng(0)
         ref = rng.normal(0, 0.1, 60 * 16000).astype(np.float32)

@@ -3,9 +3,10 @@ be measured (searched again over seconds, not verify's +-0.1 s) and missing sour
 from __future__ import annotations
 
 import numpy as np
+import scipy.fft as sfft
 
 from .segments import ANA_SR, fine_measure, pmap
-from .speed import gcc_phat
+from .speed import _hann32, _out_of_band, gcc_phat
 
 OFF_MS = 3.0           # two windows in a row beyond this are out of place (a stretch: up to ~2 ms)
 OFF_ONE_MS = 10.0      # ... and a single one beyond this
@@ -16,6 +17,10 @@ UNMEASURED_S = 30.0    # an unmeasured stretch from here on is worth a listen ..
 BRACKETED_S = 60.0     # ... or from here on, when its segment is in place on both sides of it
 COVERAGE_PCT = 95.0
 GAP_S = 5.0            # gaps listed when the coverage is low
+SHORT_WIN_S, SHORT_STEP_S = 4.0, 1.0   # the search for short faults: two of its windows must agree
+SHORT_PHAT = 14.0      # its peak-to-noise ...
+SHORT_HERE = 6.0       # ... where nothing plays in place, nor is the reference like itself there
+SHORT_COHERENT = 0.4   # part of the windows found in place, for the search to mean anything
 HALF_WIN_S = 3.0       # verify's windows are 6 s: half of one
 
 
@@ -68,6 +73,67 @@ def search_unmeasured(ref16: np.ndarray, out16: np.ndarray, points: list) -> lis
     return [[c, round(r * 1000, 3)] for c, r in zip(cs, res) if r is not None]
 
 
+def _phat(x: np.ndarray, y: np.ndarray, lag: int) -> np.ndarray:
+    """GCC-PHAT of y against x (as long, x in its middle), in noise units, for lags +-lag."""
+    n = sfft.next_fast_len(len(x) + len(y), real=True)
+    g = sfft.rfft(x, n) * np.conj(sfft.rfft(y, n))
+    mag = np.abs(g)
+    g /= mag + 1e-9 * (mag.max() + 1e-30)
+    g[_out_of_band(n, ANA_SR, 150.0, 7000.0)] = 0
+    c = sfft.irfft(g, n)
+    c = np.concatenate([c[-lag:], c[:lag + 1]])
+    return c / (np.sqrt(np.mean(c * c)) + 1e-12)
+
+
+def search_short(ref16: np.ndarray, out16: np.ndarray, pieces: list[dict]) -> list:
+    """[centre (s), how late it plays (ms)] of short windows, 1 s apart, that play elsewhere: faults
+    that verify's windows (6 s) step over. Only a strong peak counts, where nothing plays in place
+    and the reference does not repeat itself, and the next window or the one after must say the same.
+    Nothing where the audio does not follow the reference's phase (a dub stretched in time)."""
+    n = round(SHORT_WIN_S * ANA_SR)
+    hann = _hann32(n)
+
+    def cut(x: np.ndarray, i: int, m: int) -> np.ndarray:
+        lo, hi = max(0, i - m), min(len(x), i + n + m)
+        return np.pad(x[lo:hi], (lo - (i - m), i + n + m - hi))
+
+    def loud(x: np.ndarray) -> bool:
+        return bool(np.sqrt(np.mean(x * x)) >= 1e-4)
+
+    def in_place(t: float) -> bool | None:
+        i = round(t * ANA_SR)
+        a, b = ref16[i:i + n], out16[i:i + n]
+        if len(a) < n or len(b) < n or not loud(a) or not loud(b):
+            return None
+        m = ANA_SR // 10
+        near = round(OFF_MS * ANA_SR / 1000)
+        return bool(_phat(a * hann, b * hann, m)[m - near:m + near + 1].max() >= SHORT_PHAT)
+
+    def elsewhere(t: float) -> float | None:
+        i, m = round(t * ANA_SR), round(WIDE_LAG_S * ANA_SR)
+        a = np.pad(ref16[i:i + n] * hann, m)
+        c = _phat(a, cut(out16, i, m), m)
+        k = int(np.argmax(c))
+        near = round(OFF_MS * ANA_SR / 1000)
+        if abs(k - m) <= near or c[k] < SHORT_PHAT or c[m - near:m + near + 1].max() >= SHORT_HERE:
+            return None
+        own = _phat(a, cut(ref16, i, m), m)
+        own[m - near:m + near + 1] = 0
+        own /= np.sqrt(np.mean(own * own)) + 1e-12
+        w = round(WIDE_AGREE_S * ANA_SR)
+        return None if own[max(0, k - w):k + w + 1].max() >= SHORT_HERE else (m - k) / ANA_SR
+
+    ts = [float(t) for p in pieces for t in np.arange(p["start"] + 0.3, p["end"] - SHORT_WIN_S - 0.3, SHORT_STEP_S)]
+    here = pmap(in_place, ts)
+    heard = [h for h in here if h is not None]
+    if not heard or np.mean(heard) < SHORT_COHERENT:
+        return []
+    ts = [t for t, h in zip(ts, here) if h is False]
+    found = [(t, r) for t, r in zip(ts, pmap(elsewhere, ts)) if r is not None]
+    return [[round(t + SHORT_WIN_S / 2, 3), round(r * 1000, 3)] for t, r in found
+            if any(0 < abs(t - u) <= 2 * SHORT_STEP_S + 1e-6 and abs(r - q) <= WIDE_AGREE_S for u, q in found)]
+
+
 def silent(ref16: np.ndarray, out16: np.ndarray, points: list) -> list[float]:
     """Centres of the unmeasured windows where neither track has any sound."""
     def quiet(x, c):
@@ -91,6 +157,11 @@ def _runs(items: list[tuple[float, float]], bad) -> list[list[tuple[float, float
     return out
 
 
+def _plays(ms: float) -> str:
+    size = f"{abs(ms) / 1000:.2f} s" if abs(ms) >= 1000 else f"{abs(ms):.0f} ms"
+    return f"plays {size} {'late' if ms > 0 else 'early'}"
+
+
 def review(report: dict) -> list[dict]:
     """The stretches of an episode worth a listen, in order: {start, end, kind, text}; kind is
     off (out of place), unmeasured or gap. From the report alone (one from before the wide
@@ -110,8 +181,18 @@ def review(report: dict) -> list[dict]:
     for run in _runs(sorted(late.items()), lambda e: abs(e) > OFF_MS):
         worst = max((e for _, e in run), key=abs)
         if len(run) >= 2 or abs(worst) > OFF_ONE_MS:
-            size = f"{abs(worst) / 1000:.2f} s" if abs(worst) >= 1000 else f"{abs(worst):.0f} ms"
-            add(run, "off", f"plays {size} {'late' if worst > 0 else 'early'}")
+            add(run, "off", _plays(worst))
+    # short faults that those did not show
+    short: list = []
+    for c, e in v.get("short") or []:
+        if any(x["start"] < c + SHORT_WIN_S / 2 and x["end"] > c - SHORT_WIN_S / 2 for x in out):
+            continue
+        if short and c - short[-1][-1][0] <= 2 * SHORT_STEP_S + 1e-6:
+            short[-1].append((c, e))
+        else:
+            short.append([(c, e)])
+    for run in short:
+        add(run, "off", _plays(max((e for _, e in run), key=abs)))
     known = set(late) | set(v.get("silent") or [])
     good = [c for c, e in late.items() if abs(e) <= OFF_MS]
     segs = [(s["ref_start"], s["ref_end"]) for s in report.get("segments") or []]

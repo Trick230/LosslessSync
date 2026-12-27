@@ -947,7 +947,7 @@ def check() -> int:
         if sep == "error":
             sep = "no torch (cloud helper)" if mode() == "cloud" else "broken (lls setup --stems)"
     print(f"stems python: {sep}")
-    print(f"window      : {ok(ui_exe())}{'' if ui_stamp() == ui_asset() or not ui_exe() else ' (older: lls gui)'}")
+    print(f"window      : {ok(ui_exe())}{'' if not ui_exe() or ui_stamp() == ui_asset() else ' (older: lls gui)'}")
     print(f"cargo       : {cargo() or 'no'}")
     models = (", ".join(sorted(f for f in os.listdir(MODELS) if not f.startswith(".")))
               if os.path.isdir(MODELS) else "none")
@@ -1039,6 +1039,8 @@ def ui_stamp() -> str:
 def setup_ui() -> str:
     """The native window of these ui/ sources from the project's releases, unless it is here. When
     they have none (changed sources, no network) the one in bin/ stays."""
+    if not os.path.isdir(os.path.join(ROOT, "ui")):
+        raise Fail("this copy has no window (ui/), only the command line: lls help")
     asset, exe = ui_asset(), ui_exe()
     if exe and ui_stamp() == asset:
         return exe

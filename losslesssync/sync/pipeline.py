@@ -588,6 +588,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             del rest16, ref_rest16
             v = report["verify"]
             v["searched"] = review.search_unmeasured(ref16, out16, v["points"])
+            v["short"] = review.search_short(ref16, out16, pieces)
             v["silent"] = review.silent(ref16, out16, v["points"])
             if v.get("measured"):
                 on_rest = (f" ({v['measured_on_rest']} on the source without its vocals)"

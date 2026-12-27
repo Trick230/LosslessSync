@@ -338,14 +338,16 @@ The log lists:
 What it asks you to listen to, which also makes a batch episode `REVIEW`:
 
 - **out of place**: two 6 s windows in a row more than 3 ms off, or one more than 10 ms off. A
-  window the timing check cannot measure is searched again up to 10 s away
+  window the timing check cannot measure is searched again up to 10 s away, and 4 s windows
+  every second look for shorter faults (not on a dub stretched in time)
 - **not measured**: 30 s or more with no shared sound to check by (60 s when the same segment
   is in place before and after it)
 - **no dub**: gaps of 5 s or more, when less than 95% of the reference is covered
 - dropouts, a p95 error above 2 ms, or no window measured at all
 
-`OK` means nothing suspicious was found, not proof: a misplaced stretch under about 12 s can go
-unseen, mostly where the dialogue hides the shared sound.
+`OK` means nothing suspicious was found, not proof. With stretches of a real episode displaced on
+purpose by 40 ms to 2 s, it found 66 of 72 that lasted 12 s and 60 of 72 that lasted 6 s; the others
+were where the dialogue hides the shared sound.
 
 `--report` writes the same information as JSON (segments, gaps, `dropouts`,
 `opening_segment` and the per-window timing check). A name ending in `.html` writes a
