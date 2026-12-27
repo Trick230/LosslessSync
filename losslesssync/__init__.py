@@ -1,7 +1,8 @@
 """LosslessSync: automatic dub-to-release audio sync.
 
 Everything it runs (ffmpeg, lls-dsp, the stems Python, models) lives in .lls/ at the repo
-root, set up by `lls setup` (see the lls launcher); bin/ there goes first on PATH.
+root, set up by `lls setup` (see the lls launcher); bin/ there goes first on PATH. A Linux
+package (packaging/linux) has bundle/ instead: everything in it, the user's data elsewhere.
 """
 import os
 import platform
@@ -26,23 +27,38 @@ def platform_key() -> str:
     return f"{'windows' if os.name == 'nt' else sys.platform.replace('darwin', 'macos')}-{arch}"
 
 
-LLS = os.path.join(ROOT, ".lls")
+BUNDLE = os.path.join(ROOT, "bundle")     # only in a package, which is read-only
+PACKAGED = os.path.isdir(BUNDLE)
+CMD = "losslesssync" if PACKAGED else "lls"   # what messages tell the user to run
+
+
+def data_dir() -> str:
+    """A package's writable folder: $LLS_HOME, else losslesssync in the XDG data folder."""
+    home, xdg = os.environ.get("LLS_HOME", ""), os.environ.get("XDG_DATA_HOME", "")
+    if home:
+        return os.path.abspath(home)
+    return os.path.join(xdg if os.path.isabs(xdg) else os.path.expanduser("~/.local/share"), "losslesssync")
+
+
+LLS = data_dir() if PACKAGED else os.path.join(ROOT, ".lls")
 LOCAL = os.path.join(LLS, platform_key())
-BIN = os.path.join(LOCAL, "bin")
+BIN = os.path.join(BUNDLE if PACKAGED else LOCAL, "bin")
 MODELS = os.path.join(LLS, "models")
 
 
 def venv_python(name: str) -> str:
-    """The Python of .lls/<platform>/<name> (venv or venv-sep)."""
+    """The Python of .lls/<platform>/<name> (venv or venv-sep); a package's own for venv."""
+    if PACKAGED and name == "venv":
+        return os.path.join(BUNDLE, "python", "bin", "python3.14")
     sub, exe = ("Scripts", "python.exe") if os.name == "nt" else ("bin", "python")
     return os.path.join(LOCAL, name, sub, exe)
 
 
 def dotenv() -> dict:
-    """KEY=VALUE lines of the repo's .env, empty values left out."""
+    """KEY=VALUE lines of the repo's .env (a package: the data folder's), empty values left out."""
     res = {}
     try:
-        with open(os.path.join(ROOT, ".env"), encoding="utf-8") as f:
+        with open(os.path.join(LLS if PACKAGED else ROOT, ".env"), encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if line and not line.startswith("#") and "=" in line:

@@ -1,6 +1,7 @@
 // The window's state and rules without any GUI: the options, their settings file, the `lls`
 // command line they make and the path helpers.
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -295,8 +296,38 @@ pub fn platform() -> &'static str {
     }
 }
 
+/// A Linux package (packaging/linux): everything in root/bundle, read-only.
+pub fn packaged(root: &Path) -> bool {
+    root.join("bundle").is_dir()
+}
+
+/// A package's writable folder, from LLS_HOME, XDG_DATA_HOME and HOME (losslesssync/__init__.py's data_dir).
+fn data_home(lls: Option<OsString>, xdg: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    if let Some(p) = lls.filter(|p| !p.is_empty()) {
+        let p = PathBuf::from(p);
+        return std::path::absolute(&p).unwrap_or(p);
+    }
+    let shared = xdg.map(PathBuf::from).filter(|p| p.is_absolute());
+    shared.unwrap_or_else(|| PathBuf::from(home.unwrap_or_default()).join(".local/share")).join("losslesssync")
+}
+
+/// Where the settings, caches and the stems Python are: root/.lls, or a package's data folder.
+pub fn data(root: &Path) -> PathBuf {
+    if !packaged(root) {
+        return root.join(".lls");
+    }
+    let var = |k| std::env::var_os(k);
+    data_home(var("LLS_HOME"), var("XDG_DATA_HOME"), var("HOME"))
+}
+
 pub fn local(root: &Path) -> PathBuf {
-    root.join(".lls").join(platform())
+    data(root).join(platform())
+}
+
+/// The uv that lls runs with.
+pub fn uv(root: &Path) -> PathBuf {
+    let dir = if packaged(root) { root.join("bundle") } else { local(root) };
+    dir.join("bin").join(if cfg!(windows) { "uv.exe" } else { "uv" })
 }
 
 pub fn stems_ready(root: &Path) -> bool {
@@ -309,12 +340,12 @@ pub fn settings_path(root: &Path) -> PathBuf {
     if let Some(p) = std::env::var_os("LLS_UI_SETTINGS") {
         return PathBuf::from(p);
     }
-    root.join(".lls").join("ui-settings.txt")
+    data(root).join("ui-settings.txt")
 }
 
 /// The stem cache folder (see losslesssync/stretch/stems.py).
 pub fn cache_dir(root: &Path) -> PathBuf {
-    root.join(".lls").join("stem-cache")
+    data(root).join("stem-cache")
 }
 
 /// `<64 lowercase hex>.flac`: what the stem cache stores (losslesssync/stretch/stem_cache.py).
@@ -1011,6 +1042,18 @@ impl Options {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_keeps_its_data_outside() {
+        let some = |s: &str| Some(OsString::from(s));
+        let abs = std::env::temp_dir();
+        let xdg = Some(abs.clone().into_os_string());
+        let shared = PathBuf::from("home").join(".local/share").join("losslesssync");
+        assert_eq!(data_home(some("x"), xdg.clone(), some("home")), std::path::absolute("x").unwrap());
+        assert_eq!(data_home(some(""), xdg, some("home")), abs.join("losslesssync"));
+        assert_eq!(data_home(None, some("relative"), some("home")), shared);
+        assert_eq!(data_home(None, None, some("home")), shared);
+    }
 
     #[test]
     fn fields_get_and_set() {

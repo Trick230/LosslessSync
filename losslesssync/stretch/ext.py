@@ -215,11 +215,11 @@ def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
     import tempfile
     root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     sys.path.insert(0, root)
-    from losslesssync import dotenv
+    from losslesssync import CMD, dotenv
     queue, own = (os.environ.get(k) or dotenv().get(k) for k in ("LLS_SEPARATE_AT", "LLS_SEPARATE_CMD"))
     if not own and not queue:
         raise RuntimeError("separating elsewhere needs --separate-at or LLS_SEPARATE_CMD (docs/GUIDE.md); "
-                           "`lls setup --pc --stems` separates on this machine")
+                           f"`{CMD} setup --pc --stems` separates on this machine")
     d = tempfile.mkdtemp(dir=os.path.dirname(work))
     src, out = os.path.join(d, "src.flac"), work + ".cloud_vocals.flac"
     write24(src, x, sr)
@@ -890,7 +890,8 @@ if __name__ == "__main__":
     try:
         import soundfile  # noqa: F401 - the program's own Python has none of the helper's packages
     except ImportError:
-        sys.exit("separating the voice needs `lls setup --stems` first")
+        from losslesssync import CMD
+        sys.exit(f"separating the voice needs `{CMD} setup --stems` first")
     if cmd == "stretch":
         stretch(a[0], a[1], float(a[2]))
     elif cmd == "separate":

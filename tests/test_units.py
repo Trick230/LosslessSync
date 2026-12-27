@@ -26,7 +26,7 @@ from losslesssync.audio import media  # noqa: E402
 from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
-from losslesssync.stretch import ext, stem_cache, stems  # noqa: E402
+from losslesssync.stretch import ext, native, stem_cache, stems  # noqa: E402
 from losslesssync.sync import enhance, gaps, pipeline, review, tune  # noqa: E402
 from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
@@ -1765,6 +1765,18 @@ class Setup(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LLS_TORCH": "cu130"}):
             self.assertEqual(NoSetup.tool().torch_variant()[0], "cu130")
 
+    def test_torch_without_nvidia_smi(self):
+        t = NoSetup.tool()
+        with tempfile.TemporaryDirectory() as d:
+            version = os.path.join(d, "version")
+            with open(version, "w") as f:
+                f.write("NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  595.45.04  Release Build\n")
+            with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(t, "PLAT", "linux-x64"), \
+                    mock.patch.object(t.shutil, "which", return_value=None), \
+                    mock.patch.object(t, "NVIDIA_VERSION", (version,)):
+                for dev, want in (("2882", "cu132"), ("1b80", "cu126")):
+                    self.assertEqual(t.torch_variant([("nvidia", dev, "")])[0], want)
+
     def test_macos_stems(self):
         t = NoSetup.tool()
         with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(t, "PLAT", "macos-arm64"):
@@ -2221,6 +2233,43 @@ class TrackLanguages(unittest.TestCase):
         want = _st(0, "por", "ac3", 6)
         ss = [_st(0, "por", "ac3", 6, "Comentários do realizador"), _st(1, "por", "aac", 2)]
         self.assertEqual(tracks.match(ss, tracks.signature(want), ss[0]), (1, False))
+
+
+class Packaged(unittest.TestCase):
+    def test_a_package_keeps_its_data_outside(self):
+        code = "import losslesssync as s; print(s.PACKAGED, s.LLS, s.BIN, s.venv_python('venv'), sep='\\n')"
+        with tempfile.TemporaryDirectory() as d:
+            d = os.path.realpath(d)   # macOS: /var is a link to /private/var
+            os.mkdir(os.path.join(d, "losslesssync"))
+            shutil.copy(os.path.join(ROOT, "losslesssync", "__init__.py"), os.path.join(d, "losslesssync"))
+
+            def ask(**env):
+                base = {k: v for k, v in os.environ.items() if k not in ("LLS_HOME", "XDG_DATA_HOME")}
+                r = subprocess.run([sys.executable, "-B", "-c", code], cwd=d, env={**base, "PYTHONPATH": d, **env},
+                                   capture_output=True, text=True, check=True)
+                return r.stdout.splitlines()
+
+            self.assertEqual(ask()[:2], ["False", os.path.join(d, ".lls")])
+            os.mkdir(os.path.join(d, "bundle"))
+            home, shared = os.path.join(d, "home"), os.path.join(d, "xdg")
+            packaged, data, bin_, py = ask(LLS_HOME=home, XDG_DATA_HOME=shared)
+            self.assertEqual((packaged, data, bin_), ("True", home, os.path.join(d, "bundle", "bin")))
+            self.assertEqual(py, os.path.join(d, "bundle", "python", "bin", "python3.14"))
+            self.assertEqual(ask(XDG_DATA_HOME=shared)[1], os.path.join(shared, "losslesssync"))
+            fallback = os.path.join(os.path.expanduser("~/.local/share"), "losslesssync")
+            self.assertEqual(ask(XDG_DATA_HOME="relative")[1], fallback)
+
+    def test_native_v3_only_where_the_cpu_runs_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            base, v3 = os.path.join(d, native._EXE), os.path.join(d, "lls-dsp-v3")
+            for p in (base, v3):
+                open(p, "wb").close()
+            with mock.patch.object(native, "PACKAGED", True), mock.patch.object(native, "BIN", d), \
+                    mock.patch.dict(os.environ, {"LOSSLESSSYNC_DSP": ""}):
+                for level, want in (("x86-64-v3", v3), ("generic", base)):
+                    with mock.patch.object(native, "_cpu_level", return_value=level), \
+                            mock.patch.object(native, "LOCAL", d), mock.patch.object(native, "ROOT", d):
+                        self.assertEqual(native.dsp.__wrapped__(), want)
 
 
 if __name__ == "__main__":

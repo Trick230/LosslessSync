@@ -53,7 +53,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from losslesssync import BIN, LOCAL, MODELS, dotenv, platform_key, venv_python  # noqa: E402
+from losslesssync import BIN, CMD, LLS, LOCAL, MODELS, PACKAGED, dotenv, platform_key, venv_python  # noqa: E402
 
 PLAT = platform_key()
 WIN = os.name == "nt"
@@ -109,6 +109,7 @@ UI_BIN = "lls-ui"          # the crate's binary; copied to bin/lls-ui
 RUST_HOST = {"windows-x64": "x86_64-pc-windows-gnu", "windows-arm64": "aarch64-pc-windows-msvc",
              "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu",
              "macos-arm64": "aarch64-apple-darwin", "macos-x64": "x86_64-apple-darwin"}
+NVIDIA_VERSION = ("/sys/module/nvidia/version", "/proc/driver/nvidia/version")
 STEMS_TORCH = "torch==2.14.1"     # variant from torch_variant(): cu132, cu130, cu126, xpu,
 TORCH_INDEX = "https://download.pytorch.org/whl/"   # rocm7.2 (Linux) or cpu; amd-* below
 # AMD's own Windows wheels (one index per GPU family); their newest torch is older than ours
@@ -136,7 +137,7 @@ ARM_TAG, UI_TAG = "windows-arm", "window"
 STEMS_CLOUD = (["numpy", "soundfile==0.14.0"] if ARM_WIN else   # soxr: local separation only
                ["numpy", "python-stretch==0.3.1", "soundfile==0.14.0", SOXR])
 RUFF, MYPY = "ruff==0.17.6", "mypy==2.4.1"   # `lls lint`; settings in pyproject.toml
-LINT_PATHS = ["losslesssync", "tools", "tests", "gpu", "cloud"]
+LINT_PATHS = ["losslesssync", "tools", "tests", "gpu", "cloud", "packaging"]
 
 
 class Fail(Exception):
@@ -170,6 +171,8 @@ def run_env() -> dict:
     env = dict(os.environ)
     env["PATH"] = BIN + os.pathsep + env.get("PATH", "")
     env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    if PACKAGED:
+        env["LLS_HOME"] = LLS   # absolute: the window and what it starts agree on the data folder
     if os.path.isfile(venv_python("venv-sep")):
         env["LOSSLESSSYNC_EXT_PYTHON"] = venv_python("venv-sep")
     if mode() == "cloud":
@@ -289,6 +292,30 @@ def intel_xpu(dev: str, name: str) -> bool:
     return dev.startswith(("56", "e2", "7d", "64a"))
 
 
+def nvidia_driver() -> int:
+    """The loaded NVIDIA driver's major version without nvidia-smi (a Flatpak has none); 0 if unknown."""
+    for path in NVIDIA_VERSION:
+        try:
+            with open(path) as f:
+                m = re.search(r"\s(\d{3,})\.\d+", " " + f.read())
+        except OSError:
+            continue
+        if m:
+            return int(m.group(1))
+    return 0
+
+
+def cuda_wheel(cap: float, cuda: tuple[int, int], why: str) -> tuple[str, str]:
+    """The CUDA wheel for this compute capability and the driver's CUDA version."""
+    if cap >= 7.5 and cuda >= (13, 2):
+        return "cu132", why
+    if cap >= 7.5 and cuda >= (13, 0):
+        return "cu130", why
+    if cap >= 10.0:
+        raise Fail(f"{why}: this GPU needs CUDA 13 torch; update the NVIDIA driver (580+)")
+    return "cu126", why
+
+
 def torch_variant(found: list | None = None) -> tuple[str, str]:
     """The torch wheel for this machine's GPU, and why: NVIDIA (below), else AMD (ROCm on
     Linux for the chips it runs, AMD's own Windows wheels for RDNA2-4 and Ryzen AI iGPUs),
@@ -302,7 +329,13 @@ def torch_variant(found: list | None = None) -> tuple[str, str]:
         return "mps", "Apple GPU (MPS)"
     if not shutil.which("nvidia-smi"):
         found = (gpus() or []) if found is None else found
-        if any(g[0] == "nvidia" for g in found):
+        ids = [int(g[1], 16) for g in found if g[0] == "nvidia"]
+        driver = nvidia_driver() if ids and PLAT.startswith("linux") else 0
+        if driver:   # the PCI id stands for the compute capability: Turing from 1e00, Blackwell from 2900
+            cap = 10.0 if min(ids) >= 0x2900 else 7.5 if min(ids) >= 0x1e00 else 0.0
+            cuda = (13, 2) if driver >= 595 else (13, 0) if driver >= 580 else (0, 0)
+            return cuda_wheel(cap, cuda, f"driver {driver}, PCI id {min(ids):04x} (no nvidia-smi)")
+        if ids:
             return "cu126", "NVIDIA GPU without nvidia-smi (driver?): the oldest CUDA wheel"
         for vendor, _dev, name in found:
             if vendor == "amd" and PLAT == "linux-x64":
@@ -333,13 +366,7 @@ def torch_variant(found: list | None = None) -> tuple[str, str]:
         return "cu126", "nvidia-smi gives no compute capability: the oldest CUDA wheel"
     cuda = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
     why = f"compute capability {cap}, driver CUDA {cuda[0]}.{cuda[1]}"
-    if cap >= 7.5 and cuda >= (13, 2):
-        return "cu132", why
-    if cap >= 7.5 and cuda >= (13, 0):
-        return "cu130", why
-    if cap >= 10.0:
-        raise Fail(f"{why}: this GPU needs CUDA 13 torch; update the NVIDIA driver (580+)")
-    return "cu126", why
+    return cuda_wheel(cap, cuda, why)
 
 
 def mode() -> str:
@@ -822,7 +849,8 @@ def relocate() -> None:
     with open(stamp, "w") as f:
         f.write(LOCAL)
     if old is not None:
-        setup_venv()
+        if not PACKAGED:
+            setup_venv()
         if sep:
             setup_stems(mode() == "cloud")
 
@@ -886,8 +914,8 @@ def setup_stems(cloud: bool) -> None:
         try:
             shutil.rmtree(sep)
         except OSError as e:
-            raise Fail(f"cannot replace {sep} ({e}): close whatever runs lls (a sync, the GUI) "
-                       "and run lls setup --stems again") from e
+            raise Fail(f"cannot replace {sep} ({e}): close whatever runs {CMD} (a sync, the GUI) "
+                       f"and run {CMD} setup --stems again") from e
         uv("venv", "-q", "--python", SEP_PY, sep)
     if variant.startswith("amd-"):
         torch_req, index = AMD_WIN_TORCH, f"{AMD_INDEX}{variant[4:]}/"
@@ -917,6 +945,8 @@ def setup_stems(cloud: bool) -> None:
 
 
 def setup(args: list[str]) -> int:
+    if PACKAGED and "--dev" in args:
+        need_repository()
     if "--cloud" in args or "--pc" in args:
         os.makedirs(LOCAL, exist_ok=True)
         with open(os.path.join(LOCAL, "mode"), "w") as f:
@@ -931,6 +961,8 @@ def setup(args: list[str]) -> int:
     if "--dev" in args:
         steps.append(("rust", setup_rust))
     steps.append(("lls-dsp", build_dsp if "--dev" in args else setup_dsp))
+    if PACKAGED:
+        steps = []   # they are in the bundle
     if "--stems" in args or cloud:
         steps.append(("stems python", lambda: setup_stems(cloud)))
     if "--dev" in args and PLAT == "windows-x64":   # last, so its failure blocks nothing; not part of
@@ -959,11 +991,11 @@ def check() -> int:
     print(f"platform    : {PLAT} ({mode()}), {LOCAL}")
     ver = "import sys, losslesssync; print(sys.version.split()[0], losslesssync.ROOT)"
     print(f"venv        : {out([vpy, '-c', ver]) if os.path.isfile(vpy) else 'missing'}"
-          f"{'' if venv_fresh() else ' (stale: lls setup)'}")
+          f"{'' if PACKAGED or venv_fresh() else ' (stale: lls setup)'}")
     print(f"ffmpeg      : {ok(os.path.isfile(os.path.join(BIN, 'ffmpeg' + EXE)))}, rubberband: {ok(has_rubberband())}")
     native = (out([vpy, "-c", "from losslesssync.stretch import native; print(native.dsp())"])
               if os.path.isfile(vpy) else "?")
-    print(f"lls-dsp     : {native} (sources dsp-{dsp_hash()})")
+    print(f"lls-dsp     : {native}" + ("" if PACKAGED else f" (sources dsp-{dsp_hash()})"))
     if shutil.which("nvidia-smi"):
         gpu = out(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"])
     else:
@@ -979,9 +1011,10 @@ def check() -> int:
             torch_ver = "import torch; print('torch', torch.__version__, 'mps', torch.backends.mps.is_available())"
         sep = out([spy, "-c", torch_ver])
         if sep == "error":
-            sep = "no torch (cloud helper)" if mode() == "cloud" else "broken (lls setup --stems)"
+            sep = "no torch (cloud helper)" if mode() == "cloud" else f"broken ({CMD} setup --stems)"
     print(f"stems python: {sep}")
-    print(f"window      : {ok(ui_exe())}{'' if not ui_exe() or ui_stamp() == ui_asset() else ' (older: lls gui)'}")
+    old_ui = not PACKAGED and ui_exe() and ui_stamp() != ui_asset()
+    print(f"window      : {ok(ui_exe())}{' (older: lls gui)' if old_ui else ''}")
     print(f"cargo       : {cargo() or 'no'}")
     models = (", ".join(sorted(f for f in os.listdir(MODELS) if not f.startswith(".")))
               if os.path.isdir(MODELS) else "none")
@@ -1007,6 +1040,8 @@ def setup_rclone(args: list[str]) -> None:
 # ---------------------------------------------------------------- run
 
 def ensure() -> None:
+    if PACKAGED:   # read-only: nothing to repair
+        return
     if os.environ.get("LLS_NO_SETUP"):   # the window's passive probe: report, never repair
         if root_stamp() != LOCAL or not venv_fresh() or not has_rubberband():
             print("lls: environment needs repair (run lls check)", file=sys.stderr)
@@ -1073,6 +1108,11 @@ def ui_stamp() -> str:
 def setup_ui() -> str:
     """The native window of these ui/ sources from the project's releases, unless it is here. When
     they have none (changed sources, no network) the one in bin/ stays."""
+    if PACKAGED:
+        exe = ui_exe()
+        if not exe:
+            raise Fail("this package has no window: losslesssync help")
+        return exe
     if not os.path.isdir(os.path.join(ROOT, "ui")):
         raise Fail("this copy has no window (ui/), only the command line: lls help")
     asset, exe = ui_asset(), ui_exe()
@@ -1150,12 +1190,30 @@ def python(args: list[str]) -> int:
     return subprocess.call([venv_python("venv"), *args], env=run_env())
 
 
+DEV_COMMANDS = ("test", "lint", "cargo", "ui-build", "setup-rust", "dsp-hash", "ui-asset", "dsp-asset")
+
+
+def need_repository() -> None:
+    raise Fail(f"that needs the repository: {GH}/Trick230/LosslessSync")
+
+
+def help_text() -> str:
+    doc = __doc__ or ""
+    if not PACKAGED:
+        return doc
+    doc = re.sub(r" \(started by[^)]*\)| \[--dev\]|\n +lls (test|lint|cargo|ui-build)\b.*", "", doc)
+    doc = re.sub(r"\nEverything the project.*?(?=\n--stems)", lambda m: f"\nData folder: {LLS}\n", doc, flags=re.S)
+    return re.sub(r" --dev: Rust.*", "", doc, flags=re.S).replace("lls ", "losslesssync ")
+
+
 def main(argv: list[str]) -> int:
     cmd, rest = (argv[0], argv[1:]) if argv else ("help", [])
     try:
         if cmd in ("help", "-h", "--help"):
-            print(__doc__)
+            print(help_text())
             return 0
+        if PACKAGED and cmd in DEV_COMMANDS:
+            need_repository()
         if cmd == "setup":
             return setup(rest)
         if cmd == "check":

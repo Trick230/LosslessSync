@@ -17,7 +17,7 @@ import time
 import urllib.parse
 from typing import IO
 
-from .. import LOCAL
+from .. import CMD, LOCAL
 
 SETTLE_S = 5.0          # a new claim is looked at again after this
 BEAT_S = 300.0          # how often a held claim is written again
@@ -40,7 +40,7 @@ def rclone(*args: str, text: str | None = None, missing_ok: bool = False) -> str
     """rclone's output; None for something that is not there, when that is no error."""
     exe = shutil.which("rclone")
     if not exe:
-        raise StorageError("rclone is not here: run this through the lls launcher, or `lls rclone version` once")
+        raise StorageError(f"rclone is not here: run this through the {CMD} launcher, or `{CMD} rclone version` once")
     r = subprocess.run([exe, *args], input=text, stdin=None if text is not None else subprocess.DEVNULL,
                        capture_output=True, encoding="utf-8", errors="replace", check=False)
     if r.returncode == 0:

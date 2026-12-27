@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 
-from .. import MODELS, venv_python
+from .. import CMD, MODELS, venv_python
 from ..audio import media
 from ..sync.pipeline import Options, auto_pick, sync
 from . import config, tracks
@@ -129,7 +129,7 @@ def cmd_config(args):
     elif args.changes:
         pairs = [c.partition("=") for c in args.changes]
         if any(not eq for _, eq, _ in pairs):
-            sys.exit("error: lls config NAME=VALUE ..., or lls config reset")
+            sys.exit(f"error: {CMD} config NAME=VALUE ..., or {CMD} config reset")
         config.save({k.strip(): v for k, _, v in pairs})
     print(config.show())
 
@@ -153,9 +153,9 @@ def voices_ready(args) -> None:
              or importlib.util.find_spec("soundfile"))
     if why and not ready:
         how = "--cloud" if args.separate_at else "--stems"
-        saved = " (saved: lls config)" if args.saved else ""
+        saved = f" (saved: {CMD} config)" if args.saved else ""
         other = "; or --fill silence" if why == "--fill me" else ""
-        raise media.MediaError(f"{why}{saved} separates the voice: run `lls setup {how}` first{other}")
+        raise media.MediaError(f"{why}{saved} separates the voice: run `{CMD} setup {how}` first{other}")
 
 
 def use_saved(args, out_ext: str) -> None:
@@ -166,7 +166,7 @@ def use_saved(args, out_ext: str) -> None:
             if getattr(args, k, None) == v and v != PLAIN.get(k)
             and (args.pitch == "keep" or k not in ("keep_engine", "verify_deep"))]
     if said:
-        print(f"saved options (lls config): {', '.join(said)}")
+        print(f"saved options ({CMD} config): {', '.join(said)}")
 
 
 def make_options(args, **extra) -> Options:
@@ -200,7 +200,7 @@ def _by_words(role: str, path: str, want, langs) -> int | None:
     streams = media.audio_streams(path)
     got = tracks.find(streams, want, auto_pick(role, streams, langs)) if streams else None
     if got is None:
-        raise media.MediaError(f"{os.path.basename(path)} has no audio track like {want!r} (see lls tracks)")
+        raise media.MediaError(f"{os.path.basename(path)} has no audio track like {want!r} (see {CMD} tracks)")
     return got
 
 
@@ -257,7 +257,7 @@ def cmd_look(args):
 def cmd_worker(args):
     python = os.environ.get("LOSSLESSSYNC_EXT_PYTHON") or venv_python("venv-sep")
     if not os.path.isfile(python):
-        raise media.MediaError("the worker separates voices: run `lls setup --stems` first")
+        raise media.MediaError(f"the worker separates voices: run `{CMD} setup --stems` first")
     sys.exit(subprocess.call([python, "-m", "losslesssync.app.worker", "serve", args.queue,
                               "--idle", str(args.idle)]))
 
@@ -313,7 +313,7 @@ def cmd_batch(args):
     else:
         summary = run()
     if any(e["check"] for e in summary["episodes"]) and not args.progress:
-        print(f"what to listen to: lls review \"{args.out_dir}\"")
+        print(f"what to listen to: {CMD} review \"{args.out_dir}\"")
     if any(e["status"] == "error" for e in summary["episodes"]):
         sys.exit(1)
 
@@ -432,7 +432,7 @@ def add_common(s):
     return g
 
 
-USAGE = """\
+USAGE = f"""\
   sync      one episode
   batch     a folder of episodes
   tracks    the audio tracks of files or folders, and which one is used
@@ -441,18 +441,19 @@ USAGE = """\
   cache     the separated voices kept on disk
   worker    separate the voices for other machines (the one with the GPU)
 
-`lls gui` opens the window. `lls COMMAND --help` for the options of one; `lls help` for setup and development."""
+`{CMD} gui` opens the window. `{CMD} COMMAND --help` for the options of one; `{CMD} help` for setup and \
+development."""
 PLAIN: dict[str, object] = {}     # the shared options' own defaults, before the saved ones
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(prog="lls", formatter_class=argparse.RawDescriptionHelpFormatter,
-                                usage="lls COMMAND ...", epilog=USAGE,
+    p = argparse.ArgumentParser(prog=CMD, formatter_class=argparse.RawDescriptionHelpFormatter,
+                                usage=f"{CMD} COMMAND ...", epilog=USAGE,
                                 description="Sync a dubbed audio track to a reference release "
                                             "using the shared music & effects.")
     sub = p.add_subparsers(dest="cmd", required=True, metavar="COMMAND", help=argparse.SUPPRESS)
 
-    s = sub.add_parser("sync", usage="lls sync --ref FILE --src FILE -o FILE [options]",
+    s = sub.add_parser("sync", usage=f"{CMD} sync --ref FILE --src FILE -o FILE [options]",
                        description="Sync the audio of SRC to the timeline of REF.")
     s.add_argument("--ref", required=True, help="reference file (Blu-ray mkv/m2ts or audio)")
     s.add_argument("--src", required=True, help="file with the audio to sync (TV recording)")
@@ -464,7 +465,7 @@ def main(argv=None):
     add_common(s)
     s.set_defaults(fn=cmd_sync)
 
-    b = sub.add_parser("batch", usage="lls batch --ref-dir DIR [--src-dir DIR] --out-dir DIR [options]",
+    b = sub.add_parser("batch", usage=f"{CMD} batch --ref-dir DIR [--src-dir DIR] --out-dir DIR [options]",
                        description="Sync every episode of a folder, paired by the names. "
                        "In a terminal: [s] skips the episode at work, [q] stops after it.")
     b.add_argument("--ref-dir", required=True, help="folder with the reference files; this and the other two may be "
@@ -519,15 +520,15 @@ def main(argv=None):
     c = sub.add_parser("config", formatter_class=argparse.RawDescriptionHelpFormatter,
                        description="The saved options: sync and batch start from them, and so does the window "
                                    "(close it first).\nAn option on the command line wins.",
-                       epilog="  lls config                       what is set\n"
-                              "  lls config fill=silence jobs=2   change some\n"
-                              "  lls config reset                 back to the window's defaults")
+                       epilog=f"  {CMD} config                       what is set\n"
+                              f"  {CMD} config fill=silence jobs=2   change some\n"
+                              f"  {CMD} config reset                 back to the window's defaults")
     c.add_argument("changes", nargs="*", metavar="NAME=VALUE")
     c.set_defaults(fn=cmd_config)
 
     w = sub.add_parser("worker", description="Separates the voices for other machines, which only need the "
                        "same folder: they run sync or batch with --separate-at FOLDER. For the machine with "
-                       "the GPU, after `lls setup --stems`.")
+                       f"the GPU, after `{CMD} setup --stems`.")
     w.add_argument("queue", metavar="FOLDER", help="where the audio comes and goes: REMOTE:path, or a folder "
                                                    "both machines see")
     w.add_argument("--idle", type=float, default=0, metavar="MIN", help="end after this long without work")

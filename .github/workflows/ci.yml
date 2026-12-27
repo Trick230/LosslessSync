@@ -34,13 +34,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {os: ubuntu-latest, lls: ./lls, v3: true}
-          - {os: ubuntu-24.04-arm, lls: ./lls}
+          - {os: ubuntu-latest, image: ubuntu-22.04, lls: ./lls, v3: true}      # image: the oldest Ubuntu
+          - {os: ubuntu-24.04-arm, image: ubuntu-22.04-arm, lls: ./lls}         # there is (glibc 2.35)
           - {os: windows-latest, lls: ./lls.cmd, v3: true}
           - {os: windows-11-arm, lls: ./lls.cmd}
           - {os: macos-15, lls: ./lls}
           - {os: macos-15-intel, lls: ./lls, v3: true}
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.image || matrix.os }}
     env:
       MACOSX_DEPLOYMENT_TARGET: "12.0"
     outputs:

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import subprocess
 
+from .. import CMD
 from ..audio.wavio import read_info
 from . import native
 
@@ -22,7 +23,7 @@ def stretch(in_wav: str, out_wav: str, k: float, chunk: int = 1 << 16) -> dict:
     """Write in_wav (float WAV) stretched in time by k (k > 1 lengthens) to out_wav."""
     exe = native.dsp()
     if not exe or not available():
-        raise RuntimeError("this lls-dsp has no Signalsmith stretch (lls setup)")
+        raise RuntimeError(f"this lls-dsp has no Signalsmith stretch ({CMD} setup)")
     info = read_info(in_wav)
     x = info.memmap()
     p = subprocess.Popen([exe, "stretch", out_wav, str(info.channels), str(info.sr), repr(k)],

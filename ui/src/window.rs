@@ -45,6 +45,7 @@ struct MainWindow {
     root: PathBuf,
     slot: Slot,
     stems_ready: bool,
+    packaged: bool,
     font: Option<&'static str>,
     focus: FocusHandle,
     gear_focus: FocusHandle,
@@ -158,6 +159,7 @@ impl MainWindow {
             dub_base: options.src_file.clone(),
             options,
             file,
+            packaged: core::packaged(&root),
             root,
             slot,
             stems_ready,
@@ -910,7 +912,8 @@ impl Render for MainWindow {
         let voices = stems || o.fill == 0 || o.enhance; // what needs the separated voices
         let needs_voices = |indented: bool| {
             (voices && !self.stems_ready).then(|| {
-                let text = "Separating the voice needs “lls setup --stems” first";
+                let lls = if self.packaged { "losslesssync" } else { "lls" };
+                let text = format!("Separating the voice needs “{lls} setup --stems” first");
                 row().when(indented, |d| d.child(indent())).child(div().flex_1().min_w_0().text_color(c.warn).child(text))
             })
         };
@@ -1381,6 +1384,7 @@ pub fn run(hidden: bool) {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(620.), px(300.))),
                 focus: !hidden,
+                app_id: cfg!(target_os = "linux").then(|| "io.github.Trick230.LosslessSync".into()),
                 titlebar: Some(TitlebarOptions { title: Some("LosslessSync".into()), ..Default::default() }),
                 ..Default::default()
             },

@@ -5,7 +5,7 @@ import os
 from collections.abc import Callable
 from fractions import Fraction
 
-from .. import LLS, dotenv, venv_python
+from .. import CMD, LLS, dotenv, venv_python
 from ..audio.media import MediaError
 
 VERSION = "4"   # of the file's format (ui/src/core.rs); an older one is the window's to migrate
@@ -94,7 +94,7 @@ def save(changes: dict[str, str]) -> None:
     """Writes these values into the file, the rest of it untouched."""
     raw = _raw()
     if raw and raw.get("settings") != VERSION:
-        raise MediaError("the saved options are from an older version: open the window once (lls gui)")
+        raise MediaError(f"the saved options are from an older version: open the window once ({CMD} gui)")
     for name, v in changes.items():
         if name not in CHOICES:
             raise MediaError(f"no option {name!r}: {', '.join(CHOICES)}")

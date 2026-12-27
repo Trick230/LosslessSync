@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 
+from .. import CMD
 from ..stretch import ext
 from .storage import CLAIMS, Claim, Folder, StorageError, claim_id, others
 
@@ -91,7 +92,7 @@ def ask(queue: str, src: str, out: str, model: str) -> None:
                         note("a worker has it")
                     taken = True
             if looked - since > UNTAKEN_S:
-                raise StorageError(f"no worker at {folder} (on the machine with the GPU: lls worker {folder})")
+                raise StorageError(f"no worker at {folder} (on the machine with the GPU: {CMD} worker {folder})")
     finally:
         for end in ("json", "flac", "vocals.flac", "done", "failed"):
             with contextlib.suppress(StorageError):

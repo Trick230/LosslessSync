@@ -151,8 +151,7 @@ pub fn probe_tracks(root: &Path, role: &str, path: &str) -> Vec<core::Track> {
     }
     let args = ["probe", "--tracks", role, &path].map(String::from);
     // passive: the launcher script would fetch uv, uv a Python, lls.py repair the environment
-    let uv = core::local(root).join("bin").join(if cfg!(windows) { "uv.exe" } else { "uv" });
-    if !uv.is_file() {
+    if !core::uv(root).is_file() {
         return vec![];
     }
     let Some(mut cmd) = lls_command(root, &args) else { return vec![] };
@@ -191,8 +190,7 @@ pub fn list_folder(root: &Path, ref_dir: &str, src_dir: &str, out: (&str, &str),
     if !there(&r) || (own_src && !there(&s)) {
         return None;
     }
-    let uv = core::local(root).join("bin").join(if cfg!(windows) { "uv.exe" } else { "uv" });
-    if !uv.is_file() {
+    if !core::uv(root).is_file() {
         return None;
     }
     let mut args = vec!["batch".to_string(), "--ref-dir".into(), r];

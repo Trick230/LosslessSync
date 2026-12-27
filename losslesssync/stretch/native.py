@@ -12,9 +12,18 @@ import shutil
 import subprocess
 from functools import lru_cache
 
-from .. import BIN, LOCAL, ROOT
+from .. import BIN, CMD, LOCAL, PACKAGED, ROOT
 
 _EXE = "lls-dsp.exe" if os.name == "nt" else "lls-dsp"
+
+
+def _cpu_level(exe: str) -> str:
+    """What `lls-dsp cpu` prints (x86-64-v3 or generic); "" if it does not run."""
+    try:
+        r = subprocess.run([exe, "cpu"], check=False, capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return r.stdout.strip() if r.returncode == 0 else ""
 
 
 @lru_cache(maxsize=1)
@@ -24,6 +33,10 @@ def dsp() -> str | None:
         return None
     if env and os.path.isfile(env):
         return env
+    if PACKAGED:   # x64 packages hold both builds: the choice setup makes in a repo
+        v3 = os.path.join(BIN, "lls-dsp-v3")
+        if os.path.isfile(v3) and _cpu_level(os.path.join(BIN, _EXE)) == "x86-64-v3":
+            return v3
     builds = [os.path.join(BIN, _EXE)] + [
         os.path.join(t, prof, _EXE) for t in (os.path.join(LOCAL, "cargo-target"),
                                              os.path.join(ROOT, "dsp", "target"))
@@ -47,7 +60,7 @@ def has(sub: str, word: str = "") -> bool:
 def run(*args) -> str:
     exe = dsp()
     if not exe:
-        raise RuntimeError("no lls-dsp (lls setup)")
+        raise RuntimeError(f"no lls-dsp ({CMD} setup)")
     r = subprocess.run([exe, *map(str, args)], stdin=subprocess.DEVNULL,
                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     if r.returncode != 0:

@@ -8,7 +8,7 @@ import os
 import subprocess
 import sys
 
-from .. import LLS, LOCAL
+from .. import CMD, LLS, LOCAL
 from ..audio import media
 from ..stretch import stem_cache
 from ..sync.review import OFF_MS, clock, dropouts, review
@@ -108,10 +108,10 @@ def review_text(folder: str, eps: list[dict]) -> list[str]:
     out.append(f"{ok} OK, {len(todo) - bad} to review, {bad} failed")
     if len(todo) > bad:
         one = label(next(e["key"] for e in todo if e["check"]))
-        out += ["", f"hear them:       lls review \"{folder}\" {one} --listen",
-                f"nothing wrong:   lls review \"{folder}\" {one} --ok"]
+        out += ["", f"hear them:       {CMD} review \"{folder}\" {one} --listen",
+                f"nothing wrong:   {CMD} review \"{folder}\" {one} --ok"]
     if bad:
-        out.append("the failed ones: run the same lls batch again")
+        out.append(f"the failed ones: run the same {CMD} batch again")
     return out
 
 
