@@ -1515,7 +1515,9 @@ raise SystemExit(0 if got == ["s"] else f"got {got}")
         with os.fdopen(theirs, "r") as term, mock.patch.object(sys, "stdin", term):
             was = termios.tcgetattr(theirs)
             self.wait_for(lambda: os.write(ours, b"S"))
-            self.assertEqual(termios.tcgetattr(theirs), was)
+            now = termios.tcgetattr(theirs)
+            now[3] &= ~getattr(termios, "PENDIN", 0x20000000 if sys.platform == "darwin" else 0)   # set by macOS itself
+            self.assertEqual(now, was)
         os.close(ours)
 
 
