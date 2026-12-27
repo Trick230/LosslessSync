@@ -105,7 +105,8 @@ def verify_window(ref16: np.ndarray, out16: np.ndarray, t: float, win: float = 6
     v = [r[0] - off for r in rs if r is not None]
     best: list = []
     for c in v:
-        g = [x for x in v if abs(x - c) <= max(0.001, 0.1 * abs(c))]
+        # (capped: 70 and 76 ms are two sounds matched by chance, not one error)
+        g = [x for x in v if abs(x - c) <= max(0.001, min(review.WIDE_AGREE_S, 0.1 * abs(c)))]
         if len(g) > len(best):
             best = g
     return float(np.median(best)) if len(best) >= 3 else None

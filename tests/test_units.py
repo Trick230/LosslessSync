@@ -697,6 +697,15 @@ class Review(unittest.TestCase):
         self.assertTrue(all(15 <= c <= 21 and abs(e - 300.0) < 0.1 for c, e in got), got)
         self.assertEqual(review.search_short(ref, ref, pieces), [])
 
+    def test_verify_wants_one_error(self):
+        def said(*ms):
+            got = [None if x is None else (x / 1000, 0.15, "flux") for x in ms]
+            with mock.patch.object(pipeline.segments, "fine_measure", side_effect=got):
+                return pipeline.verify_window(np.zeros(1), np.zeros(1), 0.0)
+        self.assertIsNone(said(-69.9, -69.9, -76.1, None))       # a real one: in place in fact
+        self.assertAlmostEqual(said(-69.9, -70.0, -71.0, None), -0.07)
+        self.assertAlmostEqual(said(-19.4, -18.0, -19.0, 40.0), -0.019)
+
     def test_wide_window(self):
         rng = np.random.default_rng(0)
         ref = rng.normal(0, 0.1, 60 * 16000).astype(np.float32)
