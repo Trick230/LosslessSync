@@ -27,7 +27,7 @@ from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noq
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
 from losslesssync.stretch import ext, stem_cache, stems  # noqa: E402
-from losslesssync.sync import enhance, gaps, review  # noqa: E402
+from losslesssync.sync import enhance, gaps, pipeline, review  # noqa: E402
 from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
 from losslesssync.sync.features import frame_positions, mel_filterbank, pool  # noqa: E402
@@ -243,6 +243,20 @@ class ResidualDrift(unittest.TestCase):
 
     def test_nothing_to_measure(self):
         self.assertEqual(residual_drift([]), (0.0, 0, 0.0))
+
+
+class Loudness(unittest.TestCase):
+    def test_capped_gain_can_be_reported(self):
+        """The peak was a numpy float, so "capped" was a numpy bool, which JSON refuses."""
+        loud, report = mock.Mock(), {}
+        loud.result.return_value = (-14.0, 0.0)
+        info = mock.Mock()
+        info.memmap.return_value = np.full((100, 2), 0.5, np.float32)
+        with mock.patch.object(pipeline.media, "loudness", return_value=(-30.0, 0.0)), \
+                mock.patch.object(pipeline.media, "audio_streams", return_value=[None]):
+            pipeline.match_loudness(loud, "x.wav", info, [], [], "flac", lambda m: None, report)
+        self.assertIs(report["loudness"]["capped"], True)
+        json.dumps(report)
 
 
 class DropoutRuns(unittest.TestCase):

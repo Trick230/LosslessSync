@@ -641,7 +641,7 @@ def _peak_dbfs(info) -> float:
     m, peak = info.memmap(), 0.0
     for a in range(0, len(m), 1 << 20):
         peak = max(peak, float(np.abs(m[a:a + (1 << 20)]).max(initial=0.0)))
-    return 20 * np.log10(peak) if peak > 0 else -200.0
+    return 20 * float(np.log10(peak)) if peak > 0 else -200.0
 
 
 def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[dict]:
