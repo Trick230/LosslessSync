@@ -317,10 +317,13 @@ for nothing, so it does not redo finished episodes either.
    as muted.
 6. **Cut points.** Cuts between segments are placed where the similarity to the reference
    changes. Where the source runs on across a cut, the edit is located in the source itself.
-7. **Parts at another speed.** Holes of 4 s or more left in the reference are searched again
+7. **Songs with other voices.** A title or credits song sung again over the same backing has
+   no short chunk in common, so holes of 40 s or more are matched as one piece, by the onsets
+   of the backing. Another song, or one whose bar is in doubt, stays a gap.
+8. **Parts at another speed.** Holes of 4 s or more left in the reference are searched again
    at relative speeds from x0.75 to x1.34 against the source the neighbours leave unused;
    a match gets its own speed (refined with GCC-PHAT) and its own sped-up copy of the source.
-8. **Render.** Pieces are copied from the speed-corrected source at their offsets, with fades
+9. **Render.** Pieces are copied from the speed-corrected source at their offsets, with fades
    at gaps. The result is then measured against the reference and encoded. With
    `--pitch keep` and Signalsmith, the time-stretch starts in the background as soon as the
    speed is final, so it runs while the cut points are placed.

@@ -21,7 +21,7 @@ from ..audio import media, wavio
 from ..audio.render import render
 from ..audio.wavio import read_info
 from ..stretch import signalsmith, stems, wsola
-from . import bridge, cuts, enhance, gaps, respeed, review, segments, speed
+from . import bridge, cuts, enhance, gaps, respeed, review, segments, speed, tune
 from .features import ANA_SR, feature_energies, features, pmap, postprocess
 
 SPEED_ALIASES = {"pal": 1001 / 960, "pal24": 25 / 24, "ntsc": 960 / 1001, "1": 1.0, "none": 1.0}
@@ -386,8 +386,10 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                                   progress=lambda f: prog("dropouts", f))
     segs = segments.merge_equal(segs, k, opt.chunk_s)
     segs = cuts.place_segments(segs, Rb, Sb, ref_dur, opt.chunk_s, k, ref16, inter16)
-    del Rb, Sb
     segs = cuts.refine_edges(segs, inter16, ref_dur, ref16)
+    log("looking for songs with other voices...")
+    segs = tune.find(segs, Rb, Sb, ref16, inter16, ref_dur, log)
+    del Rb, Sb
     log("looking for parts at another speed...")
     extra = respeed.find(segs, ref16, inter16, ref_dur, log, stretched=mode != "resample")
     # pieces, dropouts and the opening after respeed: an edge next to such a part may move
