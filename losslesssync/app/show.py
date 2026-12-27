@@ -11,7 +11,7 @@ import sys
 from .. import LLS, LOCAL
 from ..audio import media
 from ..stretch import stem_cache
-from ..sync.review import clock, review
+from ..sync.review import OFF_MS, clock, dropouts, review
 from . import listen
 from .batch import _natural, episode_key, list_tracks, needs_check, summarize
 from .storage import is_remote
@@ -80,8 +80,8 @@ def results(folder: str) -> list[dict]:
                 rep = json.load(f)
             name = os.path.basename(rep["source"].replace("\\", "/"))
             spans = [(x["start"], x["end"], x["text"]) for x in review(rep)]
-            spans += [(d["start"], d["end"], "dropout") for d in rep.get("dropouts") or []]
-            check = needs_check({"status": "ok", **summarize(rep)}, 2.0)
+            spans += [(d["start"], d["end"], "dropout") for d in dropouts(rep)]
+            check = needs_check({"status": "ok", **summarize(rep)}, OFF_MS)
             out[os.path.basename(path)] = {
                 "key": episode_key(name), "name": name, "report": path, "ref": rep["reference"],
                 "dub": rep.get("output") or "", "check": check,

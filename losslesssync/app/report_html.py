@@ -132,8 +132,9 @@ def _verify_plot(r: dict) -> str:
 
 def review_items(r: dict, p95_ms: float = 1.0) -> list[str]:
     """Things worth a look, most important first."""
+    from ..sync.review import dropouts, review
     out = []
-    for d in r.get("dropouts") or []:
+    for d in dropouts(r):
         what = "audio lost" if d["kind"] == "lost" else "muted"
         out.append(f"<b class=bad>dropout</b> {_t(d['start'])} - {_t(d['end'])} "
                    f"({(d['end'] - d['start']) * 1000:.0f} ms, {what}): listen around it")
@@ -148,7 +149,6 @@ def review_items(r: dict, p95_ms: float = 1.0) -> list[str]:
         out.append(f"... and {len(bad) - 15} more window(s) above 1 ms")
     if "verify" in r and not v.get("measured"):
         out.append("<b class=warn>not verified</b>: no window could be measured")
-    from ..sync.review import review
     names = {"off": "<b class=bad>out of place</b>", "unmeasured": "<b class=warn>not measured</b>",
              "gap": "<b class=warn>gap</b>"}
     out += [f"{names[x['kind']]} {_t(x['start'])} - {_t(x['end'])}: {_e(x['text'])}; listen" for x in review(r)]

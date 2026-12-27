@@ -382,8 +382,9 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     Rb = postprocess(ref_e, 0.01, 0.15)
     del ref_e
     Sb = features(inter16, hp_s=0.15)
+    slips: list[gaps.Slip] = []
     segs = gaps.split_on_dropouts(segs, ref16, inter16, Rb, Sb, k, opt.chunk_s, ref_dur,
-                                  progress=lambda f: prog("dropouts", f))
+                                  progress=lambda f: prog("dropouts", f), slips=slips)
     segs = segments.merge_equal(segs, k, opt.chunk_s)
     segs = cuts.place_segments(segs, Rb, Sb, ref_dur, opt.chunk_s, k, ref16, inter16)
     segs = cuts.refine_edges(segs, inter16, ref_dur, ref16)
@@ -392,6 +393,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     del Rb, Sb
     log("looking for parts at another speed...")
     extra = respeed.find(segs, ref16, inter16, ref_dur, log, stretched=mode != "resample")
+    segs = gaps.follow_slips(segs, slips, inter16)
     # pieces, dropouts and the opening after respeed: an edge next to such a part may move
     pieces = [{"start": s.ref_start, "end": s.ref_end, "offset": s.offset} for s in segs]
     drops = sorted(gaps.dropout_gaps(segs, ref16))
@@ -591,6 +593,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             v = report["verify"]
             v["searched"] = review.search_unmeasured(ref16, out16, v["points"])
             v["short"] = review.search_short(ref16, out16, pieces)
+            v["songs"] = [[float(s.ref_start), float(s.ref_end)] for s in segs if s.method == "tune"
+                          and tune.check(ref16, out16, s.ref_start, s.ref_end)]
             v["silent"] = review.silent(ref16, out16, v["points"])
             if v.get("measured"):
                 on_rest = (f" ({v['measured_on_rest']} on the source without its vocals)"

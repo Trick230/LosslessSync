@@ -12,6 +12,7 @@ import time
 from .. import LLS
 from ..audio import media
 from ..sync.pipeline import Options
+from ..sync.review import OFF_MS
 from . import report_html
 from .batch import (
     _key,
@@ -53,7 +54,7 @@ def workdir():
 def run(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
         ref_glob: str | None = None, src_glob: str | None = None, overwrite: bool = False, mux: bool = False,
         track_map: dict | None = None, dry_run: bool = False, only=None, log_fn=print, progress=None,
-        stop_asked=None, skip=None, check_p95_ms: float = 2.0, given=None, event=None,
+        stop_asked=None, skip=None, check_p95_ms: float = OFF_MS, given=None, event=None,
         stop_file: str | None = None) -> dict:
     """batch() for these folders. The episodes another machine has are left to it."""
     refs, srcs, outs = Folder(ref_dir), Folder(src_dir), Folder(out_dir)

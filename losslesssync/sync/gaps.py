@@ -1,6 +1,8 @@
 """Signal dropouts and muted spans."""
 from __future__ import annotations
 
+from dataclasses import dataclass, replace
+
 import numpy as np
 from scipy.signal import fftconvolve
 
@@ -147,17 +149,75 @@ def _monotonic_runs(runs: list[list[tuple]], max_jump: float,
             del runs[bad if len(runs[bad]) < len(runs[bad + 1]) else bad + 1]
 
 
+SLIP_MAX_S = 0.05  # a detour this small cannot be repeated music ...
+SLIP_MIN_S = 20.0  # ... and one this long is worth its two splices. Real mixes hold many shorter ones, of
+#                    4-12 ms: too small to hear, and following them would cut the music every few seconds
+
+
+@dataclass
+class Slip:
+    """A stretch the source's mix plays some ms away from what surrounds it. Its splices go
+    somewhere in start and in end."""
+    around: float                   # the offset of what surrounds it (s)
+    start: tuple[float, float]
+    end: tuple[float, float]
+    obs: list[tuple]
+
+
+def _take_slips(runs: list[list[tuple]]) -> tuple[list[list[tuple]], list[Slip]]:
+    """The runs without the slips of the offset they start from and come back to, and those."""
+    def level(r):
+        return float(np.median([o[1] for o in r]))
+
+    if len(runs) < 3 or abs(level(runs[0]) - level(runs[-1])) >= 0.004:
+        return runs, []
+    base = level(runs[0])
+    rest, slips = [], []
+    for i, r in enumerate(runs):
+        if (0.004 <= abs(level(r) - base) <= SLIP_MAX_S and r[-1][0] - r[0][0] >= SLIP_MIN_S
+                and sum(o[3] == "phat" for o in r) >= 0.5 * len(r)):
+            before = max(q[-1][0] for q in runs[:i] if abs(level(q) - base) < 0.004)
+            after = min(q[0][0] for q in runs[i:] if abs(level(q) - base) < 0.004)
+            slips.append(Slip(base, (before, r[0][0]), (r[-1][0], after), r))
+        else:
+            rest.append(r)
+    return rest, slips
+
+
+def follow_slips(segs: list[Segment], slips: list[Slip], src16) -> list[Segment]:
+    """The placed segments with the slips spliced in: pieces that touch, no audio lost. Each
+    splice goes where the source is quietest."""
+    def quietest(span: tuple[float, float], offset: float) -> float:
+        e = _energy_db(src16, span[0] - offset, span[1] - offset, 80, 320)
+        return span[0] if e is None or not len(e) else span[0] + 0.01 + int(np.argmin(e)) * 80 / ANA_SR
+
+    out = list(segs)
+    for x in sorted(slips, key=lambda x: x.start):
+        i = next((i for i, s in enumerate(out) if abs(s.offset - x.around) < 0.003
+                  and s.ref_start < x.start[0] and x.end[1] < s.ref_end), None)
+        if i is None:
+            continue
+        s = out[i]
+        a, b = quietest(x.start, s.offset), quietest(x.end, s.offset)
+        slip = Segment(anchors=[], fine=[(c - o, o, cf, m) for c, o, cf, m in x.obs])
+        summarize_fine(slip)
+        slip.ref_start, slip.ref_end = a, b
+        out[i:i + 1] = [replace(s, ref_end=a), slip, replace(s, ref_start=b)]
+    return out
+
+
 TRIM_MIN_S = 30.0  # least left of a segment cut where a better one overlaps it
 
 
 def split_on_dropouts(segs: list[Segment], ref16, src16, Rb, Sb, k: float, chunk_s: float,
-                      ref_dur: float, max_jump: float = DROPOUT_MAX_JUMP, progress=None) -> list[Segment]:
+                      ref_dur: float, max_jump: float = DROPOUT_MAX_JUMP, progress=None,
+                      slips: list[Slip] | None = None) -> list[Segment]:
     """Re-segment on a fine time grid so that signal dropouts in the recording (lost audio
     shifts everything after it a little) become their own cuts, even several in a row.
 
     Each segment is tracked from the end of its predecessor to the start of its successor,
     so short pieces between dropouts that the coarse 6 s anchors could not confirm are
-    recovered."""
+    recovered. The slips found go to slips, for follow_slips() once the segments are placed."""
     segs = sorted(segs, key=lambda s: s.core(k, chunk_s)[0])
     found: list[Segment] = []
     for i, s in enumerate(segs):
@@ -177,6 +237,9 @@ def split_on_dropouts(segs: list[Segment], ref16, src16, Rb, Sb, k: float, chunk
                 own = abs(np.median([o[1] for o in r]) - base) < 0.002
                 return lock >= max(2, (0.25 if own else 0.5) * len(r))
             runs = [r for r in runs if fits(r)]
+        runs, slipped = _take_slips(runs)
+        if slips is not None:
+            slips += slipped
         runs = _monotonic_runs(runs, max_jump)
         if not runs:
             found.append(s)

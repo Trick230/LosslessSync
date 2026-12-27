@@ -6,6 +6,7 @@ import json
 import os
 
 from ..audio import media
+from ..sync.review import OFF_MS
 from . import report_html
 from .batch import episode_html
 
@@ -40,7 +41,7 @@ def clip(ref: str, dub: str, start: float, end: float, out_base: str) -> str:
     return out
 
 
-def accept(report: str, p95_ms: float = 2.0) -> None:
+def accept(report: str, p95_ms: float = OFF_MS) -> None:
     """Marks the episode of a JSON report as listened to: nothing of it is to review any more, in
     its report, its page and the batch's index."""
     try:

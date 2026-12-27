@@ -299,6 +299,15 @@ class SameTune(unittest.TestCase):
         self.assertLess(got[0].ref_start, 1.0)
         self.assertAlmostEqual(got[0].ref_end, 88, delta=5)
 
+    def test_check_tells_in_place_from_displaced(self):
+        ref, out = self.song(self.hits(1), 2), self.song(self.hits(1), 3)
+        self.assertTrue(tune.check(ref, out, 0.0, 88.0))
+        for ms in (100, -100, 500, 2000):
+            self.assertFalse(tune.check(ref, np.roll(out, ms * ANA_SR // 1000), 0.0, 88.0))
+        self.assertFalse(tune.check(ref, self.song(self.hits(5), 3), 0.0, 88.0))
+        out[24 * ANA_SR:54 * ANA_SR] = out[24 * ANA_SR - 4800:54 * ANA_SR - 4800].copy()
+        self.assertFalse(tune.check(ref, out, 0.0, 88.0))          # 30 s of it
+
     def test_loosely_timed_hits(self):
         """Mushiking's titles: a few seconds do not tell the offset to the ms, the whole song does."""
         def played(seed):
@@ -477,6 +486,37 @@ class DropoutRuns(unittest.TestCase):
             segs = gaps.split_on_dropouts([seg], None, None, None, None, 1.0, 6.0, 60.0)
         self.assertEqual([(s.offset, len(s.fine)) for s in segs], [(1.0, 100), (1.2, 20)])
 
+    def slip(self, seconds, by, how="phat", talk=0):
+        """What is placed where the source plays some seconds elsewhere and then goes back, with
+        a voice over both changes (s)."""
+        rng = np.random.default_rng(0)
+        src = rng.normal(0, 0.01, 90 * ANA_SR).astype(np.float32)
+        for t in (29.0, 29.0 + seconds):
+            src[int((t - talk / 2) * ANA_SR):int((t + talk / 2) * ANA_SR)] *= 10
+        n = seconds * 4
+        kinds = [(1.0, "phat")] * 100 + [(1.0 + by, how)] * n + [(1.0, "phat")] * 80
+        obs = [(5 + i / 4, o, 9.0, m) for i, (o, m) in enumerate(kinds)]
+        slips: list = []
+        seg = Segment([Anchor(4.0, 5.0, 1.0, 10.0)], fine=[(7.0, 1.0, 20.0, "phat")] * 4, offset=1.0)
+        with mock.patch.object(gaps, "track_offsets", return_value=[o for o in obs if not talk or min(
+                abs(o[0] - 30), abs(o[0] - 30 - seconds)) > talk / 2]):
+            segs = gaps.split_on_dropouts([seg], None, None, None, None, 1.0, 6.0, 90.0, slips=slips)
+        self.assertEqual([s.offset for s in segs], [1.0])      # to place, it is one segment
+        segs[0].ref_start, segs[0].ref_end = 1.0, 89.0
+        return gaps.follow_slips(segs, slips, src)
+
+    def test_long_slip_is_followed(self):
+        for by, talk in ((-0.0075, 0), (0.0075, 0), (-0.0075, 6), (0.0075, 6)):
+            a, x, b = self.slip(40, by, talk=talk)
+            np.testing.assert_allclose([a.offset, x.offset, b.offset], [1.0, 1.0 + by, 1.0])
+            self.assertEqual((a.ref_start, a.ref_end, x.ref_end, b.ref_end), (1.0, x.ref_start, b.ref_start, 89.0))
+            self.assertAlmostEqual(x.ref_start, 30, delta=0.3 + talk / 2)
+            self.assertAlmostEqual(x.ref_end, 70, delta=0.3 + talk / 2)
+
+    def test_other_detours_are_not(self):
+        for seconds, by, how in ((8, 0.0075, "phat"), (40, 0.4, "phat"), (40, 0.0075, "flux")):
+            self.assertEqual(len(self.slip(seconds, by, how)), 1)
+
 
 class FineFlux(unittest.TestCase):
     def test_slice_across_blocks_matches_direct(self):
@@ -574,10 +614,9 @@ class Review(unittest.TestCase):
         self.assertEqual(self.said([0.1, None, -0.2, 2.2, 4.0, 0.0], coverage_pct=99.0), [])
 
     def test_a_run_out_of_place(self):
-        self.assertEqual(self.said([0.1, -4.0, -5.0, 0.1]), ["0:06-0:17 plays 5 ms late"])
-        self.assertEqual(self.said([0.1, 4.0, -4.0, 0.1]), [])       # no side: noise
-        self.assertEqual(self.said([0.1, -8.0, None, None, -8.0, 0.1]), ["0:06-0:27 plays 8 ms late"])
-        self.assertEqual(self.said([0.1, -4.0, 0.1, -4.0, 0.1]), [])
+        self.assertEqual(self.said([0.1, -19.0, -20.0, 0.1]), ["0:06-0:17 plays 20 ms late"])
+        self.assertEqual(self.said([0.1, -18.0, None, None, -18.0, 0.1]), ["0:06-0:27 plays 18 ms late"])
+        self.assertEqual(self.said([0.1, -12.0, -12.0, 12.0]), [])   # as the dub's own mix does
         self.assertEqual(self.said([0.1, 40.0, 0.1]), ["0:06-0:12 plays 40 ms early"])
 
     def test_the_wide_search(self):
@@ -592,6 +631,28 @@ class Review(unittest.TestCase):
         self.assertEqual(self.said(none, segments=seg), [])
         self.assertEqual(self.said(none, segments=[{"ref_start": 8.0, "ref_end": 60.0}]),
                          ["0:06-0:42 no shared sound to check it by"])
+
+    def test_a_song_heard_in_place(self):
+        none = [0.0] + [None] * 14 + [0.0]
+        self.assertEqual(self.said(none, verify={"songs": [[5.0, 80.0]]}), [])
+        self.assertEqual(self.said(none, verify={"songs": [[5.0, 40.0]]}),
+                         ["0:41-1:17 no shared sound to check it by"])
+
+    def test_dropouts(self):
+        d = [{"start": 10.0, "end": 10.025}, {"start": 20.0, "end": 20.2}]
+        self.assertEqual(review.dropouts({"dropouts": d}), d[1:])
+        self.assertEqual(review.dropouts({"dropouts": None}), [])
+        many = [{"start": float(t), "end": t + 0.06} for t in range(10)]
+        self.assertEqual(review.dropouts({"dropouts": many}), many)
+
+    def test_a_tune_that_repeats_is_not_late(self):
+        rng = np.random.default_rng(0)
+        ref = rng.normal(0, 0.1, 60 * 16000).astype(np.float32)
+        out = np.concatenate([np.zeros(32000, np.float32), ref[:-32000]])
+        self.assertTrue(review.confirmed(ref, out, 30.0, 2.0))
+        self.assertTrue(review.confirmed(ref, np.roll(ref, 64), 30.0, 0.004))
+        bar = np.tile(ref[:32000], 30)
+        self.assertFalse(review.confirmed(bar, bar, 30.0, 2.0))
 
     def test_low_coverage_lists_the_gaps(self):
         gaps = [{"start": 60.0, "end": 61.0}, {"start": 3700.0, "end": 3720.0}]

@@ -8,8 +8,12 @@ import scipy.fft as sfft
 from .segments import ANA_SR, fine_measure, pmap
 from .speed import _hann32, _out_of_band, gcc_phat
 
-OFF_MS = 3.0           # two windows in a row beyond this are out of place (a stretch: up to ~2 ms)
-OFF_ONE_MS = 10.0      # ... and a single one beyond this
+OFF_MS = 15.0          # a window beyond this is out of place. Dubs themselves wander: stretches of real
+#                        ones play up to 12 ms away from the rest, and the ones cut badly 17 ms or more.
+#                        Nobody hears it before ~45 ms (ITU-R BT.1359)
+DROPOUT_S = 0.1        # a dropout this long is worth a listen ...
+DROPOUTS_S = 0.5       # ... and so are shorter ones that add up to this
+NEAR_MS = 3.0          # how close to its place the searches count a peak as in place
 WIDE_LAG_S = 10.0      # how far the second search looks
 WIDE_AGREE_S = 0.005   # its measurements must agree this closely
 WIDE_PHAT = 9.0        # its peak-to-noise: many more lags than verify, higher chance peaks
@@ -51,11 +55,15 @@ def wide_window(ref16: np.ndarray, out16: np.ndarray, t: float, win: float = 6.0
 
 def confirmed(ref16: np.ndarray, out16: np.ndarray, c: float, late: float, sub: float = 4.0) -> bool:
     """Two separate stretches around c play this late: one sound that comes again seconds later
-    (a word, an effect) deceives the overlapping measurements of wide_window, not these."""
+    (a word, an effect) deceives the overlapping measurements of wide_window, not these. Nor does
+    a stretch count that the reference itself plays again so much later (a tune)."""
+    def there(x: np.ndarray, u: float) -> bool:
+        r = fine_measure(ref16, x, u, -late, sub, max_lag=0.05)
+        return r is not None and abs(r[0] + late) <= WIDE_AGREE_S
     ok = []
     for u in np.arange(c - 8.0, c + 4.0 + 1e-9, 1.0):
-        r = fine_measure(ref16, out16, u, -late, sub, max_lag=0.05)
-        if r is not None and abs(r[0] + late) <= WIDE_AGREE_S:
+        # (next to its own place the reference is always like itself)
+        if there(out16, u) and (abs(late) <= 0.05 or not there(ref16, u)):
             ok.append(u)
     return bool(ok) and bool(ok[-1] - ok[0] >= sub)
 
@@ -65,7 +73,7 @@ def search_unmeasured(ref16: np.ndarray, out16: np.ndarray, points: list) -> lis
     search finds elsewhere or, with more lags to tell a peak from noise, in place."""
     def one(c: float) -> float | None:
         r = wide_window(ref16, out16, c - HALF_WIN_S)
-        if r is not None and abs(r) * 1000 > OFF_MS and not confirmed(ref16, out16, c, r):
+        if r is not None and abs(r) * 1000 > NEAR_MS and not confirmed(ref16, out16, c, r):
             return None
         return r
     cs = [c for c, e in points if e is None]
@@ -106,7 +114,7 @@ def search_short(ref16: np.ndarray, out16: np.ndarray, pieces: list[dict]) -> li
         if len(a) < n or len(b) < n or not loud(a) or not loud(b):
             return None
         m = ANA_SR // 10
-        near = round(OFF_MS * ANA_SR / 1000)
+        near = round(NEAR_MS * ANA_SR / 1000)
         return bool(_phat(a * hann, b * hann, m)[m - near:m + near + 1].max() >= SHORT_PHAT)
 
     def elsewhere(t: float) -> float | None:
@@ -114,7 +122,7 @@ def search_short(ref16: np.ndarray, out16: np.ndarray, pieces: list[dict]) -> li
         a = np.pad(ref16[i:i + n] * hann, m)
         c = _phat(a, cut(out16, i, m), m)
         k = int(np.argmax(c))
-        near = round(OFF_MS * ANA_SR / 1000)
+        near = round(NEAR_MS * ANA_SR / 1000)
         if abs(k - m) <= near or c[k] < SHORT_PHAT or c[m - near:m + near + 1].max() >= SHORT_HERE:
             return None
         own = _phat(a, cut(ref16, i, m), m)
@@ -179,13 +187,11 @@ def review(report: dict) -> list[dict]:
     late.update({c: e for c, e in v.get("searched") or []})
     # (neighbours among the measured windows: one hidden by dialogue does not break a run)
     for run in _runs(sorted(late.items()), lambda e: abs(e) > OFF_MS):
-        worst = max((e for _, e in run), key=abs)
-        if len(run) >= 2 or abs(worst) > OFF_ONE_MS:
-            add(run, "off", _plays(worst))
+        add(run, "off", _plays(max((e for _, e in run), key=abs)))
     # short faults that those did not show
     short: list = []
     for c, e in v.get("short") or []:
-        if any(x["start"] < c + SHORT_WIN_S / 2 and x["end"] > c - SHORT_WIN_S / 2 for x in out):
+        if abs(e) <= OFF_MS or any(x["start"] < c + SHORT_WIN_S / 2 and x["end"] > c - SHORT_WIN_S / 2 for x in out):
             continue
         if short and c - short[-1][-1][0] <= 2 * SHORT_STEP_S + 1e-6:
             short[-1].append((c, e))
@@ -194,6 +200,8 @@ def review(report: dict) -> list[dict]:
     for run in short:
         add(run, "off", _plays(max((e for _, e in run), key=abs)))
     known = set(late) | set(v.get("silent") or [])
+    # (the voices of a song sung again hide its phase, not its rhythm)
+    known |= {c for c, _ in points if any(a <= c <= b for a, b in v.get("songs") or [])}
     good = [c for c, e in late.items() if abs(e) <= OFF_MS]
     segs = [(s["ref_start"], s["ref_end"]) for s in report.get("segments") or []]
     for run in _runs([(c, float(c in known)) for c, _ in points], lambda e: not e):
@@ -208,6 +216,13 @@ def review(report: dict) -> list[dict]:
         out += [{"start": g["start"], "end": g["end"], "kind": "gap", "text": "no dub"}
                 for g in report.get("gaps") or [] if g["end"] - g["start"] >= GAP_S]
     return sorted(out, key=lambda x: x["start"])
+
+
+def dropouts(report: dict) -> list[dict]:
+    """The report's dropouts that are worth a listen."""
+    ds = report.get("dropouts") or []
+    many = sum(d["end"] - d["start"] for d in ds) >= DROPOUTS_S
+    return [d for d in ds if many or d["end"] - d["start"] >= DROPOUT_S]
 
 
 def clock(t: float) -> str:

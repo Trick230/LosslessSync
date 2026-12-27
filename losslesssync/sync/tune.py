@@ -10,7 +10,7 @@ import numpy as np
 import scipy.fft as sfft
 from scipy.signal import fftconvolve
 
-from .features import ANA_SR
+from .features import ANA_SR, features
 from .segments import FLUX_HOP, FLUX_N_FFT, Segment, flux_slice
 
 FPS = 100                 # the features' frames per second
@@ -26,7 +26,27 @@ RIVAL = 0.8               # another lag with this much of the best one's evidenc
 FINE_LAG_S = 0.06         # how far the fine offset looks around the lag ...
 FINE_TRUST_S = 0.02       # ... how far from it the offset may be ...
 FINE_CLEAR = 4.0          # ... and how far above the rest its peak must stand (noise units)
+HEARD_S = 0.04            # check(): a song in place is found this close to its place (measured: 40 ms) ...
+HEARD_AROUND_S = 1.0      # ... among the lags up to this: past the next beat
+HEARD_WINS = 9            # ... over this many windows (20 s): fewer are too noisy
 EDGE_S = 3.0              # a song ending this close to the end of its hole fills it
+
+
+def check(ref16: np.ndarray, out16: np.ndarray, t0: float, t1: float) -> bool:
+    """Whether the output plays the onsets of the song at t0-t1 in place, to HEARD_S: over the
+    whole song, better than at the lags around, and over every 20 s of it."""
+    m = int(HEARD_AROUND_S * FPS)
+    a, b, pad = round(t0 * ANA_SR), round(t1 * ANA_SR), round((AROUND_S + HEARD_AROUND_S) * ANA_SR)
+    y = np.pad(out16[max(0, a - pad):b + pad], (max(0, pad - a), 0))
+    A, B = (np.maximum(features(x, hp_s=0.15), 0) for x in (ref16[a:b], y))
+    if len(A) < (WIN_S + (HEARD_WINS - 1) * STEP_S) * FPS:
+        return False
+    lags = np.arange(-m, m + 1, 2)
+    Z = np.array([_agreement(A, B, round(pad / ANA_SR * FPS) + int(k)) for k in lags])
+    near = np.abs(lags) <= HEARD_S * FPS
+    best = int(np.argmax(Z.mean(1)))
+    z = np.array([np.convolve(q, np.ones(HEARD_WINS) / HEARD_WINS, "valid") for q in Z[near]]).max(0)
+    return bool(near[best] and Z[best].mean() >= PART and z.min() >= PART)
 
 
 def _lags(A: np.ndarray, B: np.ndarray, share: float) -> list[int]:

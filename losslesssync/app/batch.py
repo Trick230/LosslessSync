@@ -17,7 +17,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from ..audio import media
 from ..stretch import stems
 from ..sync.pipeline import Options, auto_pick, sync, uses_stems
-from ..sync.review import clock, describe, review
+from ..sync.review import OFF_MS, clock, describe, dropouts, review
 from . import report_html, tracks
 from .progress import overall
 
@@ -347,7 +347,7 @@ def summarize(report: dict) -> dict:
             "max_ms": v.get("max_abs_ms"),
             "within_1ms_pct": v.get("within_1ms_pct"), "accepted": bool(report.get("accepted")),
             "review": [describe(x) for x in review(report)]
-                      + [f"{clock(d['start'])} dropout" for d in report.get("dropouts") or []]}
+                      + [f"{clock(d['start'])} dropout" for d in dropouts(report)]}
 
 
 class Skipped(Exception):
@@ -526,7 +526,7 @@ def table(episodes: list[dict]) -> list[str]:
 
 def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
           ref_glob: str | None = None, src_glob: str | None = None, jobs: int = 1,
-          overwrite: bool = False, mux: bool = False, check_p95_ms: float = 2.0,
+          overwrite: bool = False, mux: bool = False, check_p95_ms: float = OFF_MS,
           dry_run: bool = False, log_fn=print, progress=None, track_map: dict | None = None,
           given: list[tuple[str, str, str, bool]] | None = None, event=None,
           stop_file: str | None = None, stop_asked=None, skip=None, only=None) -> dict:
