@@ -1,0 +1,269 @@
+# Self-contained Linux packages (packaging/linux/): deb, rpm, pacman, AppImage and Flatpak, kept as run
+# artifacts only (nothing is published). Each is installed and run on the distros it is for. By hand only:
+# it takes the window and lls-dsp that the window and ci workflows publish first.
+name: linux-packages
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:   # the oldest Ubuntu there is, as the window's builds
+          - {os: ubuntu-22.04, arch: x64, deb: amd64, nfpm: x86_64,
+             sha: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15}
+          - {os: ubuntu-22.04-arm, arch: arm64, deb: arm64, nfpm: arm64,
+             sha: c8fbda66464c76d0dff238ac6edbca5d818c14b333a10611f7dd9a492b7cefde}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: libraries
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-xkb1 patchelf squashfs-tools zstd
+      - run: ./lls setup
+      - run: ./lls gui --get
+      - run: ./lls rclone version
+      - run: ./lls py packaging/linux/bundle.py dist
+      - name: packages
+        env:
+          NFPM: ${{ matrix.nfpm }}
+          NFPM_SHA: ${{ matrix.sha }}
+          ARCH: ${{ matrix.deb }}
+          NAME: linux-${{ matrix.arch }}
+        run: |
+          export VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' losslesssync/__init__.py)
+          out="dist/losslesssync-$VERSION-$NAME"
+          tar -C dist --owner=0 --group=0 -cf - losslesssync | zstd -q -19 -T0 -o "$out.tar.zst"
+          curl -fsSL -o "$RUNNER_TEMP/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_$NFPM.tar.gz"
+          echo "$NFPM_SHA  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c -
+          tar -C "$RUNNER_TEMP" -xzf "$RUNNER_TEMP/nfpm.tar.gz" nfpm
+          for p in deb rpm; do "$RUNNER_TEMP/nfpm" package -f packaging/linux/nfpm.yaml -p $p -t "$out.$p"; done
+          bash packaging/linux/appimage.sh dist/losslesssync "$out.AppImage"
+          du -sh dist/losslesssync
+          ls -l dist
+      - name: the synthetic episode the packages are tried on
+        if: matrix.arch == 'x64'
+        run: |
+          ./lls test pal
+          mkdir sample
+          cp test_out/pal/{ref.mka,tv.ts,truth.json} sample/
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: packages-${{ matrix.arch }}
+          path: |
+            dist/*.tar.zst
+            dist/*.deb
+            dist/*.rpm
+            dist/*.AppImage
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        if: matrix.arch == 'x64'
+        with:
+          name: sample
+          path: sample/
+          if-no-files-found: error
+          retention-days: 7
+
+  pacman:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        with:
+          name: packages-x64
+          path: dist/
+      - name: makepkg
+        run: |
+          mkdir pkg
+          cp packaging/linux/PKGBUILD packaging/linux/io.github.* dist/*.tar.zst pkg/
+          sed -i "s/^pkgver=.*/pkgver=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' losslesssync/__init__.py)/" pkg/PKGBUILD
+          docker run --rm -v "$PWD/pkg:/pkg" archlinux:latest sh -ec '
+            pacman -Syu --noconfirm --needed base-devel
+            useradd -m build
+            cp -r /pkg /home/build/pkg
+            chown -R build /home/build/pkg
+            cd /home/build/pkg
+            su build -c "makepkg --nodeps"
+            cp ./*.pkg.tar.zst /pkg/'
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: pacman
+          path: pkg/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  flatpak:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: x64}
+          - {os: ubuntu-24.04-arm, arch: arm64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        with:
+          name: sample
+          path: sample/
+      - name: tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy flatpak flatpak-builder dbus xvfb xdotool imagemagick zstd
+          # the runner's AppArmor keeps bwrap from making user namespaces
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      - name: build and install
+        env:
+          NAME: linux-${{ matrix.arch }}
+        run: |
+          tar -C dist -xf dist/*.tar.zst
+          VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' losslesssync/__init__.py)
+          flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub --repo=repo \
+            build packaging/linux/flatpak.yml
+          flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            repo "dist/losslesssync-$VERSION-$NAME.flatpak" io.github.Trick230.LosslessSync
+          flatpak install --user -y "dist/losslesssync-$VERSION-$NAME.flatpak"
+          ls -l dist/*.flatpak
+      - name: try it
+        run: |
+          mkdir shot
+          export XDG_RUNTIME_DIR=$(mktemp -d) SHOTS="$PWD/shot"
+          dbus-run-session -- sh packaging/linux/smoke.sh "flatpak run io.github.Trick230.LosslessSync" sample
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        if: always()
+        with:
+          name: shot-flatpak-${{ matrix.arch }}
+          path: shot/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: dist/*.flatpak
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  try:
+    needs: [build, pacman]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: debian-12, image: "debian:12", arch: x64, os: ubuntu-24.04}
+          - {name: debian-13, image: "debian:13", arch: x64, os: ubuntu-24.04}
+          - {name: ubuntu-22.04, image: "ubuntu:22.04", arch: x64, os: ubuntu-24.04}
+          - {name: ubuntu-24.04, image: "ubuntu:24.04", arch: x64, os: ubuntu-24.04}
+          - {name: ubuntu-26.04, image: "ubuntu:26.04", arch: x64, os: ubuntu-24.04}
+          - {name: fedora-44, image: "fedora:44", arch: x64, os: ubuntu-24.04}
+          - {name: fedora-latest, image: "fedora:latest", arch: x64, os: ubuntu-24.04}
+          - {name: leap-16.0, image: "opensuse/leap:16.0", arch: x64, os: ubuntu-24.04}
+          - {name: tumbleweed, image: "opensuse/tumbleweed", arch: x64, os: ubuntu-24.04}
+          - {name: arch, image: "archlinux:latest", arch: x64, os: ubuntu-24.04, pacman: true}
+          - {name: ubuntu-24.04-arm, image: "ubuntu:24.04", arch: arm64, os: ubuntu-24.04-arm}
+          - {name: fedora-latest-arm, image: "fedora:latest", arch: arm64, os: ubuntu-24.04-arm}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        with:
+          name: packages-${{ matrix.arch }}
+          path: dist/
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        if: matrix.pacman
+        with:
+          name: pacman
+          path: dist/
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        with:
+          name: sample
+          path: sample/
+      - name: install and run
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: docker run --rm -v "$PWD:/w" -w /w "$IMAGE" sh packaging/linux/try.sh native
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        if: always()
+        with:
+          name: shot-${{ matrix.name }}
+          path: shot/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  try-appimage:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: debian-12, image: "debian:12"}
+          - {name: ubuntu-24.04, image: "ubuntu:24.04"}
+          - {name: fedora-latest, image: "fedora:latest"}
+          - {name: arch, image: "archlinux:latest"}
+          - {name: fuse}   # no container: the AppImage mounted, on the runner itself
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        with:
+          name: packages-x64
+          path: dist/
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0  # v5.0.0
+        with:
+          name: sample
+          path: sample/
+      - name: run (container)
+        if: matrix.image
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: docker run --rm -v "$PWD:/w" -w /w "$IMAGE" sh packaging/linux/try.sh appimage
+      - name: run (FUSE)
+        if: "!matrix.image"
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy fuse3 xvfb xdotool imagemagick mesa-vulkan-drivers
+          chmod +x dist/*.AppImage
+          mkdir shot
+          SHOTS="$PWD/shot" sh packaging/linux/smoke.sh "$(echo "$PWD"/dist/*.AppImage)" sample
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        if: always()
+        with:
+          name: shot-appimage-${{ matrix.name }}
+          path: shot/
+          if-no-files-found: ignore
+          retention-days: 7

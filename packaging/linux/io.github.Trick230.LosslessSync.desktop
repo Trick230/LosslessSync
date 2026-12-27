@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LosslessSync
+GenericName=Audio sync
+Comment=Sync a dubbed audio track to a better release
+Exec=losslesssync gui
+Icon=io.github.Trick230.LosslessSync
+Terminal=false
+Categories=AudioVideo;Audio;
+Keywords=dub;audio;sync;
+StartupWMClass=io.github.Trick230.LosslessSync

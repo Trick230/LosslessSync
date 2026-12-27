@@ -58,6 +58,13 @@ Intel; its ffmpeg is built by this repository's CI).
   `LOSSLESSSYNC_DSP=off` forces the Python code (the WSOLA stretch is
   bit-identical, about 6x slower).
 
+**Linux packages**: self-contained `.deb`, `.rpm`, pacman, AppImage and Flatpak (x64 and arm64; pacman x64
+only), with their own Python, ffmpeg, `lls-dsp` and window. Not published yet: the `linux-packages` workflow
+builds them as run artifacts. They need glibc 2.35 or later (Ubuntu 22.04, Debian 12; not RHEL 9; the Flatpak
+brings its own). The command is `losslesssync`; settings, caches, models and `.env` are in
+`~/.local/share/losslesssync` (`$XDG_DATA_HOME` or `LLS_HOME` move it; the Flatpak's is under `~/.var/app/`).
+`losslesssync setup --stems` adds the voice separation there. Uninstalling leaves that folder.
+
 ## Servers and clouds
 
 The command line does all that the window does, so it runs on any Linux, Windows or macOS machine, with no

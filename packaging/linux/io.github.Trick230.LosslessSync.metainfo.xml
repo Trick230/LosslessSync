@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.Trick230.LosslessSync</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>LosslessSync</name>
+  <summary>Sync a dubbed audio track to a better release</summary>
+  <developer id="io.github.trick230">
+    <name>Trick230</name>
+  </developer>
+  <description>
+    <p>
+      Takes a dubbed audio track, for example from a TV recording, and syncs it to a better release of the same
+      programme, using the music and effects both share. One episode or a whole folder, from a window or the
+      command line.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.Trick230.LosslessSync.desktop</launchable>
+  <url type="homepage">https://github.com/Trick230/LosslessSync</url>
+  <url type="bugtracker">https://github.com/Trick230/LosslessSync/issues</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-27"/>
+  </releases>
+</component>

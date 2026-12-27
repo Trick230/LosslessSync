@@ -1,0 +1,37 @@
+# Maintainer: Trick230
+# Local build (CI): the payload tarball and these files beside it, nothing is compiled. The AUR one
+# only needs the tarball's URL in source=.
+pkgname=losslesssync
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Sync a dubbed audio track to a better release of the same programme"
+arch=('x86_64')
+url="https://github.com/Trick230/LosslessSync"
+license=('MIT' 'GPL-3.0-or-later')
+depends=('gcc-libs' 'glibc' 'libxkbcommon' 'libxkbcommon-x11' 'libxcb')
+optdepends=('vulkan-icd-loader: the window'
+            'vulkan-driver: the window'
+            'libglvnd: the window'
+            'wayland: the window on Wayland'
+            'xdg-desktop-portal: file dialogs'
+            'xdg-utils: opening files and folders'
+            'ttf-dejavu: fonts for the window'
+            'nvidia-utils: choosing the torch build for an NVIDIA GPU')
+options=('!strip' '!debug')
+source=("losslesssync-$pkgver-linux-x64.tar.zst"
+        'io.github.Trick230.LosslessSync.desktop'
+        'io.github.Trick230.LosslessSync.svg'
+        'io.github.Trick230.LosslessSync.metainfo.xml')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+package() {
+  local id=io.github.Trick230.LosslessSync
+  install -d "$pkgdir/usr/lib" "$pkgdir/usr/bin"
+  cp -a --no-preserve=ownership "$srcdir/losslesssync" "$pkgdir/usr/lib/"
+  printf '#!/bin/sh\nexec /usr/lib/losslesssync/lls "$@"\n' > "$pkgdir/usr/bin/losslesssync"
+  chmod 755 "$pkgdir/usr/bin/losslesssync"
+  install -Dm644 "$srcdir/$id.desktop" "$pkgdir/usr/share/applications/$id.desktop"
+  install -Dm644 "$srcdir/$id.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/$id.svg"
+  install -Dm644 "$srcdir/$id.metainfo.xml" "$pkgdir/usr/share/metainfo/$id.metainfo.xml"
+  install -Dm644 "$srcdir/losslesssync/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

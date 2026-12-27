@@ -1,0 +1,41 @@
+# bundle.py's output, in dist/ at the repo root, as it is
+app-id: io.github.Trick230.LosslessSync
+runtime: org.freedesktop.Platform
+runtime-version: "25.08"
+sdk: org.freedesktop.Sdk
+command: losslesssync
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=all
+  - --filesystem=host
+build-options:
+  no-debuginfo: true
+  strip: false
+modules:
+  - name: losslesssync
+    buildsystem: simple
+    build-commands:
+      - mkdir -p /app/lib
+      - cp -a payload /app/lib/losslesssync
+      - install -Dm755 losslesssync.sh /app/bin/losslesssync
+      - install -Dm644 io.github.Trick230.LosslessSync.desktop -t /app/share/applications
+      - install -Dm644 io.github.Trick230.LosslessSync.svg -t /app/share/icons/hicolor/scalable/apps
+      - install -Dm644 io.github.Trick230.LosslessSync.metainfo.xml -t /app/share/metainfo
+    sources:
+      - type: dir
+        path: ../../dist/losslesssync
+        dest: payload
+      - type: script
+        dest-filename: losslesssync.sh
+        commands:
+          - '[ $# = 0 ] && set -- gui'
+          - 'exec /app/lib/losslesssync/lls "$@"'
+      - type: file
+        path: io.github.Trick230.LosslessSync.desktop
+      - type: file
+        path: io.github.Trick230.LosslessSync.svg
+      - type: file
+        path: io.github.Trick230.LosslessSync.metainfo.xml

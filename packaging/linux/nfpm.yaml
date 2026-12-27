@@ -1,0 +1,85 @@
+# deb and rpm (nfpm, from the repo root): dist/losslesssync is bundle.py's output; ARCH and VERSION from the environment
+name: losslesssync
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: video
+priority: optional
+maintainer: Trick230 <https://github.com/Trick230/LosslessSync>
+vendor: Trick230
+homepage: https://github.com/Trick230/LosslessSync
+license: MIT AND GPL-3.0-or-later
+description: |
+  Sync a dubbed audio track to a better release of the same programme.
+  Self-contained: it brings its own Python and ffmpeg.
+
+contents:
+  - src: dist/losslesssync
+    dst: /usr/lib/losslesssync
+    type: tree
+  - src: packaging/linux/losslesssync
+    dst: /usr/bin/losslesssync
+    file_info: {mode: 0755}
+  - src: packaging/linux/io.github.Trick230.LosslessSync.desktop
+    dst: /usr/share/applications/io.github.Trick230.LosslessSync.desktop
+    file_info: {mode: 0644}
+  - src: packaging/linux/io.github.Trick230.LosslessSync.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/io.github.Trick230.LosslessSync.svg
+    file_info: {mode: 0644}
+  - src: packaging/linux/io.github.Trick230.LosslessSync.metainfo.xml
+    dst: /usr/share/metainfo/io.github.Trick230.LosslessSync.metainfo.xml
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/doc/losslesssync/copyright
+    packager: deb
+    file_info: {mode: 0644}
+  - src: LICENSE
+    dst: /usr/share/licenses/losslesssync/LICENSE
+    type: license
+    packager: rpm
+    file_info: {mode: 0644}
+
+overrides:
+  deb:
+    depends:
+      - libc6 (>= 2.35)
+      - libstdc++6
+      - libgcc-s1
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libxcb1
+    recommends:
+      - libvulkan1
+      - mesa-vulkan-drivers
+      - libegl1
+      - libwayland-client0
+      - libwayland-egl1
+      - libdbus-1-3
+      - xdg-desktop-portal
+      - xdg-utils
+      - ca-certificates
+      - fonts-dejavu-core
+  rpm:   # sonames: the same on Fedora and openSUSE
+    depends:
+      - libc.so.6(GLIBC_2.35)(64bit)
+      - libstdc++.so.6()(64bit)
+      - libgcc_s.so.1()(64bit)
+      - libxkbcommon.so.0()(64bit)
+      - libxkbcommon-x11.so.0()(64bit)
+      - libxcb.so.1()(64bit)
+    recommends:
+      - libvulkan.so.1()(64bit)
+      - mesa-vulkan-drivers
+      - libEGL.so.1()(64bit)
+      - libwayland-client.so.0()(64bit)
+      - libwayland-egl.so.1()(64bit)
+      - libdbus-1.so.3()(64bit)
+      - xdg-desktop-portal
+      - xdg-utils
+      - ca-certificates
+      - dejavu-sans-fonts
+
+deb:
+  compression: xz
+rpm:
+  compression: zstd
