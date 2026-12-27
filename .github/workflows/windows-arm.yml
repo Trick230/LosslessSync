@@ -64,6 +64,6 @@ jobs:
           mkdir dist && find dl -type f -name 'soxr-*.whl' -exec mv {} dist/ \;
           cd dist
           for f in *; do sha256sum "$f" > "$f.sha256"; done
-          gh release view windows-arm >/dev/null 2>&1 || gh release create windows-arm --latest=false \
-            --title "Windows ARM builds" --notes "The soxr 1.1.0 wheel (LGPL 2.1, unmodified; source: https://pypi.org/project/soxr/1.1.0/#files), built by CI. \`lls setup\` downloads it by itself."
+          gh release view windows-arm >/dev/null 2>&1 || gh release create windows-arm --prerelease \
+            --title "Internal build files: Windows ARM" --notes "Not a version of LosslessSync. The soxr 1.1.0 wheel (LGPL 2.1, unmodified; source: https://pypi.org/project/soxr/1.1.0/#files), built by CI. \`lls setup\` downloads it by itself."
           gh release upload windows-arm ./* --clobber

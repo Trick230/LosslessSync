@@ -126,8 +126,8 @@ jobs:
           gh run download "$GITHUB_RUN_ID" -p 'lls-dsp-*' -D dl
           mkdir dist && mv dl/*/* dist/ && cd dist
           for f in *; do sha256sum "$f" > "$f.sha256"; done
-          gh release create "$TAG" ./* --target "$GITHUB_SHA" --latest=false --title "lls-dsp ${TAG#dsp-}" \
-            --notes "The native kernels (dsp/), built by CI. \`lls setup\` downloads the right one by itself."
+          gh release create "$TAG" ./* --target "$GITHUB_SHA" --prerelease --title "Internal build files: audio kernels (${TAG#dsp-})" \
+            --notes "Not a version of LosslessSync. The native kernels (dsp/), built by CI. \`lls setup\` downloads the right one by itself."
 
   # lls-dsp from the cache the dsp job filled, so setup neither fetches nor builds it
   test:

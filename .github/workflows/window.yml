@@ -119,8 +119,8 @@ jobs:
           gh run download "$GITHUB_RUN_ID" -p 'window-*' -D dl
           mkdir dist && mv dl/*/lls-ui-* dist/ && cd dist
           for f in *; do sha256sum "$f" > "$f.sha256"; done
-          gh release view window >/dev/null 2>&1 || gh release create window --latest=false --title "The window" \
-            --notes "The window (ui/) for each platform, built by CI. \`lls gui\` downloads the right one by itself."
+          gh release view window >/dev/null 2>&1 || gh release create window --prerelease --title "Internal build files: window" \
+            --notes "Not a version of LosslessSync. The window (ui/) for each platform, built by CI. \`lls gui\` downloads the right one by itself."
           gh release upload window ./* --clobber
 
   # what someone new does: a clone, setup, and the window from the release
