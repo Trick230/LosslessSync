@@ -1021,8 +1021,25 @@ class ConsoleKeys(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "Windows")
     def test_windows(self):
-        import msvcrt
-        self.wait_for(lambda: msvcrt.ungetwch("S"))
+        # a console of its own, and a key event as the keyboard's (ungetwch is not seen by kbhit)
+        code = """
+import ctypes, struct, threading
+from ctypes import wintypes
+from losslesssync.app.console import Keys
+k = ctypes.WinDLL("kernel32", use_last_error=True)
+k.CreateFileW.restype = wintypes.HANDLE
+h = wintypes.HANDLE(k.CreateFileW("CONIN$", 0xC0000000, 3, None, 3, 0, None))
+got, came, n = [], threading.Event(), wintypes.DWORD()
+with Keys(lambda c: (got.append(c), came.set())):
+    key = struct.pack("<HHiHHHHI", 1, 0, 1, 1, 0x53, 0x1F, ord("S"), 0)
+    if not k.WriteConsoleInputW(h, key, 1, ctypes.byref(n)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    came.wait(10)
+raise SystemExit(0 if got == ["s"] else f"got {got}")
+"""
+        r = subprocess.run([sys.executable, "-c", code], stderr=subprocess.PIPE, text=True, check=False, cwd=ROOT,
+                           env={**os.environ, "PYTHONPATH": ROOT}, creationflags=0x10)   # CREATE_NEW_CONSOLE
+        self.assertEqual(r.returncode, 0, r.stderr)
 
     @unittest.skipIf(sys.platform == "win32", "Linux")
     def test_linux(self):
