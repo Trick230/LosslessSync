@@ -293,7 +293,7 @@ def _send(outs: Folder, folder: str, stem: str, fmt: str, ref: str, src: str, ok
         with open(path, "w", encoding="utf-8") as f:
             json.dump(rep, f, indent=2)
         if os.path.isfile(os.path.join(folder, f"{stem}.html")):
-            episode_html(path, 2.0)
+            episode_html(path, OFF_MS)
         outs.drop(f"{stem}.json")     # done again: the old report must not stand for the new track
     for name in names:
         if os.path.isfile(os.path.join(folder, name)):

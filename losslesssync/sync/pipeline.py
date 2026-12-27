@@ -393,6 +393,10 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     del Rb, Sb
     log("looking for parts at another speed...")
     extra = respeed.find(segs, ref16, inter16, ref_dur, log, stretched=mode != "resample")
+    # a splice of a slip may fall in a mute, or cut the opening short
+    muted = gaps.muted_spans(segs, ref16, inter16)
+    opening = None if opt.fade_opening else cuts.find_opening(segs, ref16, inter16, ref_dur)
+    opens = None if opening is None else segs[opening].ref_start
     segs = gaps.follow_slips(segs, slips, inter16)
     # pieces, dropouts and the opening after respeed: an edge next to such a part may move
     pieces = [{"start": s.ref_start, "end": s.ref_end, "offset": s.offset} for s in segs]
@@ -403,7 +407,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     dropouts = [{"start": segs[i].ref_end, "end": segs[i + 1].ref_start, "kind": "lost"}
                 for i in drops]
     dropouts += [{"start": a, "end": b, "kind": "muted"}
-                 for a, b in gaps.muted_spans(segs, ref16, inter16)]
+                 for a, b in muted]
     dropouts.sort(key=lambda d: d["start"])
     if dropouts:
         log(f"  {len(dropouts)} signal dropout(s) in the recording:")
@@ -411,8 +415,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             what = "audio lost" if d["kind"] == "lost" else "muted"
             log(f"    {fmt_t(d['start'])} - {fmt_t(d['end'])}  "
                 f"({(d['end'] - d['start']) * 1000:.0f} ms, {what})")
-    opening = None if opt.fade_opening else cuts.find_opening(segs, ref16, inter16, ref_dur)
     if opening is not None:
+        opening = next(i for i, s in enumerate(segs) if s.ref_start == opens)
         pieces[opening]["fade_in"] = False
         log(f"  opening titles at {fmt_t(segs[opening].ref_start)}: no fade-in")
 

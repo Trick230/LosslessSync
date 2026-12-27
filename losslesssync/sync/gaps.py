@@ -165,22 +165,22 @@ class Slip:
 
 
 def _take_slips(runs: list[list[tuple]]) -> tuple[list[list[tuple]], list[Slip]]:
-    """The runs without the slips of the offset they start from and come back to, and those."""
+    """The runs without the slips, and those: only between two runs at one offset, where
+    the recording spends more time than in the slip (or it is they that wander from it)."""
     def level(r):
         return float(np.median([o[1] for o in r]))
 
-    if len(runs) < 3 or abs(level(runs[0]) - level(runs[-1])) >= 0.004:
-        return runs, []
-    base = level(runs[0])
-    rest, slips = [], []
-    for i, r in enumerate(runs):
-        if (0.004 <= abs(level(r) - base) <= SLIP_MAX_S and r[-1][0] - r[0][0] >= SLIP_MIN_S
-                and sum(o[3] == "phat" for o in r) >= 0.5 * len(r)):
-            before = max(q[-1][0] for q in runs[:i] if abs(level(q) - base) < 0.004)
-            after = min(q[0][0] for q in runs[i:] if abs(level(q) - base) < 0.004)
-            slips.append(Slip(base, (before, r[0][0]), (r[-1][0], after), r))
-        else:
-            rest.append(r)
+    rest, slips = runs[:1], []
+    for r, after in zip(runs[1:], [*runs[2:], None]):
+        before = rest[-1]
+        if after and abs(level(before) - level(after)) < 0.004:
+            base = level(before + after)
+            held = sum(len(q) for q in runs if abs(level(q) - base) < 0.004)
+            if (0.004 <= abs(level(r) - base) <= SLIP_MAX_S and held > len(r) and r[-1][0] - r[0][0] >= SLIP_MIN_S
+                    and sum(o[3] == "phat" for o in r) >= 0.5 * len(r)):
+                slips.append(Slip(base, (before[-1][0], r[0][0]), (r[-1][0], after[0][0]), r))
+                continue
+        rest.append(r)
     return rest, slips
 
 
@@ -193,7 +193,7 @@ def follow_slips(segs: list[Segment], slips: list[Slip], src16) -> list[Segment]
 
     out = list(segs)
     for x in sorted(slips, key=lambda x: x.start):
-        i = next((i for i, s in enumerate(out) if abs(s.offset - x.around) < 0.003
+        i = next((i for i, s in enumerate(out) if abs(s.offset - x.around) < 0.004
                   and s.ref_start < x.start[0] and x.end[1] < s.ref_end), None)
         if i is None:
             continue

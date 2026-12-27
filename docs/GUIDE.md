@@ -354,8 +354,8 @@ What it asks you to listen to, which also makes a batch episode `REVIEW`:
   no window measured at all
 
 `OK` means nothing suspicious was found, not proof. With stretches of two real
-episodes displaced on purpose by 40 ms to 2 s, it found 92 of 96 that lasted 30 s, 69 of 96 that
-lasted 12 s and 47 of 96 that lasted 6 s; the others were where the dialogue hides the shared sound.
+episodes displaced on purpose by 40 ms to 2 s, it found 97% of those that lasted 30 s, 83% of
+12 s and 63% of 6 s (some 300 of each); the others were where the dialogue hides the shared sound.
 
 `--report` writes the same information as JSON (segments, gaps, `dropouts`,
 `opening_segment` and the per-window timing check). A name ending in `.html` writes a

@@ -302,7 +302,7 @@ class SameTune(unittest.TestCase):
     def test_check_tells_in_place_from_displaced(self):
         ref, out = self.song(self.hits(1), 2), self.song(self.hits(1), 3)
         self.assertTrue(tune.check(ref, out, 0.0, 88.0))
-        for ms in (100, -100, 500, 2000):
+        for ms in (100, -100, 500, 2000, 8000, -8000, 16000):
             self.assertFalse(tune.check(ref, np.roll(out, ms * ANA_SR // 1000), 0.0, 88.0))
         self.assertFalse(tune.check(ref, self.song(self.hits(5), 3), 0.0, 88.0))
         out[24 * ANA_SR:54 * ANA_SR] = out[24 * ANA_SR - 4800:54 * ANA_SR - 4800].copy()
@@ -516,6 +516,26 @@ class DropoutRuns(unittest.TestCase):
     def test_other_detours_are_not(self):
         for seconds, by, how in ((8, 0.0075, "phat"), (40, 0.4, "phat"), (40, 0.0075, "flux")):
             self.assertEqual(len(self.slip(seconds, by, how)), 1)
+
+
+class SlipRuns(unittest.TestCase):
+    @staticmethod
+    def take(*levels):
+        """The offsets left and the slips taken, of (seconds, offset in ms) in a row."""
+        t, runs = 0.0, []
+        for seconds, ms in levels:
+            runs.append([(t + i / 4, ms / 1000, 9.0, "phat") for i in range(seconds * 4)])
+            t += seconds
+        rest, slips = gaps._take_slips(runs)
+        return [round(r[0][1] * 1000) for r in rest], [round(x.obs[0][1] * 1000) for x in slips]
+
+    def test_only_what_comes_back_is_a_slip(self):
+        self.assertEqual(self.take((30, 0), (40, -8), (30, 0)), ([0, 0], [-8]))
+        self.assertEqual(self.take((30, 0), (40, -8), (30, 0), (60, 300)), ([0, 0, 300], [-8]))   # lost audio after
+        self.assertEqual(self.take((30, 0), (40, 8), (40, -8), (30, 0)), ([0, 8, -8, 0], []))
+        self.assertEqual(self.take((30, 0), (40, 8)), ([0, 8], []))
+        self.assertEqual(self.take((3, 6), (86, 0), (5, 6), (29, 0), (6, 6), (127, 0))[1], [])     # Dragon 4
+        self.assertEqual(self.take(), ([], []))
 
 
 class FineFlux(unittest.TestCase):
@@ -1453,7 +1473,7 @@ class Storage(unittest.TestCase):
             raise RuntimeError("bad file")
         open(out, "wb").close()
         rep = {"reference": ref, "source": src, "output": out, "coverage_pct": 100.0, "gaps": [], "dropouts": [],
-               "segments": [], "verify": {"median_abs_ms": 0.1, "p95_abs_ms": 9.0, "max_abs_ms": 9.0, "points": []}}
+               "segments": [], "verify": {"median_abs_ms": 0.1, "p95_abs_ms": 20.0, "max_abs_ms": 20.0, "points": []}}
         with open(opt.report, "w", encoding="utf-8") as f:
             json.dump(rep, f)
         return rep
