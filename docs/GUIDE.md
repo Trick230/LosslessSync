@@ -195,6 +195,8 @@ have it) and every episode gets its best match; a chosen kind stays chosen until
 in a folder where no file has exactly that kind. The window passes the list as `--pairs` and the
 tracks as `--track-map`; the run itself finds each episode's track.
 
+![The window during a run](images/window-running.png)
+
 During a run the list shows each episode's stage. **Skip this one** ends the episode at work and goes
 on with the next, **Stop after this one** ends the run when it is done, Cancel ends it at once. After
 it, the list opens on what is to review (see the batch's OK / REVIEW below). **Listen** plays a short

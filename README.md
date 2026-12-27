@@ -14,6 +14,12 @@ Take a dub from a TV recording, and LosslessSync lines it up with a Blu-ray: it 
 the speed, works around commercial breaks and edits, and writes the result losslessly. It matches
 on the music and effects both versions share, so the dialogue language does not matter.
 
+<p align="center">
+  <img src="docs/images/window-folder.png" width="720" alt="The window with a folder of episodes ready to sync">
+</p>
+
+The same is there as a window and as a command line:
+
 ```console
 $ lls sync --ref episode.mkv --src tv.ts -o dub.flac
   reference: flac 6ch 48000 Hz lang=eng dur=7.0 min
@@ -44,7 +50,10 @@ cut scene, found and synced automatically.</sub>
   straight into an MKV.
 - **Original pitch, if you want it.** Can render on the new timing while keeping the
   broadcaster's pitch (Signalsmith Stretch), optionally with GPU source separation.
-- **Whole seasons.** Batch mode pairs episodes by name and writes an HTML report per episode.
+- **Whole seasons.** Batch mode pairs episodes by name, writes an HTML report per episode and says
+  which stretches are worth a listen.
+- **Any machine.** The files can be in any storage rclone reaches, several machines can share a
+  season, and the GPU can be on another one.
 - **Self-contained.** One command sets everything up inside the project folder. Nothing is
   installed on the system.
 
@@ -142,7 +151,7 @@ Microsoft's C runtime and Windows SDK into `.lls/` and accepts the
 [Microsoft Software License Terms](https://go.microsoft.com/fwlink/?LinkId=2086102) for you;
 details in [docs/GUIDE.md](docs/GUIDE.md).
 
-Cloud features (remote jobs, voice separation on another machine) are optional.
+Cloud features (folders in a storage, voice separation on another machine) are optional.
 
 ## Data and privacy
 
