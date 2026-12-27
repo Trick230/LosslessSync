@@ -353,7 +353,7 @@ What it asks you to listen to, which also makes a batch episode `REVIEW`:
 - dropouts of 100 ms or more (all of them when they add up to 0.5 s), a p95 error above 15 ms, or
   no window measured at all
 
-`OK` means nothing suspicious was found, not proof. With stretches of two real
+`OK` means nothing suspicious was found, not proof. With stretches of eight real
 episodes displaced on purpose by 40 ms to 2 s, it found 97% of those that lasted 30 s, 83% of
 12 s and 63% of 6 s (some 300 of each); the others were where the dialogue hides the shared sound.
 
