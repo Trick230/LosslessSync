@@ -17,6 +17,7 @@ import time
 SETTLE_S = 5.0          # a new claim is looked at again after this
 BEAT_S = 300.0          # how often a held claim is written again
 STALE_S = 1800.0        # one not written for this long belongs to a machine that is gone
+TRIES = 8               # to claim a job
 CLAIMS = ".claims"
 _REMOTE = re.compile(r"(:[\w-]+|[\w.+@][\w.+@ -]*[\w.+@-])(,[^/\\]*)?:")   # a drive letter is no remote
 
@@ -93,8 +94,9 @@ def _when(text: str) -> float:
 class Claim:
     """One job of a shared folder, held by one machine: a small file in .claims, written again
     while it is held. No storage gives a lock, so a machine writes its claim, waits and looks: of
-    several, the lowest name keeps it. One whose writing took long starts over, so that two never
-    miss each other; a claim of a machine that died ends by itself (STALE_S)."""
+    several, the lowest name keeps it. One whose writing took long may have been missed by a machine
+    that looked meanwhile, so it gives way to any it sees, whatever the names. A claim of a machine
+    that died ends by itself (STALE_S)."""
 
     def __init__(self, folder: Folder, job: str):
         self.claims = folder.folder(CLAIMS)
@@ -107,26 +109,32 @@ class Claim:
         return others(self.claims, self.job, self.name)
 
     def take(self) -> bool:
-        while True:
+        for _ in range(TRIES):
             t0 = time.monotonic()
             if self._others():
                 return False
             try:
                 self.claims.write(self.name, "held")
-                quick = time.monotonic() - t0 < SETTLE_S / 2 or SETTLE_S == 0
-                if quick:
-                    time.sleep(SETTLE_S)
-                    if all(self.name < o for o in self._others()):
-                        self.beat.start()
-                        return True
+                took = time.monotonic() - t0
+                quick = took < SETTLE_S / 2 or SETTLE_S == 0
+                time.sleep(SETTLE_S)
+                listed = self.claims.list(missing_ok=True)
+                # not there: Google Drive can hold two folders of one name, made at the same time, and
+                # shows one of them
+                shown = self.name in listed
+                seen = live(listed, self.job, self.name)
+                if shown and (not seen or quick and all(self.name < o for o in seen)):
+                    self.beat.start()
+                    return True
             except BaseException:
                 with contextlib.suppress(StorageError):
                     self.claims.drop(self.name)
                 raise
             self.claims.drop(self.name)
-            if quick:
+            if quick and shown:
                 return False
-            time.sleep(secrets.randbelow(1000) / 500)
+            time.sleep(took * secrets.randbelow(1000) / 250)     # so that two slow ones part
+        raise StorageError(f"{self.claims} does not keep what is written there")
 
     def _beat(self) -> None:
         while not self.over.wait(BEAT_S):
@@ -145,8 +153,11 @@ def claim_id(job: str) -> str:
     return hashlib.sha256(job.encode()).hexdigest()[:20]
 
 
+def live(listed: dict[str, float], job: str, mine: str = "") -> list[str]:
+    now = time.time()
+    return [n for n, t in listed.items() if n.startswith(job + ".") and n != mine and now - t < STALE_S]
+
+
 def others(claims: Folder, job: str, mine: str = "") -> list[str]:
     """The live claims on a job that are not this one."""
-    now = time.time()
-    return [n for n, t in claims.list(missing_ok=True).items()
-            if n.startswith(job + ".") and n != mine and now - t < STALE_S]
+    return live(claims.list(missing_ok=True), job, mine)

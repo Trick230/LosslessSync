@@ -7,6 +7,7 @@ import struct
 import sys
 import tempfile
 import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -1172,6 +1173,32 @@ class Storage(unittest.TestCase):
             self.assertEqual(sorted(won), [False, False, False, True])
             for c in claims:
                 c.drop()
+
+    def test_one_of_two_claims_it_where_writing_is_slow(self):
+        write = storage.Folder.write
+
+        def slow(folder, name, text):
+            time.sleep(0.3)
+            write(folder, name, text)
+        with mock.patch.object(storage, "SETTLE_S", 0.4), mock.patch.object(storage.Folder, "write", slow):
+            alone = storage.Claim(storage.Folder("far:out"), "y")
+            self.assertTrue(alone.take())
+            alone.drop()
+            claims = [storage.Claim(storage.Folder("far:out"), "x") for _ in range(2)]
+            won = []
+            ts = [threading.Thread(target=lambda c=c: won.append(c.take())) for c in claims]
+            for t in ts:
+                t.start()
+            for t in ts:
+                t.join()
+            self.assertEqual(sorted(won), [False, True])
+            for c in claims:
+                c.drop()
+
+    def test_a_claim_that_does_not_show_is_no_claim(self):
+        with mock.patch.object(storage.Folder, "list", return_value={}):
+            with self.assertRaisesRegex(storage.StorageError, "does not keep"):
+                storage.Claim(storage.Folder("far:out"), "x").take()
 
     def ask(self, separate, model="m.ckpt"):
         src, out = os.path.join(self.d, "in.flac"), os.path.join(self.d, "voice.flac")
