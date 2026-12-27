@@ -26,6 +26,22 @@ SHORT_PHAT = 14.0      # its peak-to-noise ...
 SHORT_HERE = 6.0       # ... where nothing plays in place, nor is the reference like itself there
 SHORT_COHERENT = 0.4   # part of the windows found in place, for the search to mean anything
 HALF_WIN_S = 3.0       # verify's windows are 6 s: half of one
+SPLICE_S = 0.05        # touching pieces this close in offset are one, with a slip of the dub spliced in
+
+
+def joined(pieces: list[dict]) -> list[dict]:
+    """The pieces with the splices of slips undone: checked across them, as a slip is shorter than
+    a window and would hide its own error."""
+    out: list[dict] = []
+    last = None
+    for p in pieces:
+        if (last is not None and "speed" not in p and "speed" not in last and abs(p["start"] - last["end"]) < 1e-3
+                and abs(p["offset"] - last["offset"]) <= SPLICE_S):
+            out[-1]["end"] = p["end"]
+        else:
+            out.append(dict(p))
+        last = p
+    return out
 
 
 def wide_window(ref16: np.ndarray, out16: np.ndarray, t: float, win: float = 6.0,
@@ -131,7 +147,8 @@ def search_short(ref16: np.ndarray, out16: np.ndarray, pieces: list[dict]) -> li
         w = round(WIDE_AGREE_S * ANA_SR)
         return None if own[max(0, k - w):k + w + 1].max() >= SHORT_HERE else (m - k) / ANA_SR
 
-    ts = [float(t) for p in pieces for t in np.arange(p["start"] + 0.3, p["end"] - SHORT_WIN_S - 0.3, SHORT_STEP_S)]
+    ts = [float(t) for p in joined(pieces)
+          for t in np.arange(p["start"] + 0.3, p["end"] - SHORT_WIN_S - 0.3, SHORT_STEP_S)]
     here = pmap(in_place, ts)
     heard = [h for h in here if h is not None]
     if not heard or np.mean(heard) < SHORT_COHERENT:
@@ -203,7 +220,9 @@ def review(report: dict) -> list[dict]:
     # (the voices of a song sung again hide its phase, not its rhythm)
     known |= {c for c, _ in points if any(a <= c <= b for a, b in v.get("songs") or [])}
     good = [c for c, e in late.items() if abs(e) <= OFF_MS]
-    segs = [(s["ref_start"], s["ref_end"]) for s in report.get("segments") or []]
+    segs = [(p["start"], p["end"]) for p in joined([
+        {**s, "start": s["ref_start"], "end": s["ref_end"], "offset": s.get("offset_s", np.inf)}
+        for s in report.get("segments") or []])]
     for run in _runs([(c, float(c in known)) for c, _ in points], lambda e: not e):
         a, b = run[0][0], run[-1][0]
         # an edit missed in there would leave the rest of the segment out of place

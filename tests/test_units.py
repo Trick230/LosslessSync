@@ -518,6 +518,75 @@ class DropoutRuns(unittest.TestCase):
             self.assertEqual(len(self.slip(seconds, by, how)), 1)
 
 
+class ShortSlips(unittest.TestCase):
+    """A dub 1 s ahead of the reference, some seconds of it laid elsewhere."""
+    def pieces(self, by, spans=((20.0, 24.0),), sign=1.0, over=0.0):
+        rng = np.random.default_rng(0)
+        ref = rng.normal(0, 0.1, 50 * ANA_SR).astype(np.float32)
+        out = ref.copy()
+        for t0, t1 in spans:
+            i, j, d = int(t0 * ANA_SR), int(t1 * ANA_SR), round(by * ANA_SR)
+            out[i:j] = sign * ref[i + d:j + d] + over * ref[i:j]
+        src = out[ANA_SR:]
+        seg = Segment([], offset=1.0)
+        seg.ref_start, seg.ref_end = 1.0, 49.0
+        self.ref, self.out = ref, out
+        return gaps.follow_slips([seg], gaps.find_short_slips([seg], ref, src), src)
+
+    def test_followed(self):
+        for by, sign in ((0.027, 1), (-0.042, 1), (0.027, -1)):
+            got = self.pieces(by, sign=sign)
+            np.testing.assert_allclose([s.offset for s in got], [1.0, 1.0 + by, 1.0], atol=1e-4)
+            self.assertAlmostEqual(got[1].ref_start, 20, delta=0.8)
+            self.assertAlmostEqual(got[1].ref_end, 24, delta=0.8)
+            self.assertEqual((got[0].ref_end, got[1].ref_end), (got[1].ref_start, got[2].ref_start))
+
+    def test_several(self):
+        got = self.pieces(0.027, ((12.0, 15.0), (30.0, 34.0)))
+        np.testing.assert_allclose([s.offset for s in got], [1.0, 1.027, 1.0, 1.027, 1.0], atol=1e-4)
+
+    def test_what_is_in_place_ends_it(self):
+        rng = np.random.default_rng(0)
+        ref = rng.normal(0, 0.1, 50 * ANA_SR).astype(np.float32)
+        ahead = np.roll(ref, -round(0.027 * ANA_SR))
+        out, s = ref.copy(), slice(20 * ANA_SR, 24 * ANA_SR)
+        out[s] = ahead[s]
+        both = slice(24 * ANA_SR, 30 * ANA_SR)
+        out[both] = ahead[both] + 0.6 * ref[both]
+        seg = Segment([], offset=0.0)
+        seg.ref_start, seg.ref_end = 0.0, 50.0
+        x, = gaps.find_short_slips([seg], ref, out)
+        self.assertLess(x.end[1], 25.0)
+
+    def test_pulse_is_not_moved_a_period(self):
+        for seed, period in ((0, 0.04), (1, 0.05)):
+            rng = np.random.default_rng(seed)
+            ref = rng.normal(0, 0.1, 50 * ANA_SR)
+            pulse = np.zeros(6 * ANA_SR)
+            pulse[::round(period * ANA_SR)] = 1.0
+            pulse = np.convolve(pulse, rng.normal(0, 1, 160), "same")
+            out = ref.copy()
+            ref[20 * ANA_SR:26 * ANA_SR] = pulse + rng.normal(0, 0.1, len(pulse))
+            out[20 * ANA_SR:26 * ANA_SR] = np.roll(pulse, 48) + rng.normal(0, 0.1, len(pulse))       # 3 ms
+            seg = Segment([], offset=0.0)
+            seg.ref_start, seg.ref_end = 0.0, 50.0
+            self.assertEqual(gaps.find_short_slips([seg], ref, out), [])
+
+    def test_wrong_splice_is_reported(self):
+        for by, bad in ((0.0, False), (0.04, True)):
+            self.pieces(by)
+            spans = [{"start": a, "end": b, "offset": o} for a, b, o in ((1, 20, 1.0), (20, 24, 1.04), (24, 49, 1.0))]
+            v = pipeline.verify(self.ref, self.out, spans)
+            v["short"] = review.search_short(self.ref, self.out, spans)
+            self.assertEqual([x["kind"] for x in review.review({"verify": v})], ["off"] * bad)
+
+    def test_left_alone(self):
+        self.assertEqual(len(self.pieces(0.008)), 1)                        # not heard
+        self.assertEqual(len(self.pieces(0.027, ((20.0, 21.0),))), 1)       # too short to tell
+        self.assertEqual(len(self.pieces(0.027, over=1.0)), 1)              # another layer is in place
+        self.assertEqual(len(self.pieces(0.027, ((20.0, 49.5),))), 1)       # it does not come back
+
+
 class SlipRuns(unittest.TestCase):
     @staticmethod
     def take(*levels):

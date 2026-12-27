@@ -119,7 +119,7 @@ def verify(ref16: np.ndarray, out16: np.ndarray, pieces: list[dict], win: float 
     the reference's dialogue (another language) hides the shared sound, the windows the
     mix could not measure are measured again on it, and then (ref_rest16, the reference
     without its vocals) on both tracks without their vocals."""
-    tp = [(t, p) for p in pieces
+    tp = [(t, next((q for q in pieces if q["start"] <= t + win / 2 <= q["end"]), p)) for p in review.joined(pieces)
           for t in np.arange(p["start"] + 1.0, p["end"] - 1.0 - win + 1e-9, step)]
     ts = [t for t, _ in tp]
     res = pmap(lambda t: verify_window(ref16, out16, t, win), ts)
@@ -399,6 +399,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     opening = None if opt.fade_opening else cuts.find_opening(segs, ref16, inter16, ref_dur)
     opens = None if opening is None else segs[opening].ref_start
     segs = gaps.follow_slips(segs, slips, inter16)
+    segs = gaps.follow_slips(segs, gaps.find_short_slips(segs, ref16, inter16), inter16)
     # pieces, dropouts and the opening after respeed: an edge next to such a part may move
     pieces = [{"start": s.ref_start, "end": s.ref_end, "offset": s.offset} for s in segs]
     drops = sorted(gaps.dropout_gaps(segs, ref16))

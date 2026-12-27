@@ -6,9 +6,10 @@ from dataclasses import dataclass, replace
 import numpy as np
 from scipy.signal import fftconvolve
 
+from . import review
 from .features import ANA_SR, pmap
 from .segments import Segment, fine_measure, phase_coherent, summarize_fine
-from .speed import DROPOUT_MAX_JUMP, HOP, NCC_REG, Anchor, parabolic
+from .speed import DROPOUT_MAX_JUMP, HOP, NCC_REG, Anchor, _hann32, parabolic
 
 # ---------------------------------------------------------------- signal dropouts
 
@@ -182,6 +183,58 @@ def _take_slips(runs: list[list[tuple]]) -> tuple[list[list[tuple]], list[Slip]]
                 continue
         rest.append(r)
     return rest, slips
+
+
+SHORT_SLIP_S = 0.015   # a shorter slip is followed from here on, where it starts to be heard
+SHORT_SLIP_N = 5       # ... with this many windows (1.5 s, one every 0.25 s) at one place, ...
+SHORT_SLIP_STRONG = 2  # ... this many of them beyond any chance peak (review.WIDE_PHAT) ...
+SHORT_SLIP_PHAT = 6.5  # ... and the others from here on, as they agree
+SHORT_SLIP_REACH_S = 5.0   # how far from them its splices may go; stretches closer than two of these are one
+
+
+def find_short_slips(segs: list[Segment], ref16, src16) -> list[Slip]:
+    """Slips too short for _take_slips: one sound or scene of the dub laid some ms away. Only where
+    the waveform itself says so, with nothing in place, and in place right before and after."""
+    win, m, near = int(1.5 * ANA_SR), int(SLIP_MAX_S * ANA_SR), int(0.002 * ANA_SR)
+    rival = int(SHORT_SLIP_S * ANA_SR) - near       # (a slow pulse, a bit off, peaks a period away too)
+    hann = _hann32(win)
+    slips: list[Slip] = []
+    for s in segs:
+        if s.method == "tune":      # placed by its rhythm: other voices
+            continue
+        shift = int(round(s.offset * ANA_SR))
+
+        def one(t: float, shift: int = shift) -> tuple[float, float, float] | None:
+            i = int(t * ANA_SR)
+            a, b = ref16[i:i + win], src16[max(0, i - shift):max(0, i - shift + win)]
+            if len(a) < win or len(b) < win:
+                return None
+            c = np.abs(review._phat(a * hann, b * hann, m))     # dubs turn some sounds upside down
+            here = float(c[m - near:m + near + 1].max())
+            if here >= review.SHORT_HERE:
+                return t + win / ANA_SR / 2, 0.0, here
+            j = int(c.argmax())
+            early = (j - m) / ANA_SR
+            if c[j] < SHORT_SLIP_PHAT or abs(early) >= 0.004 and c[m - rival:m + rival + 1].max() >= review.SHORT_HERE:
+                return None
+            return t + win / ANA_SR / 2, early, float(c[j])
+
+        seen = [x for x in pmap(one, np.arange(s.ref_start, s.ref_end - win / ANA_SR, 0.25)) if x]
+        runs: list[list[tuple[float, float, float]]] = []
+        for x in seen:
+            if runs and abs(x[1] - runs[-1][0][1]) < 0.002 and x[0] - runs[-1][-1][0] <= 2 * SHORT_SLIP_REACH_S:
+                runs[-1].append(x)
+            else:
+                runs.append([x])
+        for before, r, after in zip(runs, runs[1:], runs[2:]):
+            if (len(r) < SHORT_SLIP_N or sum(p >= review.WIDE_PHAT for _, _, p in r) < SHORT_SLIP_STRONG
+                    or abs(r[0][1]) < SHORT_SLIP_S
+                    or max(abs(before[-1][1]), abs(after[0][1])) >= 0.004):
+                continue
+            slips.append(Slip(s.offset, (max(before[-1][0], r[0][0] - SHORT_SLIP_REACH_S), r[0][0]),
+                              (r[-1][0], min(after[0][0], r[-1][0] + SHORT_SLIP_REACH_S)),
+                              [(c, s.offset + early, p, "phat") for c, early, p in r]))
+    return slips
 
 
 def follow_slips(segs: list[Segment], slips: list[Slip], src16) -> list[Segment]:
