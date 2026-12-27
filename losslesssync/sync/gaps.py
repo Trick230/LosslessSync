@@ -147,6 +147,9 @@ def _monotonic_runs(runs: list[list[tuple]], max_jump: float,
             del runs[bad if len(runs[bad]) < len(runs[bad + 1]) else bad + 1]
 
 
+TRIM_MIN_S = 30.0  # least left of a segment cut where a better one overlaps it
+
+
 def split_on_dropouts(segs: list[Segment], ref16, src16, Rb, Sb, k: float, chunk_s: float,
                       ref_dur: float, max_jump: float = DROPOUT_MAX_JUMP, progress=None) -> list[Segment]:
     """Re-segment on a fine time grid so that signal dropouts in the recording (lost audio
@@ -168,7 +171,12 @@ def split_on_dropouts(segs: list[Segment], ref16, src16, Rb, Sb, k: float, chunk
             # lost audio does not change what the source is: in a phase-coherent recording
             # a run matched only by levels is unrelated audio (another programme after
             # the episode), not the episode after a dropout
-            runs = [r for r in runs if sum(o[3] == "phat" for o in r) >= max(2, 0.5 * len(r))]
+            def fits(r, base=s.offset):
+                lock = sum(o[3] == "phat" for o in r)
+                # at the segment's own offset it is the episode, where little keeps its phase
+                own = abs(np.median([o[1] for o in r]) - base) < 0.002
+                return lock >= max(2, (0.25 if own else 0.5) * len(r))
+            runs = [r for r in runs if fits(r)]
         runs = _monotonic_runs(runs, max_jump)
         if not runs:
             found.append(s)
@@ -179,14 +187,31 @@ def split_on_dropouts(segs: list[Segment], ref16, src16, Rb, Sb, k: float, chunk
             n = Segment(anchors=anchors, fine=[(c - o, o, cf, m) for c, o, cf, m in r])
             summarize_fine(n)
             found.append(n)
-    # the same stretch can be found from two neighbouring searches: keep the better one
-    found.sort(key=lambda s: -len(s.fine))
+    # the same stretch can be found from two neighbouring searches: the better one keeps it, and
+    # the other what it has outside it, if that is most of it, all on one side and long enough
+    # not to be a false match that ran into the better one
+    def overlap(a: Segment, b: Segment) -> bool:
+        (a0, a1), (b0, b1) = a.core(k, chunk_s), b.core(k, chunk_s)
+        return min(a1, b1) - max(a0, b0) > 0.5
+
     keep: list[Segment] = []
-    for s in found:
-        a0, a1 = s.core(k, chunk_s)
-        if not any(min(a1, b.core(k, chunk_s)[1]) - max(a0, b.core(k, chunk_s)[0]) > 0.5
-                   for b in keep):
+    while found:
+        found.sort(key=lambda s: -len(s.fine))
+        s = found.pop(0)
+        better = next((b for b in keep if overlap(s, b)), None)
+        if better is None:
             keep.append(s)
+            continue
+        (a0, a1), (b0, b1) = s.core(k, chunk_s), better.core(k, chunk_s)
+        anchors = [a for a in s.anchors if not b0 <= a.ref + chunk_s / 2 <= b1]
+        fine = [f for f in s.fine if not b0 <= f[0] + f[1] <= b1]
+        if not anchors or not fine:
+            continue
+        rest = Segment(anchors=anchors, fine=fine)
+        summarize_fine(rest)
+        r0, r1 = rest.core(k, chunk_s)
+        if r1 - r0 >= max(TRIM_MIN_S, 0.5 * (a1 - a0)) and not overlap(rest, better):
+            found.append(rest)  # back in the queue, at its new size
     return sorted(keep, key=lambda s: s.core(k, chunk_s)[0])
 
 

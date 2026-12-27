@@ -27,13 +27,21 @@ from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noq
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
 from losslesssync.stretch import ext, stem_cache, stems  # noqa: E402
-from losslesssync.sync import enhance, review  # noqa: E402
+from losslesssync.sync import enhance, gaps, review  # noqa: E402
 from losslesssync.sync.bridge import candidates, decide, line_envelope  # noqa: E402
 from losslesssync.sync.cuts import best_cut  # noqa: E402
 from losslesssync.sync.features import frame_positions, mel_filterbank, pool  # noqa: E402
 from losslesssync.sync.gaps import offset_runs  # noqa: E402
 from losslesssync.sync.pipeline import Options, apply_fill_match, fill_match, flux_lag, split_point  # noqa: E402
-from losslesssync.sync.segments import FLUX_BLOCK, FLUX_HOP, Segment, _flux_bands, fine_measure, flux_slice  # noqa: E402
+from losslesssync.sync.segments import (  # noqa: E402
+    FLUX_BLOCK,
+    FLUX_HOP,
+    Segment,
+    _flux_bands,
+    fine_measure,
+    flux_slice,
+    residual_drift,
+)
 from losslesssync.sync.speed import Anchor  # noqa: E402
 
 
@@ -198,6 +206,99 @@ class SegmentCore(unittest.TestCase):
         s = Segment(anchors=[Anchor(10.0, 12.0, 0.9, 2.0), Anchor(20.0, 22.0, 0.9, 2.0)])
         self.assertEqual(s.core(1.0, 4.0), (14.0, 24.0))
         self.assertAlmostEqual(s.coarse_offset(1.0), 2.0)
+
+
+class ResidualDrift(unittest.TestCase):
+    def test_jumps_are_not_drift(self):
+        """A recording that loses 10 ms now and then, always the same way: the speed is the slope
+        between the losses, not the one of a line through them (90 ppm off here)."""
+        t = np.arange(0, 600, 3.0)
+        for ppm in (0.0, -50.0, 15.0):
+            o = ppm * 1e-6 * t - 0.010 * (t // 110) + np.random.default_rng(0).normal(0, 5e-5, len(t))
+            slope, n, span = residual_drift([Segment([], fine=[(a, b, 20.0, "phat") for a, b in zip(t, o)])])
+            self.assertAlmostEqual(slope * 1e6, ppm, delta=3.0)
+            self.assertEqual((n, span), (200, 597.0))
+
+    def test_most_pairs_straddle_a_jump(self):
+        """20 ms lost every 40 s: a median of the pairs would be hundreds of ppm off."""
+        t = np.arange(0, 600, 3.0)
+        o = -30e-6 * t - 0.020 * (t // 40) + np.random.default_rng(0).normal(0, 1e-4, len(t))
+        slope, _, _ = residual_drift([Segment([], fine=[(a, b, 20.0, "phat") for a, b in zip(t, o)])])
+        self.assertAlmostEqual(slope * 1e6, -30.0, delta=3.0)
+
+    def test_jumps_both_ways(self):
+        """+-20 ms again and again, as in a recording that loses packets and catches up."""
+        rng = np.random.default_rng(0)
+        t = np.arange(0, 600, 3.0)
+        o = -33e-6 * t + 0.020 * (np.searchsorted(np.cumsum(rng.exponential(40, 40)), t) % 2)
+        o += rng.normal(0, 5e-5, len(t))
+        slope, _, _ = residual_drift([Segment([], fine=[(a, b, 20.0, "phat") for a, b in zip(t, o)])])
+        self.assertAlmostEqual(slope * 1e6, -33.0, delta=3.0)
+
+    def test_windows_in_far_bursts(self):
+        t = np.r_[np.arange(5) * 1.5, 300 + np.arange(5) * 1.5]
+        slope, n, _ = residual_drift([Segment([], fine=[(a, 50e-6 * a, 20.0, "phat") for a in t])])
+        self.assertAlmostEqual(slope * 1e6, 50.0, delta=0.5)
+        self.assertEqual(n, 10)
+
+    def test_nothing_to_measure(self):
+        self.assertEqual(residual_drift([]), (0.0, 0, 0.0))
+
+
+class DropoutRuns(unittest.TestCase):
+    def runs(self, offset):
+        """What split_on_dropouts keeps of a phase-coherent segment at 1 s when tracking finds
+        one run, matched mostly by levels, at the given offset."""
+        seg = Segment([Anchor(4.0, 5.0, 1.0, 10.0)], fine=[(7.0, 1.0, 20.0, "phat")] * 4, offset=1.0)
+        obs = [(5 + i / 4, offset, 0.5, "flux" if i % 3 else "phat") for i in range(40)]
+        with mock.patch.object(gaps, "track_offsets", return_value=obs):
+            return gaps.split_on_dropouts([seg], None, None, None, None, 1.0, 6.0, 60.0)
+
+    def test_own_offset_is_kept(self):
+        self.assertEqual([len(s.fine) for s in self.runs(1.0)], [40])
+
+    def test_other_offset_is_not(self):
+        self.assertEqual([len(s.fine) for s in self.runs(1.3)], [4])
+
+    def test_overlap_is_cut_not_dropped(self):
+        """Two searches both find 40-45 s: the smaller segment loses that, not all it has."""
+        segs = [Segment([Anchor(c - 3 - o, c - 3, 1.0, 10.0)], fine=[(c - o, o, 20.0, "phat")] * 4,
+                        offset=o) for c, o in ((20.0, 1.0), (60.0, 1.1))]
+        obs = [[(c / 4, o, 20.0, "phat") for c in range(a * 4, b * 4)]
+               for a, b, o in ((5, 45, 1.0), (40, 100, 1.1))]
+        with mock.patch.object(gaps, "track_offsets", side_effect=obs):
+            out = gaps.split_on_dropouts(segs, None, None, None, None, 1.0, 6.0, 120.0)
+        self.assertEqual([(s.offset, len(s.fine)) for s in out], [(1.0, 140), (1.1, 240)])
+        self.assertLess(out[0].core(1.0, 6.0)[1], 40.0)
+
+    def test_short_rest_is_dropped(self):
+        """A false match that ran into the better segment must not survive as its first seconds."""
+        segs = [Segment([Anchor(c - 3 - o, c - 3, 1.0, 10.0)], fine=[(c - o, o, 20.0, "phat")] * 4,
+                        offset=o) for c, o in ((20.0, 1.0), (60.0, 1.1))]
+        obs = [[(37.0 + c / 4, 1.0, 20.0, "phat") for c in range(18)],
+               [(40 + c / 4, 1.1, 20.0, "phat") for c in range(240)]]
+        with mock.patch.object(gaps, "track_offsets", side_effect=obs):
+            out = gaps.split_on_dropouts(segs, None, None, None, None, 1.0, 6.0, 120.0)
+        self.assertEqual([s.offset for s in out], [1.1])
+
+    def test_overlap_in_the_middle_drops_the_smaller(self):
+        """Cut there, it would still span the better segment."""
+        segs = [Segment([Anchor(c - 3 - o, c - 3, 1.0, 10.0)], fine=[(c - o, o, 20.0, "phat")] * 4,
+                        offset=o) for c, o in ((20.0, 1.0), (60.0, 1.1))]
+        obs = [[(float(c), 1.0, 20.0, "phat") for c in range(5, 100)],
+               [(40 + c / 8, 1.1, 20.0, "phat") for c in range(160)]]
+        with mock.patch.object(gaps, "track_offsets", side_effect=obs):
+            out = gaps.split_on_dropouts(segs, None, None, None, None, 1.0, 6.0, 120.0)
+        self.assertEqual([(s.offset, len(s.fine)) for s in out], [(1.1, 160)])
+
+    def test_levels_alone_do_not_hide_a_dropout(self):
+        """A few windows matched only by levels at the segment's offset, after a real jump."""
+        seg = Segment([Anchor(4.0, 5.0, 1.0, 10.0)], fine=[(7.0, 1.0, 20.0, "phat")] * 4, offset=1.0)
+        kinds = [(1.0, "phat")] * 100 + [(1.2, "phat")] * 20 + [(1.0, "flux")] * 4
+        obs = [(5 + i / 4, o, 9.0, m) for i, (o, m) in enumerate(kinds)]
+        with mock.patch.object(gaps, "track_offsets", return_value=obs):
+            segs = gaps.split_on_dropouts([seg], None, None, None, None, 1.0, 6.0, 60.0)
+        self.assertEqual([(s.offset, len(s.fine)) for s in segs], [(1.0, 100), (1.2, 20)])
 
 
 class FineFlux(unittest.TestCase):

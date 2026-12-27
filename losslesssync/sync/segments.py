@@ -14,6 +14,10 @@ from .speed import Anchor, gcc_phat, is_confident, parabolic
 
 # ---------------------------------------------------------------- segments
 
+DRIFT_PAIR_S = (15.0, 60.0)   # residual_drift: how far apart the windows it compares are
+DRIFT_KERNEL_PPM = 10.0       # residual_drift: width of a cluster of slopes
+
+
 @dataclass
 class Segment:
     anchors: list[Anchor]
@@ -289,23 +293,44 @@ def merge_equal(segs: list[Segment], k: float, chunk_s: float,
 
 
 def residual_drift(segs: list[Segment]) -> tuple[float, int, float]:
-    """Pooled slope of fine offset vs time inside segments (0 when speed is exact)."""
-    num = den = 0.0
+    """Slope of fine offset vs time inside segments (0 when speed is exact): where the
+    slopes between pairs of windows DRIFT_PAIR_S apart cluster. The segments may still hold jumps
+    of up to build_segments' tolerance (a recording that lost packets): pairs that straddle one
+    scatter, while a line or a median through them would take the jumps for drift."""
+    slopes, weights = [], []
     n = 0
     span = 0.0
     for s in segs:
-        ph = [f for f in s.fine if f[3] == "phat"]
+        ph = sorted(f[:2] for f in s.fine if f[3] == "phat")
         if len(ph) < 3 or not phase_coherent(s):
             continue
-        t = np.array([f[0] for f in ph])
-        o = np.array([f[1] for f in ph])
-        med = np.median(o)
-        keep = np.abs(o - med) < 0.005 + 1e-4 * np.abs(t - np.median(t))
-        t, o = t[keep], o[keep]
-        if len(t) < 3:
+        t, o = np.array(ph).T
+        if t[-1] <= t[0]:
             continue
-        num += float(((t - t.mean()) * (o - o.mean())).sum())
-        den += float(((t - t.mean()) ** 2).sum())
+        # for each window, the later ones in range; all the later ones when none is
+        first = np.searchsorted(t, t + min(DRIFT_PAIR_S[0], (t[-1] - t[0]) / 2))
+        count = np.searchsorted(t, t + DRIFT_PAIR_S[1], "right") - first
+        if not count.any():
+            count = len(t) - first
+        i = np.repeat(np.arange(len(t)), count)
+        j = np.arange(len(i)) + np.repeat(first - (np.cumsum(count) - count), count)
+        dt = t[j] - t[i]
+        slopes.append((o[j] - o[i]) / dt)
+        weights.append(dt)
         n += len(t)
-        span += t.max() - t.min()
-    return (num / den if den > 0 else 0.0), n, span
+        span += float(t[-1] - t[0])
+    v = np.concatenate(slopes) * 1e6 if slopes else np.array([])
+    if not len(v):
+        return 0.0, n, span
+    w = np.concatenate(weights)
+    order = np.argsort(v)
+    v, w = v[order], w[order]
+    # densest slope (1 ppm bins), then the weighted median of the pairs around it
+    reach = int(3 * DRIFT_KERNEL_PPM)
+    hist = np.bincount((v - v[0]).astype(int), w)
+    kernel = np.exp(-0.5 * (np.arange(-reach, reach + 1) / DRIFT_KERNEL_PPM) ** 2)
+    top = v[0] + 0.5 + int(np.argmax(np.convolve(hist, kernel)[reach:-reach]))
+    near = np.abs(v - top) <= reach
+    v, w = v[near], w[near]
+    c = np.cumsum(w)
+    return float(v[np.searchsorted(c, c[-1] / 2)]) * 1e-6, n, span
