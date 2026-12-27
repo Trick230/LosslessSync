@@ -69,20 +69,32 @@ jobs:
           rm -rf x264
           mkdir ../build
           for f in *; do tar -xf "$f" -C ../build; done
-      - name: libraries
+      - name: opus
+        timeout-minutes: 10
         working-directory: build
         run: |
-          P="$PWD/prefix"; J=$(sysctl -n hw.ncpu)
-          (cd "opus-$OPUS" && ./configure -q --prefix="$P" --disable-shared --enable-static --disable-doc --disable-extra-programs
-           make -s -j"$J" install)
-          (cd x264 && ./configure --prefix="$P" --enable-static --disable-cli --enable-pic
-           make -s -j"$J" install)
+          P="$PWD/prefix"; cd "opus-$OPUS"
+          ./configure --prefix="$P" --disable-shared --enable-static --disable-doc --disable-extra-programs
+          make -j"$(sysctl -n hw.ncpu)" install
+      - name: x264
+        timeout-minutes: 10
+        working-directory: build
+        run: |
+          P="$PWD/prefix"; cd x264
+          ./configure --prefix="$P" --enable-static --disable-cli --enable-pic
+          make -j"$(sysctl -n hw.ncpu)" install
+      - name: rubberband
+        timeout-minutes: 10
+        working-directory: build
+        run: |
+          P="$PWD/prefix"
           meson setup rb "rubberband-$RUBBERBAND" --prefix="$P" --libdir=lib --buildtype=release --default-library=static \
             --auto-features=disabled -Dfft=vdsp -Dresampler=builtin
           meson install -C rb
           # what a static link of it needs, which its .pc does not say
           echo "Libs.private: -lc++ -framework Accelerate" >> "$P/lib/pkgconfig/rubberband.pc"
       - name: ffmpeg
+        timeout-minutes: 30
         working-directory: build
         run: |
           cd "ffmpeg-$FFMPEG"
