@@ -321,7 +321,32 @@ pub fn is_cache_file(name: &str) -> bool {
         .is_some_and(|k| k.len() == 64 && k.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
 }
 
+/// REMOTE:path, a folder or file that rclone reaches (app/storage.py's is_remote); a drive letter is none.
+pub fn is_remote(p: &str) -> bool {
+    let p = p.trim();
+    let (backend, p) = p.strip_prefix(':').map_or((false, p), |rest| (true, rest)); // :sftp,host=h:path
+    let Some((name, _)) = p.split_once(':') else { return false };
+    let name = name.split(',').next().unwrap_or("");
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    if backend {
+        return !name.is_empty() && name.chars().all(|c| word(c) || c == '-');
+    }
+    let inside = |c: char| word(c) || ".+@ -".contains(c);
+    name.chars().count() >= 2 && name.chars().all(inside) && !name.starts_with([' ', '-']) && !name.ends_with(' ')
+}
+
+/// A path in a folder; a remote one keeps its slashes on Windows too.
+pub fn join(dir: &str, name: &str) -> PathBuf {
+    if !is_remote(dir) {
+        return Path::new(dir).join(name);
+    }
+    PathBuf::from(format!("{dir}{}{name}", if dir.ends_with([':', '/']) { "" } else { "/" }))
+}
+
 pub fn abs(p: &str) -> String {
+    if is_remote(p) {
+        return p.trim().replace('\\', "/");
+    }
     std::path::absolute(p.trim()).map(|a| a.to_string_lossy().into_owned()).unwrap_or_else(|_| p.trim().to_string())
 }
 
@@ -343,7 +368,8 @@ pub fn clean_path(p: &str) -> &str {
 pub fn default_output(src: &str, ext: &str) -> String {
     let p = Path::new(src);
     let stem = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    p.with_file_name(format!("{stem}_synced.{ext}")).to_string_lossy().into_owned()
+    let out = p.with_file_name(format!("{stem}_synced.{ext}")).to_string_lossy().into_owned();
+    if is_remote(src) { out.replace('\\', "/") } else { out }
 }
 
 /// `..` and `.` folded away without touching the disk.
@@ -367,6 +393,9 @@ pub fn lexical(p: &Path) -> PathBuf {
 /// file name, else folded lexically.
 pub fn resolved(p: &str) -> PathBuf {
     let path = Path::new(p);
+    if is_remote(p) {
+        return lexical(path);
+    }
     if let Ok(c) = std::fs::canonicalize(path) {
         return c;
     }
@@ -456,7 +485,7 @@ pub fn build_args(o: &Options) -> Result<(Vec<String>, PathBuf, PathBuf), &'stat
         let (r, out) = (abs(r), abs(out));
         let s = if s.trim().is_empty() { s.clone() } else { abs(s) };
         out_dir = PathBuf::from(&out);
-        report = out_dir.join("index.html");
+        report = join(&out, "index.html");
         flac = o.format == 0;
         a.extend(["batch".into(), "--ref-dir".into(), r]);
         if !s.trim().is_empty() {
@@ -669,6 +698,7 @@ pub struct Choice {
 /// T n role + a track line; C role count language codec channels layout title picks).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Listing {
+    pub done: Vec<String>, // the dubs done already in a remote output folder
     pub warnings: Vec<String>,
     pub episodes: Vec<Episode>,
     pub choices: [Vec<Choice>; 2],
@@ -705,6 +735,7 @@ pub fn parse_listing(out: &str) -> Listing {
         let f: Vec<&str> = line.trim_end_matches('\r').split('\t').collect();
         match f[0] {
             "W" if f.len() >= 2 => l.warnings.push(f[1].to_string()),
+            "D" if f.len() >= 2 => l.done.push(f[1].to_string()),
             "E" if f.len() >= 5 => l.episodes.push(Episode {
                 key: f[2].to_string(),
                 files: [f[3].to_string(), f[4].to_string()],
@@ -1035,6 +1066,26 @@ mod tests {
         let mut o = Options { src_file: "  ".into(), out_file: p("x.flac"), ..Options::default() };
         o.browsed(Field::SrcFile, &a);
         assert_eq!(o.out_file, p("x.flac"));
+    }
+
+    #[test]
+    fn remote_paths() {
+        for p in ["cloud:refs", "s3:b/c", "my drive:x", ":sftp,host=h:x", "far:", " far:x "] {
+            assert!(is_remote(p), "{p}");
+        }
+        for p in ["C:\\refs", "c:/refs", "refs", "./a:b", "/a/bc:d", "", "..\\x", ":", "::x"] {
+            assert!(!is_remote(p), "{p}");
+        }
+        assert_eq!(abs("cloud:a\\b"), "cloud:a/b");
+        assert_eq!(join("cloud:", "x"), PathBuf::from("cloud:x"));
+        assert_eq!(join("cloud:a", "x"), PathBuf::from("cloud:a/x"));
+        assert_eq!(default_output("cloud:a/ep1.ts", "flac"), "cloud:a/ep1_synced.flac");
+        assert_eq!(default_output("cloud:ep1.ts", "flac"), "cloud:ep1_synced.flac");
+        let o = Options { mode: 1, ref_dir: "cloud:in".into(), out_dir: "cloud:out/".into(), ..Options::default() };
+        let (a, report, _) = build_args(&o).unwrap();
+        assert_eq!(a[..5], ["batch", "--ref-dir", "cloud:in", "--out-dir", "cloud:out/"]);
+        assert_eq!(report, PathBuf::from("cloud:out/index.html"));
+        assert_eq!(parse_listing("D\tcloud:in/a.ts\n").done, ["cloud:in/a.ts"]);
     }
 
     #[test]

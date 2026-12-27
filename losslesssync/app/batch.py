@@ -288,19 +288,21 @@ def _short(e: Exception, path: str) -> str:
 
 
 def list_tracks(ref_dir: str, src_dir: str, ref_glob: str | None, src_glob: str | None,
-                ref_langs: tuple[str, ...], workers: int = 4, track_map: dict | None = None) -> dict:
+                ref_langs: tuple[str, ...], workers: int = 4, track_map: dict | None = None,
+                files: dict[str, list[str]] | None = None, read=None) -> dict:
     """The audio tracks of every pair, and of the files without one (then "ref" or "src" is empty),
     and for each kind of track (signature) the track each
     episode would use: {warnings, episodes: [{key, ref, src, ref_tracks, src_tracks, error}],
     ref: {choices: [{language, codec, channels, layout, title, count, picks: [[aidx, exact]
-    per episode]}]}, src: same}. An unreadable file gets its error, never fails the listing."""
-    pairs, warn = pair_rows(ref_dir, src_dir, ref_glob, src_glob)
+    per episode]}]}, src: same}. An unreadable file gets its error, never fails the listing.
+    files, read(path): what the folders hold and a file's tracks, when they are not on this machine."""
+    pairs, warn = pair_rows(ref_dir, src_dir, ref_glob, src_glob, files)
     pairs.sort(key=lambda p: _natural(p[0]))
     paths = sorted({p for _, r, s in pairs for p in (r, s) if p})
 
     def probe(path):
         try:
-            return media.audio_streams(path), None
+            return (read or media.audio_streams)(path), None
         except Exception as e:
             return [], _short(e, path)
     with ThreadPoolExecutor(max_workers=workers) as ex:
@@ -317,22 +319,22 @@ def list_tracks(ref_dir: str, src_dir: str, ref_glob: str | None, src_glob: str 
             streams[role].append((ss, auto))
         out["episodes"].append(ep)
     for role in ("ref", "src"):
-        files = streams[role]
+        found = streams[role]
         out[role] = {"choices": [
             {"language": c["language"], "codec": c["codec"], "channels": c["channels"],
              "layout": c["layout"], "title": c["title"], "count": n,
              "picks": [list(tracks.match(ss, sig, auto)) if ss else [-1, False]
-                       for ss, auto in files]}
-            for sig, n, ex in tracks.choices([ss for ss, _ in files])
+                       for ss, auto in found]}
+            for sig, n, ex in tracks.choices([ss for ss, _ in found])
             for c in (tracks.info(ex, False),)]}
         kind = track_map[role]["kind"] if track_map else None
         if kind is not None and all(tracks.signature(ex) != kind for _, _, ex in
-                                    tracks.choices([ss for ss, _ in files])):
+                                    tracks.choices([ss for ss, _ in found])):
             out[role]["choices"].append(
                 {"language": kind[0], "codec": kind[1], "channels": kind[2], "layout": "",
                  "title": kind[3], "count": 0,
                  "picks": [list(tracks.match(ss, kind, auto)) if ss else [-1, False]
-                           for ss, auto in files]})
+                           for ss, auto in found]})
     return out
 
 

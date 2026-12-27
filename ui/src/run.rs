@@ -146,7 +146,7 @@ pub fn lls_command(root: &Path, args: &[String]) -> Option<Command> {
 /// downloads anything (LLS_NO_SETUP, on this child only; a sync does not get it).
 pub fn probe_tracks(root: &Path, role: &str, path: &str) -> Vec<core::Track> {
     let path = core::abs(path);
-    if !Path::new(&path).is_file() {
+    if !core::is_remote(&path) && !Path::new(&path).is_file() {
         return vec![];
     }
     let args = ["probe", "--tracks", role, &path].map(String::from);
@@ -166,6 +166,8 @@ pub fn probe_tracks(root: &Path, role: &str, path: &str) -> Vec<core::Track> {
 static LISTING_LOCK: Mutex<()> = Mutex::new(());
 /// A folder listing that takes longer than this ends as failed.
 const LISTING_TIMEOUT: Duration = Duration::from_secs(60);
+/// ... and one of remote folders, read over the network.
+const REMOTE_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// A file removed when it goes out of scope (on every way out of a listing).
 struct TempFile(PathBuf);
@@ -180,11 +182,13 @@ impl Drop for TempFile {
 /// folder). Blocking (run it off the UI thread). None: no such folder, no setup, a failed or timed
 /// out listing, or `stale()` became true (a newer listing, the window closing): then the process
 /// tree is killed, through its job object on Windows. One at a time. Passive like `probe_tracks`
-/// (LLS_NO_SETUP).
-pub fn list_folder(root: &Path, ref_dir: &str, src_dir: &str, track_map: Option<&str>, stale: impl Fn() -> bool) -> Option<core::Listing> {
+/// (LLS_NO_SETUP). `out`: the output folder and the format; of a remote one the listing says what is done.
+pub fn list_folder(root: &Path, ref_dir: &str, src_dir: &str, out: (&str, &str), track_map: Option<&str>, stale: impl Fn() -> bool) -> Option<core::Listing> {
     let (r, s) = (core::abs(ref_dir), core::abs(src_dir));
+    let there = |p: &str| core::is_remote(p) || Path::new(p).is_dir();
+    let limit = if [&r, &s].iter().any(|p| core::is_remote(p)) { REMOTE_TIMEOUT } else { LISTING_TIMEOUT };
     let own_src = !src_dir.trim().is_empty();
-    if !Path::new(&r).is_dir() || (own_src && !Path::new(&s).is_dir()) {
+    if !there(&r) || (own_src && !there(&s)) {
         return None;
     }
     let uv = core::local(root).join("bin").join(if cfg!(windows) { "uv.exe" } else { "uv" });
@@ -194,6 +198,9 @@ pub fn list_folder(root: &Path, ref_dir: &str, src_dir: &str, track_map: Option<
     let mut args = vec!["batch".to_string(), "--ref-dir".into(), r];
     if own_src {
         args.extend(["--src-dir".into(), s]);
+    }
+    if core::is_remote(out.0) {
+        args.extend(["--out-dir".into(), core::abs(out.0), "--format".into(), out.1.into()]);
     }
     args.push("--list-tracks".into());
     let _one = LISTING_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -233,7 +240,7 @@ pub fn list_folder(root: &Path, ref_dir: &str, src_dir: &str, track_map: Option<
     let t0 = Instant::now();
     let mut ok = false;
     loop {
-        if stale() || t0.elapsed() > LISTING_TIMEOUT {
+        if stale() || t0.elapsed() > limit {
             #[cfg(windows)]
             match &job {
                 Some(j) => j.terminate(),
@@ -358,6 +365,21 @@ pub fn open_path(p: &Path) {
     };
     if let Err(e) = r {
         eprintln!("cannot open {}: {e}", p.display());
+    }
+}
+
+/// Opens a report or a log; one of a remote folder is copied here first. Blocking then.
+pub fn open_report(root: &Path, p: &Path) {
+    let name = p.to_string_lossy().into_owned();
+    if !core::is_remote(&name) {
+        if p.is_file() {
+            open_path(p);
+        }
+        return;
+    }
+    match lls_output(root, &["look".to_string(), name]) {
+        Ok(said) => said.lines().last().map(Path::new).filter(|p| p.is_file()).into_iter().for_each(open_path),
+        Err(e) => eprintln!("cannot open the report: {e}"),
     }
 }
 
@@ -519,7 +541,8 @@ pub fn start_run(o: &Options, root: &Path, file: &SettingsFile, track_map: Optio
         eprintln!("settings: cannot save: {e}");
     }
     let stamp = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
-    let tmp = make_tmp(&out_dir, stamp).map_err(|e| ("no-write", e))?;
+    let remote = core::is_remote(&out_dir.to_string_lossy());
+    let tmp = make_tmp(&if remote { core::local(root).join("cache") } else { out_dir.clone() }, stamp).map_err(|e| ("no-write", e))?;
     args.extend(["--tmp".into(), tmp.to_string_lossy().into_owned()]);
     // the folder's track choices and its episodes, in the run's temp folder (they go with it)
     for (flag, name, text) in [("--track-map", "track-map.json", track_map), ("--pairs", "pairs.json", pairs)] {
@@ -617,7 +640,8 @@ pub fn start_run(o: &Options, root: &Path, file: &SettingsFile, track_map: Optio
         run2.lock().unwrap().tmp = None;
         let mut r = run2.lock().unwrap();
         let ok = matches!(status, Some(Ok(s)) if s.success());
-        let written = report_written(r.report.as_deref().and_then(modified), r.report_before);
+        // a remote one: the engine says so at its end
+        let written = if remote { ok || r.log.contains("; report in ") } else { report_written(r.report.as_deref().and_then(modified), r.report_before) };
         let (state, detail) = finish(ok, r.cancelled, r.batch, written, &r.log);
         if ok {
             r.progress = 1.0;
@@ -644,6 +668,8 @@ pub fn stage_text(stage: &str) -> String {
         "render" => "Building the track",
         "verify" => "Checking the result",
         "encode" => "Encoding",
+        "fetch" => "Downloading",
+        "send" => "Uploading",
         "done" | "ok" => "Done",
         "error" => "Failed",
         other => return other.to_string(),

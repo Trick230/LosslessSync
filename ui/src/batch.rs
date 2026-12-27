@@ -19,7 +19,7 @@ pub fn file_name(path: &str) -> &str {
 /// Where the engine writes an episode, without the extension: OUT/<the dub's name>_synced.
 pub fn out_base(out_dir: &str, dub: &str) -> PathBuf {
     let stem = Path::new(file_name(dub)).file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    Path::new(out_dir).join(format!("{stem}_synced"))
+    crate::core::join(out_dir, &format!("{stem}_synced"))
 }
 
 fn with(base: &Path, ext: &str) -> PathBuf {

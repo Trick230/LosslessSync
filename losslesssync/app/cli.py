@@ -12,7 +12,7 @@ from .. import MODELS, venv_python
 from ..audio import media
 from ..sync.pipeline import Options, auto_pick, sync
 from . import config, tracks
-from .storage import Folder, StorageError, is_remote
+from .storage import Folder, Reach, StorageError, is_remote, split
 
 
 def tracks_lines(role: str, streams, ref_langs) -> list[str]:
@@ -30,7 +30,8 @@ def track_line(t: dict) -> str:
 def listing_lines(listing: dict) -> list[str]:
     """The `batch --list-tracks` answer, one TAB line per record, the first field its type:
     W warning; E n key ref src ref-error src-error; T n role + a track line; C role count + the track
-    fields (language codec channels layout title) + picks ("aidx:exact" per episode, -1 none)."""
+    fields (language codec channels layout title) + picks ("aidx:exact" per episode, -1 none); D dub, one
+    done already (only for an output folder somewhere else)."""
     out = [f"W\t{w}" for w in listing["warnings"]]
     for n, e in enumerate(listing["episodes"]):
         out.append("\t".join(("E", str(n), e["key"], e["ref"], e["src"], e["ref_error"], e["src_error"])))
@@ -47,8 +48,9 @@ def listing_lines(listing: dict) -> list[str]:
 def cmd_probe(args):
     if args.tracks:
         langs = tuple(x.strip() for x in args.ref_lang.split(",") if x.strip())
-        for path in args.files:
-            print("\n".join(tracks_lines(args.tracks, media.audio_streams(path), langs)))
+        with Reach() as at:
+            for path in args.files:
+                print("\n".join(tracks_lines(args.tracks, media.audio_streams(at(path)), langs)))
         return
     for path in args.files:
         print(path)
@@ -62,8 +64,10 @@ def langs_of(args) -> tuple[str, ...]:
 
 def cmd_tracks(args):
     from . import show
-    if all(os.path.isfile(p) for p in args.paths):
-        lines = [x for p in args.paths for x in show.file_tracks(p, langs_of(args))]
+    from .batch import MEDIA_EXT
+    if all(p.lower().endswith(tuple(MEDIA_EXT)) if is_remote(p) else os.path.isfile(p) for p in args.paths):
+        with Reach() as at:
+            lines = [x for p in args.paths for x in show.file_tracks(p, langs_of(args), at(p))]
     elif len(args.paths) <= 2:
         lines = show.folder_tracks(args.paths[0], args.paths[-1], langs_of(args))
     else:
@@ -103,12 +107,8 @@ def _review(args, folder: str, outs: Folder | None):
         return
     chosen = [e for e in show.choose(eps, args.episodes) if e["report"]]
     if args.listen:
-        made = []
-        for e in chosen:
-            if outs and e["stretches"]:
-                print(f"downloading {show.label(e['key'])} ...", flush=True)
-                e = {**e, **{k: remote.fetch(e[k], os.path.join(folder, k)) for k in ("ref", "dub")}}
-            made += show.clips([e], args.clips_dir)
+        with Reach() as at:
+            made = show.clips([{**e, "ref": at(e["ref"]), "dub": at(e["dub"])} for e in chosen], args.clips_dir)
         print("\n".join(made) or "nothing to listen to")
         if made and not args.clips_dir:
             show.open_file(made[0] if len(made) == 1 else os.path.dirname(made[0]))
@@ -212,6 +212,12 @@ def cmd_sync(args):
         use_saved(args, os.path.splitext(args.output or "")[1][1:].lower())
         if not args.analyze_only:
             voices_ready(args)
+    from .remote import brought
+    with brought(args, _emit() if args.progress else None):
+        _sync(args)
+
+
+def _sync(args):
     args.ref_track = _by_words("ref", args.ref, args.ref_track, langs_of(args))
     args.src_track = _by_words("src", args.src, args.src_track, langs_of(args))
     opt = make_options(args, mux=args.mux, report=args.report, keep_temp=args.keep_temp,
@@ -226,13 +232,26 @@ def cmd_sync(args):
 
 def cmd_clip(args):
     from .listen import clip
-    print(clip(args.ref, args.dub, args.start, args.end, args.output))
+    with Reach() as at:
+        print(clip(at(args.ref), at(args.dub), args.start, args.end, args.output))
 
 
 def cmd_accept(args):
+    from . import remote
     from .listen import accept
     for path in args.reports:
-        accept(path)
+        if is_remote(path):
+            folder, name = split(path)
+            with remote.workdir() as here:
+                remote.mirror(Folder(folder), here, pages=True)
+                remote.accept_there(Folder(folder), here, [os.path.join(here, name)])
+        else:
+            accept(path)
+
+
+def cmd_look(args):
+    from .remote import look
+    print(look(args.report) if is_remote(args.report) else os.path.abspath(args.report))
 
 
 def cmd_worker(args):
@@ -247,6 +266,12 @@ def cmd_batch(args):
     from . import console, remote
     from .batch import batch, list_tracks, load_pairs, load_track_map, only
     track_map = load_track_map(args.track_map) if args.track_map else None
+    away = args.shared or any(map(is_remote, (args.ref_dir, args.src_dir, args.out_dir)))
+    if args.list_tracks and away:
+        got, done = remote.tracks_there(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, args.format,
+                                        args.ref_glob, args.src_glob, langs_of(args), track_map)
+        print("\n".join([*listing_lines(got), *(f"D\t{d}" for d in done)]))
+        return
     if args.list_tracks:
         print("\n".join(listing_lines(list_tracks(args.ref_dir, args.src_dir or args.ref_dir,
                                                   args.ref_glob, args.src_glob, langs_of(args),
@@ -266,16 +291,14 @@ def cmd_batch(args):
         if not args.dry_run:
             voices_ready(args)
 
-    away = args.shared or any(map(is_remote, (args.ref_dir, args.src_dir, args.out_dir)))
-    if away and (args.pairs or args.track_map or args.progress):
-        raise media.MediaError("--pairs, --track-map and --progress are for folders of this machine")
-
     def run(**watched) -> dict:
         if away:
             return remote.run(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
                               fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
                               overwrite=args.overwrite, mux=args.mux, track_map=track_map,
-                              dry_run=args.dry_run, only=only(args.only) if args.only else None, **watched)
+                              dry_run=args.dry_run, stop_file=args.stop_file,
+                              given=load_pairs(args.pairs) if args.pairs else None,
+                              only=only(args.only) if args.only else None, **watched)
         return batch(args.ref_dir, args.src_dir or args.ref_dir, args.out_dir, make_options(args),
                      fmt=args.format, ref_glob=args.ref_glob, src_glob=args.src_glob,
                      jobs=args.jobs, overwrite=args.overwrite, mux=args.mux, track_map=track_map,
@@ -531,6 +554,9 @@ def main(argv=None):
     ok = sub.add_parser("accept", description="Mark synced episodes as listened to.")
     ok.add_argument("reports", nargs="+", help="their JSON reports")
     ok.set_defaults(fn=cmd_accept)
+    lk = sub.add_parser("look", description="A report of a remote folder, copied here: prints where.")
+    lk.add_argument("report")
+    lk.set_defaults(fn=cmd_look)
 
     argv = sys.argv[1:] if argv is None else argv
     try:

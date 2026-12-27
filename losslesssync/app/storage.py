@@ -11,14 +11,20 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import threading
 import time
+import urllib.parse
+from typing import IO
+
+from .. import LOCAL
 
 SETTLE_S = 5.0          # a new claim is looked at again after this
 BEAT_S = 300.0          # how often a held claim is written again
 STALE_S = 1800.0        # one not written for this long belongs to a machine that is gone
 TRIES = 8               # to claim a job
 CLAIMS = ".claims"
+HELD = os.path.join(LOCAL, "cache", "claims")
 _REMOTE = re.compile(r"(:[\w-]+|[\w.+@][\w.+@ -]*[\w.+@-])(,[^/\\]*)?:")   # a drive letter is no remote
 
 
@@ -46,11 +52,68 @@ def rclone(*args: str, text: str | None = None, missing_ok: bool = False) -> str
     raise StorageError(f"rclone {args[0]}: {why}")
 
 
+def split(path: str) -> tuple[str, str]:
+    """A file's folder and name; a remote path may come joined the Windows way."""
+    if not is_remote(path):
+        return os.path.split(os.path.abspath(path))
+    path = path.replace("\\", "/")
+    at = max(path.rfind("/"), path.find(":"))
+    return path[:at + 1] if path[at] == ":" else path[:at], path[at + 1:]
+
+
+class Reach:
+    """Remote files that ffmpeg and ffprobe can open where they are, reading only what they need:
+    rclone serves their folders to this machine alone, under a name nobody else knows."""
+
+    def __init__(self) -> None:
+        self.up: dict[str, tuple[subprocess.Popen, str]] = {}
+        self.lock = threading.Lock()
+
+    def __enter__(self) -> Reach:
+        # never through a proxy
+        os.environ["no_proxy"] = ",".join(x for x in (os.environ.get("no_proxy"), "127.0.0.1") if x)
+        return self
+
+    def __exit__(self, *_) -> None:
+        for p, _url in self.up.values():
+            p.kill()
+            p.wait()
+            if p.stderr:
+                p.stderr.close()
+
+    def __call__(self, path: str) -> str:
+        """What to open for this file; one of this machine is its own path."""
+        if not is_remote(path):
+            return path
+        folder, name = split(path)
+        with self.lock:
+            if folder not in self.up:
+                self.up[folder] = self._serve(folder)
+        return self.up[folder][1] + urllib.parse.quote(name)
+
+    @staticmethod
+    def _serve(folder: str) -> tuple[subprocess.Popen, str]:
+        p = subprocess.Popen(["rclone", "serve", "http", folder, "--addr", "127.0.0.1:0", "--read-only",
+                              "--baseurl", secrets.token_hex(16)],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                             encoding="utf-8", errors="replace")
+        assert p.stderr
+        last = ""
+        for line in p.stderr:
+            if m := re.search(r"started on \[(http://[^]]+)\]", line):
+                # read on, or a full pipe would stop it
+                threading.Thread(target=lambda: [None for _ in p.stderr or ()], daemon=True).start()
+                return p, m[1]
+            last = line.strip() or last
+        p.wait()
+        raise StorageError(f"rclone serve: {last[-300:]}")
+
+
 class Folder:
     """A folder by its name in rclone's terms; one of this machine is a path like any other."""
 
     def __init__(self, path: str):
-        self.path = path if is_remote(path) else os.path.abspath(path)
+        self.path = path.replace("\\", "/") if is_remote(path) else os.path.abspath(path)
 
     def __str__(self) -> str:
         return self.path
@@ -91,24 +154,75 @@ def _when(text: str) -> float:
         return 0.0
 
 
+def hold(path: str) -> IO[bytes] | None:
+    """The file open and locked, until it is closed or this process ends; None: another holds it."""
+    f = open(path, "a+b")   # noqa: SIM115
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return f
+    except OSError:
+        f.close()
+        return None
+
+
 class Claim:
     """One job of a shared folder, held by one machine: a small file in .claims, written again
     while it is held. No storage gives a lock, so a machine writes its claim, waits and looks: of
     several, the lowest name keeps it. One whose writing took long may have been missed by a machine
     that looked meanwhile, so it gives way to any it sees, whatever the names. A claim of a machine
-    that died ends by itself (STALE_S)."""
+    that died ends by itself (STALE_S); one of this machine at once, by its file in HELD, which is
+    locked while its process lives."""
 
     def __init__(self, folder: Folder, job: str):
         self.claims = folder.folder(CLAIMS)
         self.job = claim_id(job)
         self.name = f"{self.job}.{secrets.token_hex(8)}"
+        self.here = os.path.join(HELD, self.name)
+        self.lock: IO[bytes] | None = None
         self.over = threading.Event()
         self.beat = threading.Thread(target=self._beat, daemon=True)
 
     def _others(self) -> list[str]:
-        return others(self.claims, self.job, self.name)
+        out = []
+        for n in others(self.claims, self.job, self.name):
+            path = os.path.join(HELD, n)
+            left = hold(path) if os.path.isfile(path) else None
+            if left:       # its process was killed
+                self.claims.drop(n)
+                left.close()
+                _remove(path)
+            else:
+                out.append(n)
+        return out
 
     def take(self) -> bool:
+        os.makedirs(HELD, exist_ok=True)
+        for e in os.scandir(HELD):      # of killed ones whose claims ended long ago
+            if time.time() - e.stat().st_mtime > 2 * STALE_S and (left := hold(e.path)):
+                left.close()
+                _remove(e.path)
+        self.lock = hold(self.here)
+        got = False
+        try:
+            got = self._take()
+        finally:
+            if not got:
+                self._let_go()
+        return got
+
+    def _let_go(self) -> None:
+        if self.lock:
+            self.lock.close()
+            self.lock = None
+            _remove(self.here)
+
+    def _take(self) -> bool:
         for _ in range(TRIES):
             t0 = time.monotonic()
             if self._others():
@@ -147,6 +261,12 @@ class Claim:
             self.beat.join(30)       # a beat being written would bring it back
         with contextlib.suppress(StorageError):
             self.claims.drop(self.name)
+        self._let_go()
+
+
+def _remove(path: str) -> None:
+    with contextlib.suppress(OSError):
+        os.remove(path)
 
 
 def claim_id(job: str) -> str:

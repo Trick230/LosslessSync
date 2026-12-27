@@ -59,7 +59,7 @@ with `librubberband` for Apple Silicon).
 
 ## Servers and clouds
 
-Everything but the window is the command line, so it runs on any Linux or Windows machine, with no
+The command line does all that the window does, so it runs on any Linux or Windows machine, with no
 account and nothing else set up. On a Linux VM (Google Cloud, AWS, your own):
 
 ```sh
@@ -86,8 +86,9 @@ the steps are at its top.
 
 ### Files in a storage
 
-The folders of `lls batch` can be anywhere [rclone](https://rclone.org) reaches (S3, R2, Google Drive,
-OneDrive, SFTP and many more), written `REMOTE:path`:
+Every file and folder of `sync`, `batch`, `tracks` and `review`, and those in the window's boxes,
+can be anywhere [rclone](https://rclone.org) reaches (S3, R2, Google Drive, OneDrive, SFTP and many
+more), written `REMOTE:path`:
 
 ```sh
 lls rclone config                                  # add a storage, once; here it was called "cloud"
@@ -96,14 +97,15 @@ lls review cloud:show/synced
 ```
 
 rclone comes by itself the first time a command names one. Each episode is downloaded, synced,
-uploaded and deleted here before the next, so the disk only needs room for one. The options, `--only`
-and the keys are those of any batch, one episode at a time; `--pairs`, `--track-map` and `--progress`
-(for front ends), and `lls sync` and `lls tracks`, need the files on this machine.
+uploaded and deleted here before the next, so the disk only needs room for one. Listing the audio
+tracks and making the clips to listen to read only the parts they need, without downloading the files.
+The options, `--only` and the keys are those of any batch, one episode at a time.
 
 **Several machines** can run that same command at once: each takes an episode that no other has, and
 the last to end writes the page of them all. For a folder they all see (a network drive, a cloud
 volume), add `--shared`. A machine holds an episode through a small file in `.claims`, inside the
-output folder; when one dies in the middle, its episode is free again after 30 minutes.
+output folder; when one dies in the middle, its episode is free again after 30 minutes (at once
+for the same machine).
 
 ### The GPU on another machine
 

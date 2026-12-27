@@ -109,6 +109,10 @@ impl MainWindow {
 
     /// Looks again which episodes are done, `delay_ms` after the last call (typing).
     pub(super) fn look_done(&mut self, delay_ms: u64, cx: &mut Context<Self>) {
+        if core::is_remote(&self.options.out_dir) {
+            self.list_folders(delay_ms, cx); // the listing says it
+            return;
+        }
         let Some(l) = &self.listing else { return };
         let (dubs, out, ext) = (l.dubs(), self.options.out_dir.clone(), self.options.ext());
         self.done_task = Some(cx.spawn(async move |this, cx| {
@@ -491,6 +495,7 @@ impl MainWindow {
             None => line().min_h(px(24.)).child(div().flex_1().min_w_0().child(batch::capital(why))),
         });
         let page = j.report(job, if failed { "log" } else { "html" });
+        let root = self.root.clone();
         under(format!("review-{job}"))
             .pl(px(8.))
             .children(lines)
@@ -500,9 +505,8 @@ impl MainWindow {
                     .when(!failed, |d| d.child(Btn::new(format!("accept-{job}"), "Mark as OK").enabled(!self.running).on_click(act(this, move |t, _, cx| t.accept(job, cx)))))
                     .child(Btn::new(format!("page-{job}"), if failed { "Open log" } else { "Open report" }).on_click(move |_, cx| {
                         cx.stop_propagation();
-                        if page.is_file() {
-                            run::open_path(&page);
-                        }
+                        let (root, page) = (root.clone(), page.clone());
+                        std::thread::spawn(move || run::open_report(&root, &page));
                     })),
             )
     }
@@ -543,11 +547,15 @@ impl MainWindow {
                     let r = r.lock().unwrap();
                     (r.out_dir.clone(), r.report.clone().filter(|_| self.report_ready))
                 }).unwrap_or_default();
-                let open = |id: &'static str, text: &'static str, p: Option<PathBuf>| {
-                    p.map(|p| Btn::new(id, text).on_click(move |_, _| if p.exists() { run::open_path(&p) }))
-                };
-                d.children(open("open-folder", "Open folder", dir))
-                    .children(open("open-report", "Open report", report))
+                let root = self.root.clone();
+                let dir = dir.filter(|d| !core::is_remote(&d.to_string_lossy()));
+                d.children(dir.map(|p| Btn::new("open-folder", "Open folder").on_click(move |_, _| if p.exists() { run::open_path(&p) })))
+                    .children(report.map(|p| {
+                        Btn::new("open-report", "Open report").on_click(move |_, _| {
+                            let (root, p) = (root.clone(), p.clone());
+                            std::thread::spawn(move || run::open_report(&root, &p));
+                        })
+                    }))
                     .when(failed > 0, |d| d.child(Btn::new("retry", "Retry failed").solid(true).on_click(act(&this, |t, window, cx| t.retry_failed(window, cx)))))
             })
     }

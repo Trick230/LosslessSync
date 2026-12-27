@@ -14,6 +14,7 @@ from ..stretch import stem_cache
 from ..sync.review import clock, review
 from . import listen
 from .batch import _natural, episode_key, list_tracks, needs_check, summarize
+from .storage import is_remote
 
 
 def label(key: str) -> str:
@@ -27,9 +28,10 @@ def kind(t: dict) -> str:
     return ", ".join(x for x in (t["language"].upper(), t["codec"].upper(), layout, t["title"]) if x)
 
 
-def file_tracks(path: str, langs) -> list[str]:
+def file_tracks(path: str, langs, at: str = "") -> list[str]:
+    """at: what to open for it, when that is not its path."""
     out = [path]
-    streams = media.audio_streams(path)
+    streams = media.audio_streams(at or path)
     for s in streams:
         out.append("  " + s.describe())
     return out if streams else [*out, "  no audio track"]
@@ -37,7 +39,11 @@ def file_tracks(path: str, langs) -> list[str]:
 
 def folder_tracks(ref_dir: str, src_dir: str, langs) -> list[str]:
     """The episodes of a folder and the track each side would use, then the kinds of track there are."""
-    got = list_tracks(ref_dir, src_dir, None, None, langs)
+    if is_remote(ref_dir) or is_remote(src_dir):
+        from .remote import tracks_there
+        got, _ = tracks_there(ref_dir, src_dir, None, "", None, None, langs, None)
+    else:
+        got = list_tracks(ref_dir, src_dir, None, None, langs)
     out = [f"warning: {w}" for w in got["warnings"]]
     for e in got["episodes"]:
         out.append(label(e["key"]))
@@ -126,7 +132,7 @@ def clips(eps: list[dict], folder: str | None) -> list[str]:
     out = []
     for e in eps:
         for p in (e["ref"], e["dub"]) if e["stretches"] else ():
-            if not os.path.isfile(p):
+            if "://" not in p and not os.path.isfile(p):       # (a remote one is served, see Reach)
                 raise media.MediaError(f"{label(e['key'])}: {p or 'the output'} is not there any more")
         for n, (a, b, _) in enumerate(e["stretches"], 1):
             stem = os.path.splitext(e["name"])[0]

@@ -4,12 +4,14 @@ import json
 import os
 import shutil
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
 import time
 import types
 import unittest
+import urllib.request
 from unittest import mock
 
 import numpy as np
@@ -20,6 +22,7 @@ from losslesssync.app import batch as batch_mod  # noqa: E402
 from losslesssync.app import cli, config, console, remote, show, storage, tracks, worker  # noqa: E402
 from losslesssync.app.batch import _lang, episode_key, needs_check, summarize  # noqa: E402
 from losslesssync.app.cli import _gb, listing_lines, tracks_lines  # noqa: E402
+from losslesssync.audio import media  # noqa: E402
 from losslesssync.audio.media import AudioStream, MediaError, encode_args  # noqa: E402
 from losslesssync.audio.render import render  # noqa: E402
 from losslesssync.audio.wavio import WavWriter, read_info  # noqa: E402
@@ -1098,6 +1101,7 @@ class Storage(unittest.TestCase):
             f.write(f"[far]\ntype = alias\nremote = {os.path.join(self.d, 'there')}\n")
         for p in (mock.patch.dict(os.environ, {"RCLONE_CONFIG": conf}), mock.patch.object(storage, "SETTLE_S", 0.0),
                   mock.patch.object(worker, "POLL_S", 0.05),
+                  mock.patch.object(storage, "HELD", os.path.join(self.d, "held")),
                   mock.patch.object(remote, "CACHE", os.path.join(self.d, "cache"))):
             p.start()
             self.addCleanup(p.stop)
@@ -1194,6 +1198,53 @@ class Storage(unittest.TestCase):
             self.assertEqual(sorted(won), [False, True])
             for c in claims:
                 c.drop()
+
+    def test_a_claim_of_a_killed_process_ends_at_once(self):
+        code = ("import os, sys; from losslesssync.app import storage; storage.SETTLE_S = 0; "
+                f"storage.HELD = {storage.HELD!r}; "
+                "c = storage.Claim(storage.Folder('far:out'), 'x'); print(c.take(), flush=True); os._exit(1)")
+        p = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+        self.assertEqual(p.stdout.strip(), "True", p.stderr)
+        self.assertEqual(len(self.there("out", ".claims")), 1)
+        c = storage.Claim(storage.Folder("far:out"), "x")
+        self.assertTrue(c.take())
+        self.assertEqual(self.there("out", ".claims"), [c.name])
+        c.drop()
+
+    def test_a_folder_there_as_the_window_runs_it(self):
+        fake = [AudioStream(1, 0, "ac3", 6, 48000, "5.1", "eng", "", 60.0, 0.0)]
+        opened = []
+        with mock.patch.object(media, "audio_streams", side_effect=lambda p: opened.append(p) or fake), \
+                mock.patch("builtins.print") as said:
+            cli.main(["batch", "--ref-dir", "far:refs", "--src-dir", "far:dubs", "--out-dir", "far:out",
+                      "--list-tracks"])
+        lines = said.call_args.args[0].split("\n")
+        self.assertIn("E\t0\ts1e1\tfar:refs/Show S01E01 EN.mkv\tfar:dubs/Show S01E01 PT.mkv\t\t", lines)
+        self.assertEqual(len(opened), 4)
+        self.assertTrue(all(p.startswith("http://127.0.0.1:") for p in opened), opened)
+        events = []
+        given = [("b", "far:refs/Show S01E02 EN.mkv", "far:dubs/Show S01E02 PT.mkv", False),
+                 ("a", "far:refs/Show S01E01 EN.mkv", "far:dubs/Show S01E01 PT.mkv", False)]
+        self.bad = "E01"
+        got, _ = self.run_far(given=given, event=lambda *a: events.append(a))
+        self.assertEqual([e["episode"] for e in got["episodes"]], ["a", "b"])
+        self.assertEqual([e[:2] for e in events if e[1] != "run"], [(0, "review"), (1, "failed")])
+        events.clear()
+        self.run_far(given=given[:1], event=lambda *a: events.append(a))      # done before
+        self.assertEqual([e[:2] for e in events], [(0, "review")])
+        self.assertEqual(self.ran, ["E02", "E01"])
+        self.run_far(given=[(*given[0][:3], True)])
+        self.assertEqual(self.ran, ["E02", "E01", "E02"])
+
+    def test_files_there(self):
+        with storage.Reach() as at:
+            self.assertEqual(at("here.mkv"), "here.mkv")
+            url = at("far:dubs/Show S01E01 PT.mkv")
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(url) as f:
+                self.assertEqual(f.read(), b"dubs/Show S01E01 PT.mkv")
+        self.assertEqual(storage.split("far:a/b\\c.mkv"), ("far:a/b", "c.mkv"))
+        self.assertEqual(storage.split("far:c.mkv"), ("far:", "c.mkv"))
 
     def test_a_claim_that_does_not_show_is_no_claim(self):
         with mock.patch.object(storage.Folder, "list", return_value={}):

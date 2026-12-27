@@ -315,8 +315,8 @@ impl MainWindow {
             let found = cx
                 .background_executor()
                 .spawn(async move {
-                    let l = run::list_folder(&root, &r, &s, kinds.as_deref(), || stamp.load(Ordering::SeqCst) != generation)?;
-                    let done = batch::done_before(&l.dubs(), &out, ext);
+                    let l = run::list_folder(&root, &r, &s, (&out, ext), kinds.as_deref(), || stamp.load(Ordering::SeqCst) != generation)?;
+                    let done = if core::is_remote(&out) { l.done.clone() } else { batch::done_before(&l.dubs(), &out, ext) };
                     Some((l, done))
                 })
                 .await;
@@ -1256,8 +1256,9 @@ impl Render for MainWindow {
                         d.child(Btn::new("open-report", "Open report").on_click(move |_, cx| {
                             t.update(cx, |t, _| {
                                 let p = t.live_run().and_then(|r| r.lock().unwrap().report.clone());
-                                if let Some(p) = p.filter(|p| p.is_file()) {
-                                    run::open_path(&p);
+                                if let Some(p) = p {
+                                    let root = t.root.clone();
+                                    std::thread::spawn(move || run::open_report(&root, &p));
                                 }
                             })
                             .ok();
