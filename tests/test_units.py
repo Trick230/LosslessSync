@@ -1021,6 +1021,7 @@ class ConsoleKeys(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32", "Windows")
     def test_windows(self):
+        import subprocess
         # a console of its own, and a key event as the keyboard's (ungetwch is not seen by kbhit)
         code = """
 import ctypes, struct, threading
