@@ -361,7 +361,7 @@ pub fn open_path(p: &Path) {
         c.arg(p);
         c.spawn()
     } else {
-        Command::new("xdg-open").arg(p).spawn()
+        Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" }).arg(p).spawn()
     };
     if let Err(e) = r {
         eprintln!("cannot open {}: {e}", p.display());

@@ -1763,6 +1763,15 @@ class Setup(unittest.TestCase):
         with mock.patch.dict(os.environ, {"LLS_TORCH": "cu130"}):
             self.assertEqual(NoSetup.tool().torch_variant()[0], "cu130")
 
+    def test_macos_stems(self):
+        t = NoSetup.tool()
+        with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(t, "PLAT", "macos-arm64"):
+            self.assertEqual(t.torch_variant()[0], "mps")
+        with mock.patch.object(t, "PLAT", "macos-x64"), mock.patch.object(t, "uv") as uv:
+            with self.assertRaisesRegex(t.Fail, "Intel Macs"):
+                t.setup_stems(False)
+        uv.assert_not_called()
+
     def test_release_file(self):
         import io
         t = NoSetup.tool()

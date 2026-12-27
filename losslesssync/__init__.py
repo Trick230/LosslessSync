@@ -19,8 +19,8 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def platform_key() -> str:
-    """windows-x64, linux-x64 or linux-arm64 (one .lls/<key> per platform: a dual-boot PC
-    can share the repo)."""
+    """windows-x64, windows-arm64, linux-x64, linux-arm64, macos-arm64 or macos-x64 (one
+    .lls/<key> per platform: a dual-boot PC can share the repo)."""
     m = platform.machine().lower()
     arch = "arm64" if m in ("aarch64", "arm64") else "x64"
     return f"{'windows' if os.name == 'nt' else sys.platform.replace('darwin', 'macos')}-{arch}"

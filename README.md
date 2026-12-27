@@ -5,7 +5,7 @@
 **Automatic, sample-accurate sync of a dubbed audio track onto another release's timeline.**
 
 [![ci](https://github.com/Trick230/LosslessSync/actions/workflows/ci.yml/badge.svg)](https://github.com/Trick230/LosslessSync/actions/workflows/ci.yml)
-![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-0078d4)
+![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0078d4)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -84,9 +84,10 @@ cd LosslessSync
 ```
 
 `lls setup` downloads pinned, checksummed tools (Python, ffmpeg with Rubber Band, native DSP
-kernels) into `.lls/`. The folder can be moved or copied. Windows and Linux, x64 and ARM64.
+kernels) into `.lls/`. The folder can be moved or copied. Windows and Linux, x64 and ARM64; macOS 12 or
+later, Apple Silicon and Intel.
 
-Optional: `./lls setup --stems` adds GPU source separation (NVIDIA, AMD or Intel Arc, 3-5 GB).
+Optional: `./lls setup --stems` adds GPU source separation (NVIDIA, AMD, Intel Arc or Apple Silicon, 3-5 GB).
 
 On a server or in the cloud, the same commands work, or use the `Dockerfile` or the Modal example:
 [Servers and clouds](docs/GUIDE.md#servers-and-clouds).
@@ -167,7 +168,6 @@ Cloud features (folders in a storage, voice separation on another machine) are o
 - Sources time-stretched with the pitch kept have no phase coherence, so their timing is
   limited to about 1 ms; unstretched sources sync sample-exact.
 - In those sources, a dropout's position is approximate; its length is still correct.
-- No macOS build (no static ffmpeg with Rubber Band for Apple Silicon).
 
 ## Acknowledgements
 

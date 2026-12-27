@@ -28,7 +28,8 @@ venv-sep/ (the stems Python, `setup --stems`), rust/ (`setup --dev`); .lls/model
 separation models. A moved or copied folder works again after `lls setup`.
 
 --stems: torch + audio-separator for --keep-engine stems (3-5 GB; NVIDIA, AMD or Intel GPU, else
-the CPU: slow). --cloud: no
+the CPU: slow; on macOS the GPU of
+Apple Silicon, and none on Intel Macs). --cloud: no
 torch, the separation runs elsewhere: --separate-at or LLS_SEPARATE_CMD (docs/GUIDE.md); --pc
 undoes it. --dev: Rust
 in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources);
@@ -81,13 +82,15 @@ FFMPEG = {   # static GPL builds (with librubberband); pinned to a month's last 
                       "2c33782b84f6f6693a6a850a0905cfe570cc49016514c72c4c20b71ae52bfdd8",
                       f"{FF}/latest/ffmpeg-n8.1-latest-winarm64-gpl-8.1.zip"),
 }
+MAC_FFMPEG = "8.1.4"   # macOS: built by .github/workflows/macos.yml (its FFMPEG) into the release `macos`
 # the storages of REMOTE:path folders, fetched the first time one is named
 RCLONE_V = "v1.76.1"
 RCLONE = {"windows-x64": ("windows-amd64", "dd427474e0cdb8bf1461c742340c893f153ec7bede92e5c1c80659248ec1dfa8"),
           "linux-x64": ("linux-amd64", "76e009a1d5d9325eeec3f9e0f6140c48f7b06a8cc66cec4d8ce8f1024ffa6c31"),
           "linux-arm64": ("linux-arm64", "3eef4b7ed3f71f9d8c37ab63939caafb35f61441819bb91c53b4ce5c1181c698"),
-          "windows-arm64": ("windows-arm64", "66b5f01604aa913284689a6b0c1111523c4d8317d47650232cf995a9fe50f805")}
-# macOS is not supported: no static ffmpeg with librubberband for Apple Silicon exists
+          "windows-arm64": ("windows-arm64", "66b5f01604aa913284689a6b0c1111523c4d8317d47650232cf995a9fe50f805"),
+          "macos-arm64": ("osx-arm64", "f8a11796fca19cf93e8f2ea9975c63ce976b48975af3f3ccf734441479eac292"),
+          "macos-x64": ("osx-amd64", "e87e6578a46f1f4fc6c47f06cc998b738c6ef4499ead8409f1a85fef63386213")}
 # GCC + libclang for the signalsmith feature of lls-dsp on Windows (setup --dev; LLS_MINGW
 # overrides it)
 WINLIBS = ("https://github.com/brechtsanders/winlibs_mingw/releases/download/16.2.0posix-23.1.3-14.0.0-ucrt-r3/"
@@ -104,7 +107,8 @@ MSVC_LICENSE = "https://go.microsoft.com/fwlink/?LinkId=2086102"
 MSVC_TRIPLE = "x86_64-pc-windows-msvc"
 UI_BIN = "lls-ui"          # the crate's binary; copied to bin/lls-ui
 RUST_HOST = {"windows-x64": "x86_64-pc-windows-gnu", "windows-arm64": "aarch64-pc-windows-msvc",
-             "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu"}
+             "linux-x64": "x86_64-unknown-linux-gnu", "linux-arm64": "aarch64-unknown-linux-gnu",
+             "macos-arm64": "aarch64-apple-darwin", "macos-x64": "x86_64-apple-darwin"}
 STEMS_TORCH = "torch==2.14.1"     # variant from torch_variant(): cu132, cu130, cu126, xpu,
 TORCH_INDEX = "https://download.pytorch.org/whl/"   # rocm7.2 (Linux) or cpu; amd-* below
 # AMD's own Windows wheels (one index per GPU family); their newest torch is older than ours
@@ -184,8 +188,18 @@ GPU_VENDORS = {"10de": "nvidia", "1002": "amd", "8086": "intel"}
 
 def gpus() -> list[tuple[str, str, str]] | None:
     """(vendor, device id, name) of each display adapter; vendor nvidia, amd, intel or other.
-    Linux: from /sys (no name); Windows: from WMI. None: the probe itself failed."""
+    Linux: from /sys (no name); Windows: from WMI; macOS: Apple Silicon's own (vendor apple),
+    none on Intel Macs. None: the probe itself failed."""
     found = []
+    if PLAT.startswith("macos"):
+        if PLAT != "macos-arm64":
+            return []
+        try:
+            r = subprocess.run(["sysctl", "-n", "machdep.cpu.brand_string"], capture_output=True,
+                               text=True, timeout=60, check=False)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return None if r.returncode else [("apple", "", r.stdout.strip())]
     if WIN:
         ps = ("Get-CimInstance Win32_VideoController | ForEach-Object { $_.PNPDeviceID + '|' + $_.Name }")
         try:
@@ -278,12 +292,14 @@ def intel_xpu(dev: str, name: str) -> bool:
 def torch_variant(found: list | None = None) -> tuple[str, str]:
     """The torch wheel for this machine's GPU, and why: NVIDIA (below), else AMD (ROCm on
     Linux for the chips it runs, AMD's own Windows wheels for RDNA2-4 and Ryzen AI iGPUs),
-    else Intel Arc / Core Ultra (XPU), else the CPU. found: gpus() already probed.
+    else Intel Arc / Core Ultra (XPU), else the CPU; Apple Silicon: MPS. found: gpus() already probed.
     LLS_TORCH names another one (cu126, cu130, cu132, cpu, ...), e.g. for an image built where
     there is no GPU. CUDA 13 wheels need compute capability 7.5+
     (Turing) and a driver for CUDA 13.x; Blackwell (12.x) needs them; older cards stay on cu126."""
     if os.environ.get("LLS_TORCH"):
         return os.environ["LLS_TORCH"], "LLS_TORCH"
+    if PLAT == "macos-arm64":
+        return "mps", "Apple GPU (MPS)"
     if not shutil.which("nvidia-smi"):
         found = (gpus() or []) if found is None else found
         if any(g[0] == "nvidia" for g in found):
@@ -398,13 +414,21 @@ def has_rubberband() -> bool:
 def setup_ffmpeg() -> None:
     if has_rubberband():
         return
-    url, sha, fallback = FFMPEG[PLAT]
     names = ["ffmpeg" + EXE, "ffprobe" + EXE]
-    try:
-        extract(fetch(url, sha), url, names)
-    except urllib.error.HTTPError as e:      # the dated build was deleted upstream
-        say(f"{url}: {e.code}; taking the current 8.1 build")
-        extract(fetch(fallback), fallback, names)
+    if PLAT.startswith("macos"):
+        name = f"ffmpeg-{MAC_FFMPEG}-{PLAT}.tar.xz"
+        data = release_file("macos", name)
+        if not data:
+            raise Fail(f"cannot download {name} from the project's releases (tag macos): no network, "
+                       "or CI has not published it")
+        extract(data, name, names)
+    else:
+        url, sha, fallback = FFMPEG[PLAT]
+        try:
+            extract(fetch(url, sha), url, names)
+        except urllib.error.HTTPError as e:      # the dated build was deleted upstream
+            say(f"{url}: {e.code}; taking the current 8.1 build")
+            extract(fetch(fallback), fallback, names)
     if not has_rubberband():
         raise Fail("ffmpeg has no rubberband filter")
 
@@ -834,6 +858,9 @@ def install_arm_stems(spy: str) -> None:
 
 
 def setup_stems(cloud: bool) -> None:
+    if PLAT == "macos-x64" and not cloud:
+        raise Fail("there is no torch for Intel Macs: separate elsewhere (lls setup --cloud, then "
+                   "--separate-at FOLDER or LLS_SEPARATE_CMD)")
     sep, spy = os.path.join(LOCAL, "venv-sep"), venv_python("venv-sep")
     fresh = not os.path.isfile(spy)
     if fresh:
@@ -842,6 +869,8 @@ def setup_stems(cloud: bool) -> None:
         uv("pip", "install", "-q", "--python", spy, *STEMS_CLOUD)
         return
     variant, why = torch_variant()
+    if PLAT == "macos-arm64":
+        variant = "mps"                  # the only Mac wheel, whatever LLS_TORCH says
     say(f"torch {variant} ({why})")
     # CUDA and the CPU wheel share one package set; AMD and Intel another (no onnxruntime-gpu,
     # no triton-windows: it would shadow their own Triton): a switch builds the venv again
@@ -862,6 +891,8 @@ def setup_stems(cloud: bool) -> None:
         uv("venv", "-q", "--python", SEP_PY, sep)
     if variant.startswith("amd-"):
         torch_req, index = AMD_WIN_TORCH, f"{AMD_INDEX}{variant[4:]}/"
+    elif variant == "mps":   # macOS: the plain wheel has MPS, no local version
+        torch_req, index = STEMS_TORCH, TORCH_INDEX + "cpu"
     else:   # the exact local version: another variant (new GPU or driver) switches wheel
         torch_req, index = f"{STEMS_TORCH}+{variant}", TORCH_INDEX + variant
     uv("pip", "install", "-q", "--python", spy, torch_req, "--index-url", index)
@@ -937,12 +968,15 @@ def check() -> int:
         gpu = out(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"])
     else:
         found = gpus()
-        gpu = "? (probe failed)" if found is None else ", ".join(f"{v} {n or d}" for v, d, n in found) or "none"
+        gpu = ("? (probe failed)" if found is None else
+               ", ".join(n if v == "apple" else f"{v} {n or d}" for v, d, n in found) or "none")
     print(f"gpu         : {gpu}")
     sep = "missing"
     if os.path.isfile(spy):
         torch_ver = ("import torch; x = getattr(torch, 'xpu', None); print('torch', torch.__version__, "
                      "'cuda', torch.cuda.is_available(), 'xpu', bool(x and x.is_available()))")
+        if PLAT.startswith("macos"):
+            torch_ver = "import torch; print('torch', torch.__version__, 'mps', torch.backends.mps.is_available())"
         sep = out([spy, "-c", torch_ver])
         if sep == "error":
             sep = "no torch (cloud helper)" if mode() == "cloud" else "broken (lls setup --stems)"
@@ -1106,7 +1140,7 @@ def gui(args: list[str]) -> int:
     if args == ["--get"]:
         return 0
     rc = subprocess.call([exe], env={**run_env(), "LLS_ROOT": ROOT})
-    if rc == 127 and not WIN:
+    if rc == 127 and PLAT.startswith("linux"):
         raise Fail("the window needs the libraries libxkbcommon, libxkbcommon-x11 and libxcb of your system")
     return rc
 

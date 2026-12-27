@@ -616,7 +616,7 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                     if device.type == "cpu" or "out of memory" not in str(oom).lower():
                         raise
                 # the retries: out of the except, its traceback holds GPU memory
-                if (y is None and device.type in ("cuda", "xpu")
+                if (y is None and device.type in ("cuda", "xpu", "mps")
                         and _split_transformers(inst, torch)):
                     print("GPU out of memory: separating in smaller parts",
                           file=sys.stderr, flush=True)
@@ -682,6 +682,8 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         torch.cuda.empty_cache()
     elif hasattr(torch, "xpu") and torch.xpu.is_available():
         torch.xpu.empty_cache()
+    elif torch.backends.mps.is_available():
+        torch.mps.empty_cache()
     release()
     say("vocals")
     if k is not None and loaded == mid and cacheable:
@@ -779,6 +781,8 @@ def _model_to_cpu(inst, torch):
         torch.cuda.empty_cache()
     elif hasattr(torch, "xpu") and torch.xpu.is_available():
         torch.xpu.empty_cache()
+    elif torch.backends.mps.is_available():
+        torch.mps.empty_cache()
     torch.set_num_threads(_CPU_THREADS or os.cpu_count() or 4)   # the CPU does the work now
     return cpu
 

@@ -288,6 +288,8 @@ pub fn platform() -> &'static str {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("windows", "aarch64") => "windows-arm64",
         ("windows", _) => "windows-x64",
+        ("macos", "aarch64") => "macos-arm64",
+        ("macos", _) => "macos-x64",
         (_, "aarch64") => "linux-arm64",
         _ => "linux-x64",
     }
@@ -408,11 +410,13 @@ pub fn resolved(p: &str) -> PathBuf {
     l
 }
 
-/// Two paths name the same file (on Windows without regard to case or slash direction).
+/// Two paths name the same file (on Windows without regard to case or slash direction, on macOS to case).
 pub fn same_path(a: &str, b: &str) -> bool {
     let (a, b) = (resolved(a).to_string_lossy().into_owned(), resolved(b).to_string_lossy().into_owned());
     if cfg!(windows) {
         a.replace('/', "\\").to_lowercase() == b.replace('/', "\\").to_lowercase()
+    } else if cfg!(target_os = "macos") {
+        a.to_lowercase() == b.to_lowercase()
     } else {
         a == b
     }

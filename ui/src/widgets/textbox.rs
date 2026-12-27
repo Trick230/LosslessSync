@@ -83,6 +83,25 @@ pub fn bind_keys(cx: &mut App) {
         k!("ctrl-y", Redo),
         k!("ctrl-shift-z", Redo),
     ]);
+    #[cfg(target_os = "macos")]
+    cx.bind_keys([
+        k!("alt-left", WordLeft),
+        k!("alt-right", WordRight),
+        k!("alt-shift-left", SelectWordLeft),
+        k!("alt-shift-right", SelectWordRight),
+        k!("cmd-left", Home),
+        k!("cmd-right", End),
+        k!("cmd-shift-left", SelectHome),
+        k!("cmd-shift-right", SelectEnd),
+        k!("alt-backspace", DeleteWordBack),
+        k!("alt-delete", DeleteWordForward),
+        k!("cmd-a", SelectAll),
+        k!("cmd-c", Copy),
+        k!("cmd-x", Cut),
+        k!("cmd-v", Paste),
+        k!("cmd-z", Undo),
+        k!("cmd-shift-z", Redo),
+    ]);
 }
 
 /// What a text box tells its owner.

@@ -11,6 +11,8 @@ fn main() {
         "-Wl,-Bstatic -lstdc++ -lgcc -lgcc_eh -lwinpthread -Wl,-Bdynamic -lmingwex -lmsvcrt -lkernel32"
     } else if gnu {
         "-lstdc++"
+    } else if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
+        "-lc++"
     } else {
         return;
     };

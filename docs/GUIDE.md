@@ -14,20 +14,21 @@ pipeline step by step, the report and the test suite.
 
 ## Setup details
 
-Nothing to install by hand. `lls` (Linux) and `lls.cmd` (Windows) at the repo root
+Nothing to install by hand. `lls` (Linux, macOS) and `lls.cmd` (Windows) at the repo root
 download everything into `.lls/` inside the project, with pinned versions and checksums:
 uv, Python, the venv (`uv.lock`), a static ffmpeg with `librubberband` and `lls-dsp` (the
 native kernels, prebuilt by CI for each version of `dsp/` and downloaded from this
 repository's releases; for changed sources, built with `cargo` after `lls setup --dev`). Nothing goes outside the folder, and no system variable or `PATH` is changed, so a
 copied or moved folder works as it is (the venvs are rebuilt from the cache on the next
-`lls`). Windows x64 and ARM64, Linux x64 and arm64; not macOS (there is no static ffmpeg
-with `librubberband` for Apple Silicon).
+`lls`). Windows x64 and ARM64, Linux x64 and arm64, macOS 12 or later (Apple Silicon and
+Intel; its ffmpeg is built by this repository's CI).
 
 - Optional, `lls setup --stems`: a second Python (3.11) with torch for this machine's GPU,
   `audio-separator` and `python-stretch` in `.lls/<platform>/venv-sep`, plus the separation
   model in `.lls/models` (3-5 GB), for `--keep-engine stems`. The torch build follows the GPU:
   NVIDIA (CUDA), AMD (ROCm: Linux, or AMD's Windows wheels for Radeon RX 6000/7000/9000 and
-  Ryzen AI iGPUs), Intel Arc and Core Ultra iGPUs (XPU). Without one of these the
+  Ryzen AI iGPUs), Intel Arc and Core Ultra iGPUs (XPU), Apple Silicon's GPU (MPS; macOS 14
+  or later). Intel Macs cannot separate here (there is no torch for them). Without one of these the
   separation runs on the CPU: 4 to 10 times the length of the audio on 4 cores (Windows
   ARM64 is the slow end). It can also run elsewhere
   ([Servers and clouds](#servers-and-clouds)). Only NVIDIA has been measured.
@@ -59,7 +60,7 @@ with `librubberband` for Apple Silicon).
 
 ## Servers and clouds
 
-The command line does all that the window does, so it runs on any Linux or Windows machine, with no
+The command line does all that the window does, so it runs on any Linux, Windows or macOS machine, with no
 account and nothing else set up. On a Linux VM (Google Cloud, AWS, your own):
 
 ```sh
@@ -135,7 +136,7 @@ On the other side `gpu/separate.py IN_DIR OUT_DIR` does it with the same model a
 
 ## Command line
 
-The same on Windows (`lls`, from the folder) and Linux (`./lls`), and all that the window does:
+The same on Windows (`lls`, from the folder), Linux and macOS (`./lls`), and all that the window does:
 
 | Command | What it does |
 | --- | --- |
@@ -181,7 +182,7 @@ float, the last for WAV only), the sample rate (the dub's, 44.1, 48 or 96 kHz), 
 (enabled only with the stems engine) and, for a folder, the number of episodes at the same time.
 Files can be dropped on the window (folders, in folder mode): on the Reference or Dub row they go
 there, elsewhere they fill the ones of the two that are still empty, the reference first.
-Ctrl+Enter is Sync; it never cancels.
+Ctrl+Enter (Cmd+Enter on macOS) is Sync; it never cancels.
 Video files work directly: when the reference or the dub has two or more audio tracks, an
 Audio track list appears under its path (one episode only); Automatic, the default, names the
 track the sync will pick, or choose another (`--ref-track` / `--src-track`). 
@@ -221,7 +222,7 @@ On Linux the window needs the system's libxkbcommon, libxkbcommon-x11 and libxcb
 every desktop, and a glibc of 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36).
 
 `lls ui-build` (after `lls setup --dev`) builds it here, for changed sources, and `lls ui-build test`
-runs its tests. That needs a C compiler (`cc`) on Linux and Visual Studio's build tools on Windows ARM64.
+runs its tests. That needs a C compiler (`cc`) on Linux, Xcode on macOS and Visual Studio's build tools on Windows ARM64.
 
 ## Batch mode
 

@@ -28,8 +28,12 @@ jobs:
           - {os: ubuntu-22.04-arm, lls: ./lls, plat: linux-arm64}
           - {os: windows-latest, lls: ./lls.cmd, plat: windows-x64, exe: .exe}
           - {os: windows-11-arm, lls: ./lls.cmd, plat: windows-arm64, exe: .exe}
+          - {os: macos-15, lls: ./lls, plat: macos-arm64}
+          - {os: macos-15-intel, lls: ./lls, plat: macos-x64}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     defaults:
       run:
         shell: pwsh
@@ -95,6 +99,18 @@ jobs:
           import -window root shot/window.png
           xdotool search --name LosslessSync
           kill $p
+      - name: it opens (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p shot
+          chmod +x dist/*
+          export LLS_ROOT="$PWD"
+          "dist/${{ steps.id.outputs.asset }}" > shot/log.txt 2>&1 & p=$!
+          sleep 10
+          kill -0 $p || { cat shot/log.txt; exit 1; }
+          screencapture -x shot/window.png || true   # the runner may not allow it
+          kill $p
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
         if: always()
         with:
@@ -132,6 +148,8 @@ jobs:
         include:
           - {os: ubuntu-latest, lls: ./lls}
           - {os: windows-latest, lls: ./lls.cmd}
+          - {os: macos-15, lls: ./lls}
+          - {os: macos-15-intel, lls: ./lls}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults:

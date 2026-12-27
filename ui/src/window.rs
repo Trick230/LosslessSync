@@ -28,6 +28,8 @@ mod episodes;
 actions!(lls_ui, [Tab, TabPrev]);
 #[cfg(feature = "drive")]
 actions!(lls_ui_drive, [ToggleEngine]);
+#[cfg(target_os = "macos")]
+actions!(lls_ui_mac, [Quit]);
 
 /// Set when the window could not be opened: the process then exits non-zero.
 static FAILED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1359,6 +1361,13 @@ pub fn run(hidden: bool) {
         widgets::bind_keys(cx);
         #[cfg(feature = "drive")]
         cx.bind_keys([KeyBinding::new("ctrl-e", ToggleEngine, None)]);
+        #[cfg(target_os = "macos")]
+        {
+            cx.on_action(|_: &Quit, cx| cx.quit());
+            cx.bind_keys([KeyBinding::new("cmd-q", Quit, None), KeyBinding::new("cmd-w", Quit, None)]);
+            let quit = gpui::MenuItem::action("Quit LosslessSync", Quit);
+            cx.set_menus([gpui::Menu { name: "LosslessSync".into(), items: vec![quit], disabled: false }]);
+        }
         cx.on_window_closed(|cx, _| {
             if cx.windows().is_empty() {
                 cx.quit();
@@ -1397,15 +1406,23 @@ pub fn run(hidden: bool) {
                 // Runs on every quit. At logoff gpui exits the process right after it, so run() never returns and
                 // the windows still exist: save, stop the sync and wait for its temp folder to go. After a normal
                 // close there is no window left: it was saved in on_window_should_close and the code after run() waits.
+                // On macOS run() never returns (NSApp terminate), so the sync of a closed window is stopped here too.
                 let (quit_view, quit_slot) = (view.clone(), slot);
                 cx.on_app_quit(move |cx| {
-                    if !cx.windows().is_empty() {
-                        quit_view.read(cx).save();
-                        quit_view.read(cx).list_stamp.store(u64::MAX, Ordering::SeqCst);
+                    let open = !cx.windows().is_empty();
+                    if open {
+                        quit_view.update(cx, |t, _| {
+                            t.options.dub_edited(&t.dub_base); // a typed dub, settled as a close does
+                            t.save();
+                            t.list_stamp.store(u64::MAX, Ordering::SeqCst);
+                        });
+                    }
+                    if open || cfg!(target_os = "macos") {
                         run::wait_listing();
                         let live = quit_slot.lock().unwrap().clone();
                         if let Some(r) = live {
-                            run::shutdown(&r, Duration::from_secs(3));
+                            // macOS sets no limit, and the hard kill comes after 5 s
+                            run::shutdown(&r, Duration::from_secs(if cfg!(target_os = "macos") { 10 } else { 3 }));
                         }
                     }
                     async {}
@@ -1451,6 +1468,9 @@ pub fn run(hidden: bool) {
         cx.spawn(async move |cx| {
             if let Err(e) = open.await {
                 eprintln!("cannot open the window: {e:#}");
+                if cfg!(target_os = "macos") {
+                    std::process::exit(1); // run() never returns there
+                }
                 FAILED.store(true, std::sync::atomic::Ordering::Relaxed);
                 cx.update(|cx| cx.quit());
             }

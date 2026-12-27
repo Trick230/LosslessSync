@@ -31,13 +31,18 @@ jobs:
   # already there is not rebuilt) and released, where `lls setup` gets it
   dsp:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - {os: ubuntu-latest, lls: ./lls, v3: true}
           - {os: ubuntu-24.04-arm, lls: ./lls}
           - {os: windows-latest, lls: ./lls.cmd, v3: true}
           - {os: windows-11-arm, lls: ./lls.cmd}
+          - {os: macos-15, lls: ./lls}
+          - {os: macos-15-intel, lls: ./lls, v3: true}
     runs-on: ${{ matrix.os }}
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
     outputs:
       tag: ${{ steps.id.outputs.tag }}
       hash: ${{ steps.id.outputs.hash }}
@@ -64,6 +69,10 @@ jobs:
       - name: libclang (Linux)
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
         run: sudo apt-get install -y -q libclang-dev
+      - name: libclang (macOS)
+        if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'macOS'
+        shell: bash
+        run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
       - name: toolchain (Windows ARM)
         if: steps.cache.outputs.cache-hit != 'true' && matrix.os == 'windows-11-arm'
         run: |
@@ -140,6 +149,8 @@ jobs:
           - {os: ubuntu-24.04-arm, lls: ./lls}
           - {os: windows-latest, lls: ./lls.cmd}
           - {os: windows-11-arm, lls: ./lls.cmd}
+          - {os: macos-15, lls: ./lls}
+          - {os: macos-15-intel, lls: ./lls}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:

@@ -1,0 +1,31 @@
+# The stems Python on Apple Silicon (MPS), by hand: a synthetic case synced with the voice separated.
+name: macos-stems
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stems:
+    runs-on: macos-15
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - name: setup
+        run: ./lls setup --pc --stems
+      - name: sync with the voice separated
+        run: |
+          ./lls py tools/make_synth.py test_out/mac --variant pal
+          ff=.lls/macos-arm64/bin/ffmpeg
+          "$ff" -v error -i test_out/mac/ref.mka -t 220 -c:a flac test_out/mac/ref_short.mka
+          "$ff" -v error -i test_out/mac/tv.ts -t 220 -c:a flac test_out/mac/tv_short.mka
+          ./lls sync --ref test_out/mac/ref_short.mka --src test_out/mac/tv_short.mka -o test_out/mac/out.flac \
+            --report test_out/mac/report.json --pitch keep --keep-engine stems --stem-cache 0
+          jq .keep_pitch test_out/mac/report.json
+          jq -e '.keep_pitch.engine == "stems" and .verify.p95_abs_ms < 5' test_out/mac/report.json

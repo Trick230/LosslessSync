@@ -146,9 +146,10 @@ def open_file(path: str) -> bool:
         if sys.platform == "win32":
             os.startfile(path)
             return True
-        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        mac = sys.platform == "darwin"
+        if not (mac or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             return False
-        subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        subprocess.Popen(["open" if mac else "xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                          start_new_session=True)
         return True
     except OSError:
