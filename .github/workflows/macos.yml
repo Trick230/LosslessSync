@@ -23,6 +23,8 @@ env:
   OPUS: 1.6.1
   OPUS_SHA: 6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
   X264: b35605ace3ddf7c1a5d67a2eb553f034aef41d55   # a git commit
+  NASM: "3.02"
+  NASM_SHA: 87336eba53b4acfe917424ab5d500d2b0054d9f5148d35c2273ccf2cfb712f0d
 
 jobs:
   ffmpeg:
@@ -42,8 +44,18 @@ jobs:
     steps:
       - name: tools
         run: |
-          brew install -q meson ninja nasm
-          command -v pkg-config || brew install -q pkgconf
+          # not brew: on Intel it has no bottles for some of these and builds them for ages
+          python3 -m venv tools && tools/bin/pip install -q meson==1.13.1 ninja==1.13.2
+          echo "$PWD/tools/bin" >> "$GITHUB_PATH"
+          command -v pkg-config
+      - name: nasm   # for x264 on Intel
+        if: matrix.plat == 'macos-x64'
+        run: |
+          curl -fsSL --retry 3 -o nasm.tar.xz "https://www.nasm.us/pub/nasm/releasebuilds/$NASM/nasm-$NASM.tar.xz"
+          echo "$NASM_SHA  nasm.tar.xz" | shasum -a 256 -c -
+          tar -xf nasm.tar.xz && cd "nasm-$NASM"
+          ./configure -q && make -s -j"$(sysctl -n hw.ncpu)" nasm
+          cp nasm ../tools/bin/
       - name: sources
         run: |
           mkdir src && cd src
