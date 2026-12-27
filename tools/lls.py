@@ -8,7 +8,7 @@
     lls cache                                      the separated voices kept on disk
     lls worker FOLDER                              separate the voices for other machines
     lls rclone config                              storages for REMOTE:path folders (any rclone command)
-    lls gui [--tk]                                 the window
+    lls gui                                        the window
 
     lls setup [--stems] [--dev] [--cloud | --pc]   install or repair (repeatable)
     lls check                                      what is there
@@ -127,8 +127,8 @@ SOXR = "soxr==1.1.0"
 SOXR_SDIST = ("https://files.pythonhosted.org/packages/ed/11/27cebce4a108f77afea7c80545115536b45e3f11ebfb914f638fdd9ba847/"
               "soxr-1.1.0.tar.gz", "9f228ae21c78fa9359ca98d8a5e8e91f30639e438e574133dace62c5b5309e44")
 RELEASES = f"{GH}/Trick230/LosslessSync/releases/download"   # CI's builds: a tag dsp-<hash> per
-                                # version of dsp/, and ARM_TAG for Windows ARM's window and soxr
-ARM_TAG = "windows-arm"
+                                # version of dsp/, UI_TAG for the window, ARM_TAG for Windows ARM's soxr
+ARM_TAG, UI_TAG = "windows-arm", "window"
 STEMS_CLOUD = (["numpy", "soundfile==0.14.0"] if ARM_WIN else   # soxr: local separation only
                ["numpy", "python-stretch==0.3.1", "soundfile==0.14.0", SOXR])
 RUFF, MYPY = "ruff==0.17.6", "mypy==2.4.1"   # `lls lint`; settings in pyproject.toml
@@ -900,8 +900,6 @@ def setup(args: list[str]) -> int:
     if "--dev" in args:
         steps.append(("rust", setup_rust))
     steps.append(("lls-dsp", build_dsp if "--dev" in args else setup_dsp))
-    if ARM_WIN:
-        steps.append(("native window", setup_ui))
     if "--stems" in args or cloud:
         steps.append(("stems python", lambda: setup_stems(cloud)))
     if "--dev" in args and PLAT == "windows-x64":   # last, so its failure blocks nothing; not part of
@@ -949,6 +947,7 @@ def check() -> int:
         if sep == "error":
             sep = "no torch (cloud helper)" if mode() == "cloud" else "broken (lls setup --stems)"
     print(f"stems python: {sep}")
+    print(f"window      : {ok(ui_exe())}{'' if ui_stamp() == ui_asset() or not ui_exe() else ' (older: lls gui)'}")
     print(f"cargo       : {cargo() or 'no'}")
     models = (", ".join(sorted(f for f in os.listdir(MODELS) if not f.startswith(".")))
               if os.path.isdir(MODELS) else "none")
@@ -1016,7 +1015,7 @@ def ui_exe() -> str | None:
 
 
 def ui_asset() -> str:
-    """The CI build of the window for these ui/ sources (Windows ARM), named by their hash
+    """The CI build of the window for these ui/ sources, named by their hash
     (line endings normalised)."""
     h = hashlib.sha256()
     d = os.path.join(ROOT, "ui")
@@ -1028,24 +1027,38 @@ def ui_asset() -> str:
     return f"lls-ui-{PLAT}-{h.hexdigest()[:12]}{EXE}"
 
 
-def setup_ui() -> None:
-    """Windows ARM: the native window from the project's releases, as its build needs Visual
-    Studio there. Without it `lls gui` opens the one already in bin/, else the Tk one."""
-    kind = os.path.join(BIN, "lls-ui.kind")
-    asset = ui_asset()
+def ui_stamp() -> str:
+    """The ui/ sources (ui_asset) the window in bin/ was built from."""
     try:
-        with open(kind) as f:
-            if f.read().split() == ["gpui", asset] and ui_exe():
-                return
+        with open(os.path.join(BIN, "lls-ui.kind")) as f:
+            return (f.read().split() + ["", ""])[1]
     except OSError:
-        pass
-    data = release_file(ARM_TAG, asset)
-    if not data:
-        say("no prebuilt window for these ui/ sources (lls setup --dev, then lls ui-build, builds it)")
-        return
-    write_exe(os.path.join(BIN, "lls-ui" + EXE), data)
-    with open(kind, "w") as f:
-        f.write(f"gpui\n{asset}\n")
+        return ""
+
+
+def setup_ui() -> str:
+    """The native window of these ui/ sources from the project's releases, unless it is here. When
+    they have none (changed sources, no network) the one in bin/ stays."""
+    asset, exe = ui_asset(), ui_exe()
+    if exe and ui_stamp() == asset:
+        return exe
+    say("the window")
+    data = release_file(UI_TAG, asset)
+    if data:
+        exe = os.path.join(BIN, "lls-ui" + EXE)
+        os.makedirs(BIN, exist_ok=True)
+        try:
+            write_exe(exe, data)
+        except OSError as e:
+            raise Fail(f"cannot replace {exe} ({e}): close the LosslessSync window and run this again") from e
+        with open(os.path.join(BIN, "lls-ui.kind"), "w") as f:
+            f.write(f"gpui\n{asset}\n")
+    elif not exe:
+        raise Fail("cannot download the window: no network, or ui/ was changed here (lls setup --dev, then lls "
+                   "ui-build, builds it). The command line does the same: lls help")
+    else:
+        say("no newer window to download: opening the one that is here")
+    return exe
 
 
 def ui_build(args: list[str]) -> int:
@@ -1078,7 +1091,7 @@ def ui_build(args: list[str]) -> int:
                     os.remove(dst + ".new")
                 raise Fail(f"cannot replace {dst} ({e}): close the LosslessSync window and run this again") from e
             with open(os.path.join(BIN, "lls-ui.kind"), "w") as f:
-                f.write("gpui\n")
+                f.write(f"gpui\n{ui_asset()}\n")
             say(f"native window: {dst}")
         else:
             say(f"extra options: bin/ left alone, the build is {built}")
@@ -1086,13 +1099,14 @@ def ui_build(args: list[str]) -> int:
 
 
 def gui(args: list[str]) -> int:
-    """The native window when it is built (`lls ui-build`), else the Tk one; `--tk` forces Tk."""
-    exe = None if "--tk" in args else ui_exe()
-    if exe:
-        return subprocess.call([exe], env={**run_env(), "LLS_ROOT": ROOT})
-    if "--tk" not in args:
-        say("the native window is not built (lls setup --dev, then lls ui-build): opening the Tk one")
-    return python(["-c", "from losslesssync.app.gui import main; main()"])
+    """Opens the window, downloaded the first time (--get: only that)."""
+    exe = setup_ui()
+    if args == ["--get"]:
+        return 0
+    rc = subprocess.call([exe], env={**run_env(), "LLS_ROOT": ROOT})
+    if rc == 127 and not WIN:
+        raise Fail("the window needs the libraries libxkbcommon, libxkbcommon-x11 and libxcb of your system")
+    return rc
 
 
 def python(args: list[str]) -> int:

@@ -125,7 +125,7 @@ def _review(args, folder: str, outs: Folder | None):
 
 def cmd_config(args):
     if args.changes == ["reset"]:
-        config.save(config.DEFAULTS)
+        config.save(config.standard(config.stems_ready()))
     elif args.changes:
         pairs = [c.partition("=") for c in args.changes]
         if any(not eq for _, eq, _ in pairs):
@@ -324,7 +324,8 @@ def add_common(s):
                         "keep = cut on the resampled source, render it time-stretched "
                         "keeping the original (PAL) pitch")
     g.add_argument("--fill", default="silence", choices=["silence", "ref", "me"],
-                   help="what to put where the source has no matching content: silence, "
+                   help="what to put where the source has no matching content (default: me when the voices "
+                        "can be separated here, see lls setup --stems, else silence): silence, "
                         "ref (the reference as it is, dialogue included) or me (the "
                         "reference without its vocals: music and effects; separates only "
                         "around the gaps, needs the helper Python or a cloud GPU); the "
@@ -416,9 +417,8 @@ USAGE = """\
   config    the options you want every time (the window has the same)
   cache     the separated voices kept on disk
   worker    separate the voices for other machines (the one with the GPU)
-  gui       the window
 
-`lls COMMAND --help` for the options of one; `lls help` for setup and development."""
+`lls gui` opens the window. `lls COMMAND --help` for the options of one; `lls help` for setup and development."""
 PLAIN: dict[str, object] = {}     # the shared options' own defaults, before the saved ones
 
 
@@ -531,19 +531,20 @@ def main(argv=None):
     ok = sub.add_parser("accept", description="Mark synced episodes as listened to.")
     ok.add_argument("reports", nargs="+", help="their JSON reports")
     ok.set_defaults(fn=cmd_accept)
-    w = sub.add_parser("gui", description="Open the window.")
-    w.set_defaults(fn=lambda a: __import__("losslesssync.app.gui", fromlist=["main"]).main())
 
     argv = sys.argv[1:] if argv is None else argv
     try:
         saved: dict[str, object] = {}
         # the launcher asks for them; a front end (--progress) says all it wants itself
         if os.environ.get("LLS_CONFIG") and argv[:1] in (["sync"], ["batch"]) and "--progress" not in argv:
-            saved = config.defaults(config.load()) if os.path.isfile(config.path()) else {}
+            ready = config.stems_ready() or any(a.startswith("--separate-at") for a in argv)
             parser = s if argv[0] == "sync" else b
-            PLAIN.update({k: parser.get_default(k) for k in saved})
-            saved = {k: v for k, v in saved.items() if parser.get_default(k) is not None or k in _NONE}
-            parser.set_defaults(**saved)
+            std, mine = (config.defaults(x) for x in (config.standard(ready), config.load()))
+            std, mine = ({k: v for k, v in x.items() if k in _NONE or parser.get_default(k) is not None}
+                         for x in (std, mine))
+            PLAIN.update(std)
+            parser.set_defaults(**{**std, **mine})
+            saved = mine
         args = p.parse_args(argv, argparse.Namespace(saved=saved))
         args.fn(args)
     except (media.MediaError, StorageError) as e:

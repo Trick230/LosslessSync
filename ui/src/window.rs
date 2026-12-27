@@ -1349,8 +1349,8 @@ impl Render for MainWindow {
 pub fn run(hidden: bool) {
     HIDDEN.store(hidden, std::sync::atomic::Ordering::Relaxed);
     let root = core::repo_root();
-    let (file, options) = SettingsFile::load(core::settings_path(&root));
     let stems_ready = core::stems_ready(&root);
+    let (file, options) = SettingsFile::load(core::settings_path(&root), stems_ready);
     let slot: Slot = Arc::default();
     let after = slot.clone();
     application().run(move |cx: &mut App| {

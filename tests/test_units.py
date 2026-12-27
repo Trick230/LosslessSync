@@ -1000,6 +1000,12 @@ class SavedOptions(unittest.TestCase):
             cli.main(["batch", "--ref-dir", "r", "--out-dir", "o", *argv])
         return b.call_args
 
+    def test_nothing_saved(self):
+        for ready, want in ((True, ("me", "stems")), (False, ("silence", "signalsmith"))):
+            with mock.patch.object(config, "stems_ready", return_value=ready):
+                o = self.run_batch().args[3]
+            self.assertEqual((o.fill, o.keep_engine, o.pitch, o.speed), (*want, "auto", "auto"))
+
     def test_command_line_wins(self):
         self.write("missing=0\njobs=3\nformat=0\nbit-depth=2\nsettings=4\n")
         c = self.run_batch()

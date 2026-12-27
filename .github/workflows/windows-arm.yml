@@ -1,7 +1,6 @@
-# Windows ARM's own builds, for what needs Visual Studio there: the native window and the soxr
-# wheel of the stems Python, released (tag windows-arm), where `lls setup` gets
-# them. Both are tried on the runner first: the window opens, and a synthetic case is synced
-# with the voice separated on the CPU.
+# The soxr wheel of the stems Python on Windows ARM, which PyPI does not have: built with Visual
+# Studio, tried on a synthetic case synced with the voice separated on the CPU, and released (tag
+# windows-arm), where `lls setup --stems` gets it.
 name: windows-arm
 on:
   push:
@@ -9,7 +8,6 @@ on:
     paths:
       - .github/workflows/windows-arm.yml
       - tools/lls.py
-      - ui/**
       - losslesssync/stretch/ext.py
   workflow_dispatch:
 
@@ -21,65 +19,6 @@ permissions:
   contents: read
 
 jobs:
-  window:
-    runs-on: windows-11-arm
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
-        with:
-          persist-credentials: false
-      - id: id
-        run: |
-          $asset = "$(./lls.cmd ui-asset)"
-          if ($asset -notmatch '^lls-ui-windows-arm64-[0-9a-f]{12}\.exe$') { throw "lls ui-asset failed" }
-          "asset=$asset" >> $env:GITHUB_OUTPUT
-      - id: cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
-        with:
-          path: dist/
-          key: ${{ steps.id.outputs.asset }}
-      - name: build and test
-        if: steps.cache.outputs.cache-hit != 'true'
-        run: |
-          ./lls.cmd setup-rust
-          if ($LASTEXITCODE) { exit 1 }
-          ./lls.cmd ui-build test
-          if ($LASTEXITCODE) { exit 1 }
-          ./lls.cmd ui-build
-          if ($LASTEXITCODE) { exit 1 }
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item .lls/windows-arm64/bin/lls-ui.exe "dist/${{ steps.id.outputs.asset }}"
-      - name: it opens
-        run: |
-          $env:LLS_ROOT = "$PWD"
-          $p = Start-Process "dist/${{ steps.id.outputs.asset }}" -PassThru
-          Start-Sleep 10
-          $p.Refresh()
-          if ($p.HasExited) { throw "the window closed by itself ($($p.ExitCode))" }
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
-          New-Item -ItemType Directory -Force shot | Out-Null
-          $img.Save("$PWD/shot/window.png")
-          "window: '$($p.MainWindowTitle)' handle $($p.MainWindowHandle)"
-          $found = $p.MainWindowHandle -ne 0
-          Stop-Process $p
-          if (-not $found) { throw "no window" }
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
-        if: always()
-        with:
-          name: window-shot
-          path: shot/
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
-        with:
-          name: arm-window
-          path: dist/
-
   stems:
     runs-on: windows-11-arm
     timeout-minutes: 90
@@ -111,9 +50,8 @@ jobs:
           name: arm-soxr
           path: .lls/windows-arm64/cache/wheels/*.whl
 
-  # both to the release `lls setup` gets them from; their names tell their versions apart
   release:
-    needs: [window, stems]
+    needs: stems
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions: {contents: write, actions: read}
@@ -122,10 +60,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - run: |
-          gh run download "$GITHUB_RUN_ID" -n arm-window -n arm-soxr -D dl
-          mkdir dist && find dl -type f \( -name 'lls-ui-*.exe' -o -name 'soxr-*.whl' \) -exec mv {} dist/ \;
+          gh run download "$GITHUB_RUN_ID" -n arm-soxr -D dl
+          mkdir dist && find dl -type f -name 'soxr-*.whl' -exec mv {} dist/ \;
           cd dist
           for f in *; do sha256sum "$f" > "$f.sha256"; done
           gh release view windows-arm >/dev/null 2>&1 || gh release create windows-arm --latest=false \
-            --title "Windows ARM builds" --notes "The window (ui/) and the soxr 1.1.0 wheel (LGPL 2.1, unmodified; source: https://pypi.org/project/soxr/1.1.0/#files), built by CI. \`lls setup\` downloads them by itself."
+            --title "Windows ARM builds" --notes "The soxr 1.1.0 wheel (LGPL 2.1, unmodified; source: https://pypi.org/project/soxr/1.1.0/#files), built by CI. \`lls setup\` downloads it by itself."
           gh release upload windows-arm ./* --clobber

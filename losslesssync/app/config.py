@@ -5,7 +5,7 @@ import os
 from collections.abc import Callable
 from fractions import Fraction
 
-from .. import LLS
+from .. import LLS, dotenv, venv_python
 from ..audio.media import MediaError
 
 VERSION = "4"   # of the file's format (ui/src/core.rs); an older one is the window's to migrate
@@ -14,7 +14,7 @@ ONOFF = ("off", "on")
 
 # name: (key in the file, its values in the file's order, what it is)
 CHOICES: dict[str, tuple[str, tuple[str, ...], str]] = {
-    "pitch": ("pitch", ("keep", "resample"), "the dub's pitch: as broadcast, or restored"),
+    "pitch": ("pitch", ("keep", "auto"), "the dub's pitch: as broadcast, or restored (auto)"),
     "engine": ("engine", ("stems", "signalsmith", "wsola", "rubberband"), "what stretches a kept pitch"),
     "fill": ("missing", ("me", "ref", "silence"), "missing parts: the reference's music and effects, all, silence"),
     "ref-speed": ("ref-speed", ("auto", *RATES), "the reference's frame rate"),
@@ -29,10 +29,24 @@ CHOICES: dict[str, tuple[str, tuple[str, ...], str]] = {
     "stem-cache": ("stem-cache-gb", (), "GB of separated voices to keep, 0 to keep none"),
     "theme": ("theme", ("system", "light", "dark"), "the window's"),
 }
-DEFAULTS = {"pitch": "resample", "engine": "stems", "fill": "me", "ref-speed": "auto", "dub-speed": "auto",
+DEFAULTS = {"pitch": "auto", "engine": "stems", "fill": "me", "ref-speed": "auto", "dub-speed": "auto",
             "format": "flac", "bit-depth": "24", "sample-rate": "dub", "loudness": "on", "enhance": "off",
             "verify-deep": "off", "jobs": "1", "stem-cache": "10", "theme": "system"}
 _BY_NAME = {"jobs", "loudness", "enhance", "verify-deep"}   # the file has the value itself, not its place
+
+
+def stems_ready() -> bool:
+    """Whether the voices can be separated: here (`lls setup --stems`), or elsewhere."""
+    ready = os.path.isfile(venv_python("venv-sep")) or bool(os.environ.get("LOSSLESSSYNC_EXT_PYTHON"))
+    if os.environ.get("LLS_ENV") == "cloud":
+        env = {**dotenv(), **os.environ}
+        return ready and bool(env.get("LLS_SEPARATE_AT") or env.get("LLS_SEPARATE_CMD"))
+    return ready
+
+
+def standard(ready: bool) -> dict[str, str]:
+    """What applies when nothing is saved, in the window too: the voices separated only where they can be."""
+    return DEFAULTS if ready else {**DEFAULTS, "engine": "signalsmith", "fill": "silence"}
 
 
 def path() -> str:
@@ -129,16 +143,17 @@ def defaults(saved: dict[str, str]) -> dict[str, object]:
     for name, v in saved.items():
         if name in to:
             out[to[name][0]] = to[name][1](v)
-    out["speed"] = _speed(saved)
+    if "ref-speed" in saved or "dub-speed" in saved:
+        out["speed"] = _speed(saved)
     return out
 
 
 def show() -> str:
-    saved = load()
+    now = {**standard(stems_ready()), **load()}
     w = max(map(len, CHOICES))
     out = []
     for name, (_, values, what) in CHOICES.items():
-        out.append(f"{name:<{w}}  {saved.get(name, DEFAULTS[name]):<11}  {what}")
+        out.append(f"{name:<{w}}  {now[name]:<11}  {what}")
         if values and values != ONOFF and name != "jobs":
             out.append(f"{'':<{w}}  {'':<11}  {', '.join(values)}")
     return "\n".join(out)

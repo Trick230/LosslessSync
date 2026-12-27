@@ -5,7 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 
-pub const PITCH: [&str; 2] = ["keep", "resample"];
+pub const PITCH: [&str; 2] = ["keep", "auto"]; // auto: restored, unless the broadcast already did it
 // engines by name (no silent fallback), so the window says what runs; index 0 is the default
 pub const ENGINE: [&str; 4] = ["stems", "signalsmith", "wsola", "rubberband"];
 /// Frame rates of the speed choices as exact fractions; index 0 is 23.976 (the window's 0 is Automatic).
@@ -214,8 +214,9 @@ pub struct SettingsFile {
 }
 
 impl SettingsFile {
-    /// Reads the file at `path`; none yet is fine (defaults). The options come back clamped.
-    pub fn load(path: PathBuf) -> (SettingsFile, Options) {
+    /// Reads the file at `path`; none yet is fine (defaults; without `stems`, the ones that need no
+    /// voice separated, as app/config.py's). The options come back clamped.
+    pub fn load(path: PathBuf, stems: bool) -> (SettingsFile, Options) {
         // a symlinked file is written through, not replaced by a plain one
         let path = std::fs::canonicalize(&path).unwrap_or(path);
         let (text, writable) = match std::fs::read_to_string(&path) {
@@ -231,6 +232,9 @@ impl SettingsFile {
             .filter_map(|l| l.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
             .collect();
         let mut o = Options::from_map(&map);
+        if !stems && !map.contains_key("settings") {
+            (o.engine, o.fill) = (1, 2);
+        }
         o.clamp();
         (SettingsFile { path, writable }, o)
     }
@@ -1267,7 +1271,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("s.txt");
         std::fs::write(&path, "format=0\nbit-depth=2\nsettings=4\n").unwrap();
-        assert_eq!(SettingsFile::load(path).1.bit_depth, 1);
+        assert_eq!(SettingsFile::load(path, true).1.bit_depth, 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -1276,7 +1280,7 @@ mod tests {
         let dir = std::env::temp_dir().join("lls_ui_test_roundtrip");
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("sub").join("s.txt");
-        let (file, first) = SettingsFile::load(path.clone());
+        let (file, first) = SettingsFile::load(path.clone(), true);
         assert_eq!(first, Options::default());
         let o = Options {
             mode: 1,
@@ -1306,7 +1310,10 @@ mod tests {
             theme: 2,
         };
         assert!(file.save(&o).unwrap());
-        assert_eq!(SettingsFile::load(path.clone()).1, o);
+        assert_eq!(SettingsFile::load(path.clone(), true).1, o);
+        assert_eq!(SettingsFile::load(path.clone(), false).1, o); // what is saved stays
+        let new = SettingsFile::load(path.with_extension("none"), false).1;
+        assert_eq!((new.engine, new.fill), (1, 2));
         // the temporary file is gone
         assert!(!dir.join("sub").join("s.txt.tmp").exists());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1320,14 +1327,14 @@ mod tests {
         // not UTF-8: read_to_string refuses it
         let path = dir.join("s.txt");
         std::fs::write(&path, b"mode=1\n\xff\xfe\n").unwrap();
-        let (file, o) = SettingsFile::load(path.clone());
+        let (file, o) = SettingsFile::load(path.clone(), true);
         assert_eq!(o, Options::default());
         assert!(!file.save(&Options { mode: 1, ..Options::default() }).unwrap());
         assert_eq!(std::fs::read(&path).unwrap(), b"mode=1\n\xff\xfe\n");
         // a folder where the file should be
         let as_dir = dir.join("d");
         std::fs::create_dir_all(&as_dir).unwrap();
-        let (file, _) = SettingsFile::load(as_dir.clone());
+        let (file, _) = SettingsFile::load(as_dir.clone(), true);
         assert!(!file.save(&Options::default()).unwrap());
         assert!(as_dir.is_dir());
         let _ = std::fs::remove_dir_all(&dir);
@@ -1342,7 +1349,7 @@ mod tests {
         let (real, link) = (dir.join("real.txt"), dir.join("link.txt"));
         std::fs::write(&real, "mode=1\nsettings=4\n").unwrap();
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        let (file, o) = SettingsFile::load(link.clone());
+        let (file, o) = SettingsFile::load(link.clone(), true);
         assert_eq!(o.mode, 1);
         assert!(file.save(&Options { mode: 0, ..o }).unwrap());
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
@@ -1358,7 +1365,7 @@ mod tests {
         let (r, s) = (abs(&p("ref.mka")), abs(&p("ep1.mkv")));
         let out = default_output(&s, "flac");
         let rep = format!("{}.html", Path::new(&out).with_extension("").display());
-        let want: Vec<String> = ["sync", "--ref", &r, "--src", &s, "-o", &out, "--report", &rep, "--progress", "--pitch", "resample", "--speed", "auto", "--fill", "me"]
+        let want: Vec<String> = ["sync", "--ref", &r, "--src", &s, "-o", &out, "--report", &rep, "--progress", "--pitch", "auto", "--speed", "auto", "--fill", "me"]
             .map(String::from)
             .into();
         assert_eq!(a, want);

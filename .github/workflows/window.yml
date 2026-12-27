@@ -1,0 +1,149 @@
+# The native window (ui/) for every platform, released (tag window) under the hash of its sources,
+# where `lls gui` gets it. Each build is opened on its runner first. One that is in the actions
+# cache is not built again.
+name: window
+on:
+  push:
+    branches: [master]
+    paths:
+      - .github/workflows/window.yml
+      - tools/lls.py
+      - ui/**
+  workflow_dispatch:
+
+concurrency:
+  group: window-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:   # the oldest Ubuntu there is: its glibc is the oldest the Linux builds run on
+          - {os: ubuntu-22.04, lls: ./lls, plat: linux-x64}
+          - {os: ubuntu-22.04-arm, lls: ./lls, plat: linux-arm64}
+          - {os: windows-latest, lls: ./lls.cmd, plat: windows-x64, exe: .exe}
+          - {os: windows-11-arm, lls: ./lls.cmd, plat: windows-arm64, exe: .exe}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - id: id
+        run: |
+          $asset = "$(${{ matrix.lls }} ui-asset)"
+          if ($asset -notmatch '^lls-ui-${{ matrix.plat }}-[0-9a-f]{12}(\.exe)?$') { throw "lls ui-asset failed" }
+          "asset=$asset" >> $env:GITHUB_OUTPUT
+      - id: cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830  # v4.3.0
+        with:
+          path: dist/
+          key: ${{ steps.id.outputs.asset }}
+      - name: libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -qy libxkbcommon0 libxkbcommon-x11-0 libxcb1 xvfb xdotool imagemagick mesa-vulkan-drivers
+      - name: build and test
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          ${{ matrix.lls }} setup-rust
+          if ($LASTEXITCODE) { exit 1 }
+          ${{ matrix.lls }} ui-build test
+          if ($LASTEXITCODE) { exit 1 }
+          ${{ matrix.lls }} ui-build
+          if ($LASTEXITCODE) { exit 1 }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item ".lls/${{ matrix.plat }}/bin/lls-ui${{ matrix.exe }}" "dist/${{ steps.id.outputs.asset }}"
+      - name: it opens (Windows)
+        if: runner.os == 'Windows'
+        run: |
+          $env:LLS_ROOT = "$PWD"
+          $p = Start-Process "dist/${{ steps.id.outputs.asset }}" -PassThru
+          Start-Sleep 10
+          $p.Refresh()
+          if ($p.HasExited) { throw "the window closed by itself ($($p.ExitCode))" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen(0, 0, 0, 0, $img.Size)
+          New-Item -ItemType Directory -Force shot | Out-Null
+          $img.Save("$PWD/shot/window.png")
+          "window: '$($p.MainWindowTitle)' handle $($p.MainWindowHandle)"
+          $found = $p.MainWindowHandle -ne 0
+          Stop-Process $p
+          if (-not $found) { throw "no window" }
+      - name: it opens (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p shot
+          chmod +x dist/*
+          export DISPLAY=:77 LLS_ROOT="$PWD"
+          Xvfb :77 -screen 0 1280x1024x24 & sleep 2
+          "dist/${{ steps.id.outputs.asset }}" > shot/log.txt 2>&1 & p=$!
+          sleep 10
+          kill -0 $p || { cat shot/log.txt; exit 1; }
+          import -window root shot/window.png
+          xdotool search --name LosslessSync
+          kill $p
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        if: always()
+        with:
+          name: shot-${{ matrix.plat }}
+          path: shot/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
+        with:
+          name: window-${{ matrix.plat }}
+          path: dist/
+
+  release:
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions: {contents: write, actions: read}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          gh run download "$GITHUB_RUN_ID" -p 'window-*' -D dl
+          mkdir dist && mv dl/*/lls-ui-* dist/ && cd dist
+          for f in *; do sha256sum "$f" > "$f.sha256"; done
+          gh release view window >/dev/null 2>&1 || gh release create window --latest=false --title "The window" \
+            --notes "The window (ui/) for each platform, built by CI. \`lls gui\` downloads the right one by itself."
+          gh release upload window ./* --clobber
+
+  # what someone new does: a clone, setup, and the window from the release
+  try:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, lls: ./lls}
+          - {os: windows-latest, lls: ./lls.cmd}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09  # v5.1.0
+        with:
+          persist-credentials: false
+      - run: |
+          ${{ matrix.lls }} gui --get
+          if ($LASTEXITCODE) { exit 1 }
+          $out = ${{ matrix.lls }} check
+          $out
+          if (-not ($out | Select-String "window\s+: yes")) { throw "no window" }

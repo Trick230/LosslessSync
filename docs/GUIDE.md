@@ -149,8 +149,8 @@ The same on Windows (`lls`, from the folder) and Linux (`./lls`), and all that t
 | `lls rclone ...` | any rclone command; `lls rclone config` adds a storage ([Files in a storage](#files-in-a-storage)) |
 
 **Saved options** are the window's own (`.lls/ui-settings.txt`): `sync` and `batch` start from them and
-say so, and an option on the command line wins. Without the file the defaults are those of the
-[Options](#options) table. Close the window before changing them here: it saves its own over them.
+say so, and an option on the command line wins. Without the file both start the same: the defaults of
+the [Options](#options) table. Close the window before changing them here: it saves its own over them.
 
 **In a terminal**, a batch keeps one line with the episode's stage and what is left. `s` skips the
 episode at work, `q` stops after it (again: goes on), Ctrl+C stops at once. The same command later does
@@ -158,13 +158,13 @@ what is missing: the skipped, the failed and the rest.
 
 ## Graphical interface
 
-`lls gui` opens the native window (`ui/`, Rust + GPUI) once it is built with
-`lls ui-build` (needs `lls setup --dev`; the binary goes to `.lls/<platform>/bin/lls-ui`),
-else the Tk one (`lls gui --tk` forces it). The native window holds no sync logic: it turns
+`lls gui` opens the window (`ui/`, Rust + GPUI), downloading the first time the one CI built for
+this version of `ui/`. The window holds no sync logic: it turns
 its choices into an `lls sync` or `lls batch` command line with `--progress` and shows the
 `@progress FRACTION LABEL` lines it prints, the log, and the report at the end. The window is
 black on a near white or white on a near black (as the system asks, or as chosen in Settings),
-with one solid button, Sync. A switch at the top picks one episode or a folder. Under it are the
+with one solid button, Sync. The first time, the options that need the voice separated are off
+when `lls setup --stems` was not run. A switch at the top picks one episode or a folder. Under it are the
 rows of the files: Reference and Dub (a path box you can type or paste into, and Browse...) and
 Output (the format, FLAC or WAV, and the path box, empty = next to the dub). Then the options:
 Pitch, Restore or Keep; the engine beside it, shown only when the pitch is kept (voice separation
@@ -215,10 +215,11 @@ it): the theme (system, light or dark), the voice separation cache (on or off, i
 size limit in GB, the space in use and Clear cache, which deletes only the cache's own files and
 is disabled while a run goes) and About, which shows the program and its MIT license.
 
-Build notes: on Linux the build needs a C compiler (`cc`) and the runtime libraries libxkbcommon,
-libxkbcommon-x11 and libxcb, installed but not their -dev packages. On Windows ARM64
-`lls setup` fetches the window CI built, when it can; building it there needs Visual Studio's
-build tools. `lls ui-build test` runs the window's tests.
+On Linux the window needs the system's libxkbcommon, libxkbcommon-x11 and libxcb, there on nearly
+every desktop, and a glibc of 2.35 or later (Ubuntu 22.04, Debian 12, Fedora 36).
+
+`lls ui-build` (after `lls setup --dev`) builds it here, for changed sources, and `lls ui-build test`
+runs its tests. That needs a C compiler (`cc`) on Linux and Visual Studio's build tools on Windows ARM64.
 
 ## Batch mode
 
@@ -271,7 +272,7 @@ for nothing, so it does not redo finished episodes either.
 | `--src-track` | auto | Source audio track, the same way |
 | `--speed` | `auto` | `auto`, `pal`, `1`, or a ratio such as `1001/960`: a starting point refined from the audio; detection takes over when the audio does not follow it |
 | `--pitch` | `auto` | `auto`, `resample`, `tempo` or `keep` (cut on the resampled source, render it time-stretched so the original PAL pitch is kept on the film timing) |
-| `--keep-engine` | `auto` | stretcher for `--pitch keep` (`auto`: `signalsmith` when lls-dsp has it, else `wsola`): `signalsmith` (Signalsmith Stretch on the whole mix, through lls-dsp; the least added roughness in `tools/ground_truth.py`), `wsola` (built in; no phase-vocoder smearing, timing error bounded by `--wsola-max-ms`) `rubberband` (R3), or `stems`: the vocals are separated (RoFormer, GPU) and stretched with WSOLA, the rest with Signalsmith Stretch, then summed; the two always add back to the source |
+| `--keep-engine` | `stems` after `lls setup --stems`, else `signalsmith` | stretcher for `--pitch keep` (`auto`: `signalsmith` when lls-dsp has it, else `wsola`): `signalsmith` (Signalsmith Stretch on the whole mix, through lls-dsp; the least added roughness in `tools/ground_truth.py`), `wsola` (built in; no phase-vocoder smearing, timing error bounded by `--wsola-max-ms`) `rubberband` (R3), or `stems`: the vocals are separated (RoFormer, GPU) and stretched with WSOLA, the rest with Signalsmith Stretch, then summed; the two always add back to the source |
 | `--ext-python` | `$LOSSLESSSYNC_EXT_PYTHON`, else `.lls/<platform>/venv-sep`, else this Python | Python with `audio-separator` and `python-stretch`, for `stems` |
 | `--sep-model` | `vocals_mel_band_roformer.ckpt` | Vocals model for `stems` |
 | `--vocal-engine` | `wsola` | `stems`: stretcher for the vocals, `wsola` or `psola` (`lls-dsp psola`: repeats or drops whole pitch periods; lower latency, but a worse p95 sync error on the test episode) |
@@ -283,7 +284,7 @@ for nothing, so it does not redo finished episodes either.
 | `--wsola-max-ms` | `10` | WSOLA widens its search up to this only for a clearly better splice (fewer artefacts; set it equal to `--wsola-tol-ms` for a hard bound) |
 | `--no-match-loudness` | off | Keep the source's level. By default one constant gain gives the synced track the reference's integrated loudness (EBU R128, measured over the synced parts only); no compression or limiting, and capped so the peaks stay below -0.1 dBFS (-1 dBFS for lossy codecs) |
 | `--verify-deep` | off | `stems`: also separate the reference's vocals, so the check after rendering can measure windows where both dialogues hide the shared sound (S01E01: 184 instead of 171 of 251 windows); about a minute more on the GPU |
-| `--fill` | `silence` | What fills gaps: `silence`, `ref` (the reference), or `me` (the reference with its vocals separated out around the gaps; needs the separation model, falls back to silence). The fill cross-fades under the pieces' edge fades |
+| `--fill` | `me` after `lls setup --stems`, else `silence` | What fills gaps: `silence`, `ref` (the reference), or `me` (the reference with its vocals separated out around the gaps; needs the separation model, falls back to silence). The fill cross-fades under the pieces' edge fades |
 | `--fade-ms` | `300` | Fade at the edges of gaps |
 | `--fade-opening` | off | Also fade into the opening titles |
 | `--bit-depth` | `24` | `16`, `24` or `32f` for FLAC and WAV (16 gets triangular dither; `32f`, float, is WAV only and refused for FLAC) |

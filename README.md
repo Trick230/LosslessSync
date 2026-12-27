@@ -80,6 +80,7 @@ regression check.
 git clone https://github.com/Trick230/LosslessSync.git
 cd LosslessSync
 ./lls setup        # Windows: lls setup
+./lls gui          # the window; or the command line, below
 ```
 
 `lls setup` downloads pinned, checksummed tools (Python, ffmpeg with Rubber Band, native DSP
@@ -108,8 +109,8 @@ lls gui                                                        # graphical inter
 | --- | --- | --- |
 | `--speed` | `auto` | `auto`, `pal`, `1`, or a ratio such as `1001/960`: a starting point refined from the audio; detection takes over when the audio does not follow it |
 | `--pitch` | `auto` | `resample`, `tempo`, or `keep` (original pitch on the new timing) |
-| `--keep-engine` | `auto` | stretcher for `keep`: `signalsmith` (the `auto` pick), `wsola`, `rubberband`, or `stems` (GPU) |
-| `--fill` | `silence` | gaps: `silence`, `ref`, or `me` (the reference without its vocals) |
+| `--keep-engine` | `stems` with `--stems` set up, else `signalsmith` | stretcher for `keep`: also `wsola` or `rubberband` |
+| `--fill` | `me` with `--stems` set up, else `silence` | gaps: `silence`, `ref`, or `me` (the reference without its vocals) |
 | `--codec`, `--bitrate` | from extension | `.flac`, `.wav`, `.ac3`, `.eac3`, `.m4a`, `.mka` |
 | `--ref-track`, `--src-track` | auto | pick tracks: a number or words (see `lls tracks`) |
 
@@ -140,13 +141,13 @@ lls lint           # ruff + mypy
 | --- | --- |
 | `losslesssync/sync/` | the analysis pipeline |
 | `losslesssync/audio/`, `losslesssync/stretch/` | decoding, rendering, pitch-keeping stretchers |
-| `losslesssync/app/` | CLI, GUI, batch, reports |
+| `losslesssync/app/` | CLI, batch, reports, storages |
 | `dsp/` | native kernels in Rust (`lls-dsp`) |
-| `ui/` | native window, in Rust + [GPUI](https://gpui.rs) (`lls ui-build`, then `lls gui`) |
+| `ui/` | the window, in Rust + [GPUI](https://gpui.rs) |
 | `cloud/`, `Dockerfile` | running on Modal and in containers |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
 
-On Windows x64, building the window needs `lls setup --dev`, which downloads about 600 MB of
+`lls gui` downloads the window ready to use. On Windows x64, building it yourself needs `lls setup --dev`, which downloads about 600 MB of
 Microsoft's C runtime and Windows SDK into `.lls/` and accepts the
 [Microsoft Software License Terms](https://go.microsoft.com/fwlink/?LinkId=2086102) for you;
 details in [docs/GUIDE.md](docs/GUIDE.md).

@@ -15,9 +15,6 @@ dependencies = ["numpy", "scipy"]
 [project.scripts]
 losslesssync = "losslesssync.app.cli:main"
 
-[project.gui-scripts]
-losslesssync-gui = "losslesssync.app.gui:main"
-
 [tool.setuptools.packages.find]
 include = ["losslesssync*"]
 
