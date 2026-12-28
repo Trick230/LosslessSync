@@ -66,7 +66,7 @@ cut scene, found and synced automatically.</sub>
 | Synthetic PAL case, original pitch kept (Signalsmith) | median 0.58 ms, p95 1.15 ms |
 | Real TV episode, original pitch kept (separated stems) | p95 1.3 ms |
 
-CI runs 13 synthetic cases with known ground truth on every push, plus a real-episode
+CI runs 17 synthetic cases with known ground truth on every push, plus a real-episode
 regression check.
 
 | Speed, one real TV episode on a desktop PC | Wall time |
@@ -134,7 +134,7 @@ All options, batch pairing rules, the report format and the pipeline in detail:
 
 ```sh
 lls test           # unit tests + quick end-to-end cases
-lls test all       # all 13 synthetic cases
+lls test all       # all 17 synthetic cases
 lls lint           # ruff + mypy
 ```
 
@@ -147,6 +147,7 @@ lls lint           # ruff + mypy
 | `ui/` | the window, in Rust + [GPUI](https://gpui.rs) |
 | `cloud/`, `Dockerfile` | running on Modal and in containers |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
+| `packaging/linux/` | Linux packages (deb, rpm, pacman, AppImage, Flatpak), not published yet |
 
 `lls gui` downloads the window ready to use. On Windows x64, building it yourself needs `lls setup --dev`, which downloads about 600 MB of
 Microsoft's C runtime and Windows SDK into `.lls/` and accepts the
