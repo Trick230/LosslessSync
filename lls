@@ -1,12 +1,12 @@
 #!/bin/sh
-# LosslessSync launcher (Linux, macOS; Git Bash on Windows): fetches uv into .lls/<platform>/bin, then runs tools/lls.py
+# LosslessSync launcher (Linux, macOS; Git Bash on Windows): fetches uv into .lls/<platform>/bin, then runs launcher/lls.py
 # on a uv-managed Python. Nothing is installed outside this folder. `./lls help` for commands.
 set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
 if [ -d "$ROOT/bundle" ]; then   # a Linux package (packaging/linux): everything is in it
   export PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1   # nothing from the user or the current folder
   unset PYTHONHOME PYTHONPATH
-  exec "$ROOT/bundle/python/bin/python3.14" "$ROOT/tools/lls.py" "$@"
+  exec "$ROOT/bundle/python/bin/python3.14" "$ROOT/launcher/lls.py" "$@"
 fi
 UV_VERSION=0.13.10
 case "$(uname -s)-$(uname -m)" in
@@ -28,7 +28,7 @@ case "$(uname -s)-$(uname -m)" in
     export UV_CACHE_DIR="$W\cache\uv" UV_PYTHON_INSTALL_DIR="$W\python" \
       UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0
     unset PSModulePath
-    exec "$L/bin/uv.exe" run -q --no-project --python 3.14 "$(cygpath -w "$ROOT/tools/lls.py")" "$@" ;;
+    exec "$L/bin/uv.exe" run -q --no-project --python 3.14 "$(cygpath -w "$ROOT/launcher/lls.py")" "$@" ;;
   *) echo "lls: unsupported platform $(uname -sm)" >&2; exit 1 ;;
 esac
 L="$ROOT/.lls/$P"
@@ -44,4 +44,4 @@ if [ ! -x "$L/bin/uv" ]; then
 fi
 export UV_CACHE_DIR="$L/cache/uv" UV_PYTHON_INSTALL_DIR="$L/python" \
   UV_PYTHON_PREFERENCE=only-managed UV_PYTHON_INSTALL_BIN=0
-exec "$L/bin/uv" run -q --no-project --python 3.14 "$ROOT/tools/lls.py" "$@"
+exec "$L/bin/uv" run -q --no-project --python 3.14 "$ROOT/launcher/lls.py" "$@"

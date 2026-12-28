@@ -3,6 +3,7 @@
 !lls
 !src
 !tools
+!launcher
 !crates/lls-dsp
 !pyproject.toml
 !uv.lock

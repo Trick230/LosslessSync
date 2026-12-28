@@ -1,4 +1,4 @@
-"""tools/lls.py and the packaged layout."""
+"""launcher/ and the packaged layout."""
 import json
 import os
 import shutil
@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from launcher import common, gpu, stems, venv, window
 from losslesssync.stretch import native
 
 from . import ROOT
@@ -15,15 +16,15 @@ from . import ROOT
 
 class Setup(unittest.TestCase):
     def test_here_unless_asked(self):
-        with mock.patch.object(NoSetup.tool(), "LOCAL", os.path.join(tempfile.gettempdir(), "lls-none")):
-            self.assertEqual(NoSetup.tool().mode(), "pc")
+        with mock.patch.object(common, "LOCAL", os.path.join(tempfile.gettempdir(), "lls-none")):
+            self.assertEqual(common.mode(), "pc")
 
     def test_torch_named(self):
         with mock.patch.dict(os.environ, {"LLS_TORCH": "cu130"}):
-            self.assertEqual(NoSetup.tool().torch_variant()[0], "cu130")
+            self.assertEqual(gpu.torch_variant()[0], "cu130")
 
     def test_torch_without_nvidia_smi(self):
-        t = NoSetup.tool()
+        t = gpu
         with tempfile.TemporaryDirectory() as d:
             version = os.path.join(d, "version")
             with open(version, "w") as f:
@@ -35,17 +36,16 @@ class Setup(unittest.TestCase):
                     self.assertEqual(t.torch_variant([("nvidia", dev, "")])[0], want)
 
     def test_macos_stems(self):
-        t = NoSetup.tool()
-        with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(t, "PLAT", "macos-arm64"):
-            self.assertEqual(t.torch_variant()[0], "mps")
-        with mock.patch.object(t, "PLAT", "macos-x64"), mock.patch.object(t, "uv") as uv:
-            with self.assertRaisesRegex(t.Fail, "Intel Macs"):
-                t.setup_stems(False)
+        with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(gpu, "PLAT", "macos-arm64"):
+            self.assertEqual(gpu.torch_variant()[0], "mps")
+        with mock.patch.object(stems, "PLAT", "macos-x64"), mock.patch.object(stems, "uv") as uv:
+            with self.assertRaisesRegex(common.Fail, "Intel Macs"):
+                stems.setup_stems(False)
         uv.assert_not_called()
 
     def test_release_file(self):
         import io
-        t = NoSetup.tool()
+        t = common
         with mock.patch.object(t.urllib.request, "urlopen", return_value=io.BytesIO(b"abc  x\n")), \
                 mock.patch.object(t, "fetch", return_value=b"data") as fetch:
             self.assertEqual(t.release_file("tag", "x"), b"data")
@@ -55,16 +55,10 @@ class Setup(unittest.TestCase):
 
 
 class NoSetup(unittest.TestCase):
-    """LLS_NO_SETUP: tools/lls.py ensure() reports what needs repair and never repairs it."""
-
-    @staticmethod
-    def tool():
-        with mock.patch.object(sys, "path", [os.path.join(ROOT, "tools"), *sys.path]):
-            import lls
-        return lls
+    """LLS_NO_SETUP: launcher/venv.py ensure() reports what needs repair and never repairs it."""
 
     def run_ensure(self, env, stale):
-        t = self.tool()
+        t = venv
         repairs = []
         with mock.patch.dict(os.environ, env), \
                 mock.patch.object(t, "root_stamp", return_value="elsewhere" if stale else t.LOCAL), \
@@ -122,19 +116,18 @@ class Packaged(unittest.TestCase):
             self.assertEqual(ask(XDG_DATA_HOME="relative")[1], fallback)
 
     def test_old_software_vulkan_is_left_out(self):
-        lls = NoSetup.tool()
         with tempfile.TemporaryDirectory() as d:
             def driver(name, version):
                 with open(os.path.join(d, name), "w", encoding="utf-8") as f:
                     json.dump({"ICD": {"api_version": version, "library_path": "x.so"}}, f)
                 return os.path.join(d, name)
-            self.assertIsNone(lls.vulkan_drivers([d, os.path.join(d, "missing")]))
+            self.assertIsNone(window.vulkan_drivers([d, os.path.join(d, "missing")]))
             driver("lvp_icd.x86_64.json", "1.3.255")
-            self.assertEqual(lls.vulkan_drivers([d]), "/nonexistent")
+            self.assertEqual(window.vulkan_drivers([d]), "/nonexistent")
             radeon = driver("radeon_icd.x86_64.json", "1.3.255")
-            self.assertEqual(lls.vulkan_drivers([d]), radeon)
+            self.assertEqual(window.vulkan_drivers([d]), radeon)
             driver("lvp_icd.x86_64.json", "1.4.305")
-            self.assertIsNone(lls.vulkan_drivers([d]))
+            self.assertIsNone(window.vulkan_drivers([d]))
 
     def test_native_v3_only_where_the_cpu_runs_it(self):
         with tempfile.TemporaryDirectory() as d:

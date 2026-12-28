@@ -1,6 +1,6 @@
 @echo off
 rem LosslessSync launcher (Windows x64 and ARM64): fetches uv into .lls\<platform>\bin, then
-rem runs tools\lls.py on a uv-managed Python. Nothing is installed outside this folder.
+rem runs launcher\lls.py on a uv-managed Python. Nothing is installed outside this folder.
 rem `lls help` for the commands.
 setlocal
 rem a PowerShell 7 parent leaks its module path into Windows PowerShell 5.1
@@ -30,5 +30,5 @@ set "UV_CACHE_DIR=%L%\cache\uv"
 set "UV_PYTHON_INSTALL_DIR=%L%\python"
 set "UV_PYTHON_PREFERENCE=only-managed"
 set "UV_PYTHON_INSTALL_BIN=0"
-"%L%\bin\uv.exe" run -q --no-project --python 3.14 "%~dp0tools\lls.py" %*
+"%L%\bin\uv.exe" run -q --no-project --python 3.14 "%~dp0launcher\lls.py" %*
 exit /b %ERRORLEVEL%

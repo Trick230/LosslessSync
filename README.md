@@ -153,6 +153,7 @@ lls lint           # ruff + mypy
 | `src/losslesssync/app/` | CLI, batch, reports, storages |
 | `crates/lls-dsp/` | native kernels in Rust (`lls-dsp`) |
 | `crates/lls-ui/` | the window, in Rust + [GPUI](https://gpui.rs) |
+| `launcher/` | what `lls` runs: setup, updates, the window, developer commands |
 | `deploy/`, `Dockerfile` | running on Modal and in containers |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
 | `packaging/linux/` | Linux packages (deb, rpm, pacman, AppImage, Flatpak), not published yet |

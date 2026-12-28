@@ -112,7 +112,7 @@ pub fn lls_command(root: &Path, args: &[String]) -> Option<Command> {
         }
         cmd = Command::new(uv);
         cmd.args(["run", "-q", "--no-project", "--python", "3.14"])
-            .arg(root.join("tools").join("lls.py"))
+            .arg(root.join("launcher").join("lls.py"))
             .env("UV_CACHE_DIR", l.join("cache").join("uv"))
             .env("UV_PYTHON_INSTALL_DIR", l.join("python"))
             .env("UV_PYTHON_PREFERENCE", "only-managed")
@@ -710,7 +710,7 @@ pub fn has_run(state: &str) -> bool {
 
 /// The stem cache's size in GB (one decimal) and whether Clear cache has anything to delete.
 /// Only regular `<64 hex>.flac` files at the top of the folder count, and only in a repo
-/// (tools/lls.py under the root).
+/// (launcher/lls.py under the root).
 pub fn cache_usage(root: &Path) -> (String, bool) {
     let (mut total, mut any) = (0u64, false);
     for e in cache_files(root) {
@@ -726,7 +726,7 @@ fn cache_files(root: &Path) -> Vec<(PathBuf, u64)> {
     let dir = core::cache_dir(root);
     // a link or junction in place of the folder would lead out of it
     let real = std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir());
-    if !root.join("tools").join("lls.py").is_file() || !real {
+    if !root.join("launcher").join("lls.py").is_file() || !real {
         return out;
     }
     if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -911,12 +911,12 @@ mod tests {
         let k = "0123456789abcdef".repeat(4);
         let dir = core::cache_dir(&root);
         std::fs::create_dir_all(&dir).unwrap();
-        // no tools/lls.py: not a repo, nothing counts or goes
+        // no launcher/lls.py: not a repo, nothing counts or goes
         std::fs::write(dir.join(format!("{k}.flac")), vec![0u8; 1000]).unwrap();
         assert_eq!(cache_usage(&root), ("0.0".to_string(), false));
         assert_eq!(clear_cache(&root, false), 0);
-        std::fs::create_dir_all(root.join("tools")).unwrap();
-        std::fs::write(root.join("tools").join("lls.py"), b"").unwrap();
+        std::fs::create_dir_all(root.join("launcher")).unwrap();
+        std::fs::write(root.join("launcher").join("lls.py"), b"").unwrap();
         // a non-match, a subfolder holding a matching name, and a link named like a cache file
         std::fs::write(dir.join("notes.flac"), b"keep").unwrap();
         let sub = dir.join("sub");
@@ -949,8 +949,8 @@ mod tests {
     #[test]
     fn the_cache_size_has_one_decimal() {
         let root = scratch("size");
-        std::fs::create_dir_all(root.join("tools")).unwrap();
-        std::fs::write(root.join("tools").join("lls.py"), b"").unwrap();
+        std::fs::create_dir_all(root.join("launcher")).unwrap();
+        std::fs::write(root.join("launcher").join("lls.py"), b"").unwrap();
         let dir = core::cache_dir(&root);
         std::fs::create_dir_all(&dir).unwrap();
         let f = std::fs::File::create(dir.join(format!("{}.flac", "b".repeat(64)))).unwrap();

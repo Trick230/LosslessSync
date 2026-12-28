@@ -7,7 +7,7 @@ on:
     branches: [master]
     paths:
       - .github/workflows/windows-arm.yml
-      - tools/lls.py
+      - launcher/**
       - src/losslesssync/stretch/ext.py
   workflow_dispatch:
 

@@ -30,7 +30,7 @@ data = modal.Volume.from_name("losslesssync", create_if_missing=True)
 image = modal.Image.debian_slim().apt_install("ca-certificates", "curl")
 if modal.is_local():   # inside the container this file is imported again, without the repo around it
     # only what the program runs from: no media, no .env
-    for name in ("src", "tools", "crates/lls-dsp"):
+    for name in ("src", "launcher", "crates/lls-dsp"):
         image = image.add_local_dir(ROOT / name, f"/app/{name}", copy=True, ignore=["**/__pycache__", "**/target"])
     for name in ("lls", "pyproject.toml", "uv.lock", "README.md", "LICENSE"):
         image = image.add_local_file(ROOT / name, f"/app/{name}", copy=True)

@@ -18,9 +18,8 @@ import time
 import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tools")]
-import lls  # noqa: E402
-
+sys.path[:0] = [os.path.join(ROOT, "src"), ROOT]
+from launcher import common, dsp, programs  # noqa: E402
 from losslesssync import __version__  # noqa: E402
 
 PREFIX = "/usr/lib/losslesssync"   # where the native packages put it
@@ -29,13 +28,14 @@ RAW = "https://raw.githubusercontent.com"
 
 def copy_python(dest: str) -> str:
     """uv's CPython, relocatable as it is, without what a package has no use for. Returns the source."""
-    found = [d for d in glob.glob(os.path.join(lls.LOCAL, "python", f"cpython-{lls.PY}.*")) if not os.path.islink(d)]
+    found = [d for d in glob.glob(os.path.join(common.LOCAL, "python", f"cpython-{common.PY}.*"))
+             if not os.path.islink(d)]
     if not found:
-        raise SystemExit(f"no CPython {lls.PY} in {lls.LOCAL}/python (./lls setup)")
+        raise SystemExit(f"no CPython {common.PY} in {common.LOCAL}/python (./lls setup)")
     src = max(found, key=lambda d: [int(n) for n in re.findall(r"\d+", os.path.basename(d))])
     py = os.path.join(dest, "bundle", "python")
     shutil.copytree(src, py, symlinks=True, ignore=shutil.ignore_patterns("__pycache__", "*.a"))
-    lib = f"lib/python{lls.PY}"
+    lib = f"lib/python{common.PY}"
     for pat in ("include", "share/man", "lib/pkgconfig", "lib/libtcl*", "lib/libtk*", "lib/tcl*", "lib/tk*",
                 "lib/itcl*", "lib/thread*", f"{lib}/test", f"{lib}/idlelib", f"{lib}/tkinter", f"{lib}/turtledemo",
                 f"{lib}/lib-dynload/_tkinter*"):
@@ -68,11 +68,11 @@ def copy_python(dest: str) -> str:
 
 def install_packages(dest: str, src: str, tmp: str) -> str:
     """numpy and scipy as uv.lock has them, into the copied Python. Returns its site-packages."""
-    sp = os.path.join(dest, "bundle", "python", "lib", f"python{lls.PY}", "site-packages")
+    sp = os.path.join(dest, "bundle", "python", "lib", f"python{common.PY}", "site-packages")
     req = os.path.join(tmp, "requirements.txt")
-    lls.uv("export", "-q", "--frozen", "--no-dev", "--no-emit-project", "--project", ROOT, "-o", req)
-    lls.uv("pip", "install", "-q", "--require-hashes", "--only-binary", ":all:", "--link-mode", "copy",
-           "--python", os.path.join(src, "bin", f"python{lls.PY}"), "--target", sp, "-r", req)
+    common.uv("export", "-q", "--frozen", "--no-dev", "--no-emit-project", "--project", ROOT, "-o", req)
+    common.uv("pip", "install", "-q", "--require-hashes", "--only-binary", ":all:", "--link-mode", "copy",
+           "--python", os.path.join(src, "bin", f"python{common.PY}"), "--target", sp, "-r", req)
     shutil.rmtree(os.path.join(sp, "bin"), ignore_errors=True)
     if os.path.isfile(os.path.join(sp, ".lock")):
         os.remove(os.path.join(sp, ".lock"))
@@ -86,17 +86,17 @@ def copy_bin(dest: str) -> None:
     out = os.path.join(dest, "bundle", "bin")
     os.makedirs(out)
     for name in ("uv", "ffmpeg", "ffprobe", "rclone", "lls-ui", "lls-ui.kind"):
-        p = os.path.join(lls.BIN, name)
+        p = os.path.join(common.BIN, name)
         if not os.path.isfile(p):
             raise SystemExit(f"no {p} (./lls setup, ./lls gui --get, ./lls rclone version)")
         shutil.copy2(p, os.path.join(out, name))
     # both kernels: setup keeps only the one for this machine's CPU
-    for level in ("", "v3") if lls.PLAT == "linux-x64" else ("",):
-        asset = lls.dsp_asset(level)
-        data = lls.release_file(f"dsp-{lls.dsp_hash()}", asset)
+    for level in ("", "v3") if common.PLAT == "linux-x64" else ("",):
+        asset = dsp.dsp_asset(level)
+        data = common.release_file(f"dsp-{dsp.dsp_hash()}", asset)
         if not data:
-            raise SystemExit(f"cannot download {asset} (dsp-{lls.dsp_hash()}): has CI published it?")
-        lls.write_exe(os.path.join(out, "lls-dsp" + ("-" + level if level else "")), data)
+            raise SystemExit(f"cannot download {asset} (dsp-{dsp.dsp_hash()}): has CI published it?")
+        common.write_exe(os.path.join(out, "lls-dsp" + ("-" + level if level else "")), data)
 
 
 def version_line(exe: str, arg: str) -> str:
@@ -104,14 +104,14 @@ def version_line(exe: str, arg: str) -> str:
 
 
 def fetch(url: str) -> bytes:
-    """lls.fetch, again when the server is busy."""
+    """common.fetch, again when the server is busy."""
     for wait in (5, 15, 45):
         try:
-            return lls.fetch(url)
+            return common.fetch(url)
         except OSError as e:
             print(f"{url}: {e}", flush=True)
             time.sleep(wait)
-    return lls.fetch(url)
+    return common.fetch(url)
 
 
 def licences(dest: str, sp: str) -> None:
@@ -119,7 +119,7 @@ def licences(dest: str, sp: str) -> None:
     os.makedirs(out)
     shutil.copy2(os.path.join(ROOT, "LICENSE"), os.path.join(out, "LosslessSync-LICENSE"))
     shutil.copy2(os.path.join(ROOT, "crates", "lls-ui", "LICENSE-APACHE"), os.path.join(out, "LICENSE-APACHE"))
-    shutil.copy2(os.path.join(dest, "bundle", "python", "lib", f"python{lls.PY}", "LICENSE.txt"),
+    shutil.copy2(os.path.join(dest, "bundle", "python", "lib", f"python{common.PY}", "LICENSE.txt"),
                  os.path.join(out, "python-LICENSE.txt"))
     for info in glob.glob(os.path.join(sp, "*.dist-info")):
         name = os.path.basename(info).removesuffix(".dist-info")
@@ -133,11 +133,11 @@ def licences(dest: str, sp: str) -> None:
     bin_ = os.path.join(dest, "bundle", "bin")
     uv_v = version_line(os.path.join(bin_, "uv"), "--version").split()[1]
     for name, url in (("uv-LICENSE-MIT", f"{RAW}/astral-sh/uv/{uv_v}/LICENSE-MIT"),
-                      ("rclone-COPYING", f"{RAW}/rclone/rclone/{lls.RCLONE_V}/COPYING")):
+                      ("rclone-COPYING", f"{RAW}/rclone/rclone/{programs.RCLONE_V}/COPYING")):
         with open(os.path.join(out, name), "wb") as f:
             f.write(fetch(url))
-    for url in (lls.FFMPEG[lls.PLAT][0], lls.FFMPEG[lls.PLAT][2]):   # the archive setup downloaded
-        archive = os.path.join(lls.LOCAL, "cache", "downloads", os.path.basename(url))
+    for url in (programs.FFMPEG[common.PLAT][0], programs.FFMPEG[common.PLAT][2]):   # the archive setup downloaded
+        archive = os.path.join(common.LOCAL, "cache", "downloads", os.path.basename(url))
         if os.path.isfile(archive):
             break
     else:
@@ -155,20 +155,20 @@ def licences(dest: str, sp: str) -> None:
                 for i in glob.glob(os.path.join(sp, "*.dist-info")))
     ffmpeg = version_line(os.path.join(bin_, "ffmpeg"), "-version")
     lines = [
-        f"LosslessSync {__version__} (MIT): {lls.GH}/Trick230/LosslessSync",
+        f"LosslessSync {__version__} (MIT): {common.GH}/Trick230/LosslessSync",
         "This package also holds these programs, each under its own licence (texts beside this file):",
         "",
         f"- {ffmpeg}",
-        f"  GPL-3.0-or-later, static build by BtbN: {lls.GH}/BtbN/FFmpeg-Builds (build scripts);",
-        f"  source: {lls.GH}/FFmpeg/FFmpeg at the commit in the version above",
-        f"- uv {uv_v}: MIT OR Apache-2.0, {lls.GH}/astral-sh/uv",
-        f"- {version_line(os.path.join(bin_, 'rclone'), 'version')}: MIT, {lls.GH}/rclone/rclone",
-        f"- {version_line(os.path.join(dest, 'bundle', 'python', 'bin', f'python{lls.PY}'), '--version')}: PSF-2.0,",
-        f"  build: {lls.GH}/astral-sh/python-build-standalone",
-        f"- numpy {pkgs['numpy']}: BSD-3-Clause, {lls.GH}/numpy/numpy",
-        f"- scipy {pkgs['scipy']}: BSD-3-Clause, {lls.GH}/scipy/scipy",
+        f"  GPL-3.0-or-later, static build by BtbN: {common.GH}/BtbN/FFmpeg-Builds (build scripts);",
+        f"  source: {common.GH}/FFmpeg/FFmpeg at the commit in the version above",
+        f"- uv {uv_v}: MIT OR Apache-2.0, {common.GH}/astral-sh/uv",
+        f"- {version_line(os.path.join(bin_, 'rclone'), 'version')}: MIT, {common.GH}/rclone/rclone",
+        f"- {version_line(os.path.join(dest, 'bundle', 'python', 'bin', f'python{common.PY}'), '--version')}: PSF-2.0,",
+        f"  build: {common.GH}/astral-sh/python-build-standalone",
+        f"- numpy {pkgs['numpy']}: BSD-3-Clause, {common.GH}/numpy/numpy",
+        f"- scipy {pkgs['scipy']}: BSD-3-Clause, {common.GH}/scipy/scipy",
         f"- the window (lls-ui): MIT AND Apache-2.0, built on GPUI (gpui {crates('crates/lls-ui/Cargo.lock')['gpui']},",
-        f"  Apache-2.0, {lls.GH}/zed-industries/zed); its other crates: crates/lls-ui/Cargo.lock in the source",
+        f"  Apache-2.0, {common.GH}/zed-industries/zed); its other crates: crates/lls-ui/Cargo.lock in the source",
         "- lls-dsp (MIT), with these crates (sources on https://crates.io):",
         "  " + ", ".join(f"{n} {v}" for n, v in sorted(crates("crates/lls-dsp/Cargo.lock").items())),
     ]
@@ -214,15 +214,17 @@ def check(dest: str, tmp: str) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 2 or not lls.PLAT.startswith("linux"):
+    if len(sys.argv) != 2 or not common.PLAT.startswith("linux"):
         raise SystemExit(__doc__)
     dest = os.path.join(os.path.abspath(sys.argv[1]), "losslesssync")
     if os.path.exists(dest):
         raise SystemExit(f"{dest} exists")
-    os.makedirs(os.path.join(dest, "tools"))
-    for rel in ("lls", "LICENSE", "uv.lock", "pyproject.toml", "tools/lls.py"):
+    os.makedirs(dest)
+    for rel in ("lls", "LICENSE", "uv.lock", "pyproject.toml"):
         shutil.copy2(os.path.join(ROOT, rel), os.path.join(dest, rel))
     os.chmod(os.path.join(dest, "lls"), 0o755)
+    shutil.copytree(os.path.join(ROOT, "launcher"), os.path.join(dest, "launcher"),
+                    ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(os.path.join(ROOT, "src", "losslesssync"), os.path.join(dest, "src", "losslesssync"),
                     ignore=shutil.ignore_patterns("__pycache__"))
     with tempfile.TemporaryDirectory() as tmp:
@@ -231,12 +233,12 @@ def main() -> None:
         copy_bin(dest)
         licences(dest, sp)
         # path-independent .pyc: nothing is written into the installed package
-        py = os.path.join(dest, "bundle", "python", "bin", f"python{lls.PY}")
+        py = os.path.join(dest, "bundle", "python", "bin", f"python{common.PY}")
         compile_ = [py, "-m", "compileall", "-q", "-f", "-j", "0", "--invalidation-mode", "unchecked-hash",
                     "-s", dest, "-p", PREFIX]
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "PYTHONNOUSERSITE": "1"}
         subprocess.run([*compile_, os.path.join(dest, "bundle", "python", "lib")], env=env, check=False)
-        subprocess.run([*compile_, os.path.join(dest, "src"), os.path.join(dest, "tools")],
+        subprocess.run([*compile_, os.path.join(dest, "src"), os.path.join(dest, "launcher")],
                        env=env, check=True)
         normalise(dest)
         check_glibc(dest)

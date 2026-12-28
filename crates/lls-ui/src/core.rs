@@ -263,7 +263,7 @@ impl SettingsFile {
 }
 
 /// The repo: LLS_ROOT, else the first folder above this executable (or the current one) that
-/// holds tools/lls.py.
+/// holds launcher/lls.py.
 pub fn repo_root() -> PathBuf {
     if let Some(r) = std::env::var("LLS_ROOT").ok().filter(|r| !r.is_empty()) {
         return PathBuf::from(r);
@@ -277,7 +277,7 @@ pub fn repo_root() -> PathBuf {
     }
     for s in starts {
         for dir in s.ancestors() {
-            if dir.join("tools").join("lls.py").is_file() {
+            if dir.join("launcher").join("lls.py").is_file() {
                 return dir.to_path_buf();
             }
         }
