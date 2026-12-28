@@ -198,7 +198,7 @@ jobs:
             test_out/**/*.txt
           if-no-files-found: ignore
 
-  # a real episode synced and compared with tools/regress.json; the episode comes from the
+  # a real episode synced and compared with tests/data/regress.json; the episode comes from the
   # project's Drive through devcloud (secrets: not on pull requests) and never leaves the job
   regress:
     needs: release

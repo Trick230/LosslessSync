@@ -4,7 +4,7 @@ usage: python tools/regress.py [--update] [--keep]
 For the project's own CI. The episode is test_out/batch2/Ep S01E01 (EN reference + PT TV recording). When it is not on
 this machine it comes from the project's Drive (devcloud `dc drive get`) into
 .lls/media-cache/regress and is deleted afterwards (--keep leaves it). The baseline holds only
-numbers (speed, cut points, verify stats): tools/regress.json, written by --update.
+numbers (speed, cut points, verify stats): tests/data/regress.json, written by --update.
 Exit code 0 when the cuts, speed and verify stats match the baseline within tolerance.
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
 DRIVE_DIR = "test_out/batch2"
 REF, SRC = "Ep S01E01 EN.wav", "Ep S01E01 PT.aac"
-BASELINE = os.path.join(ROOT, "tools", "regress.json")
+BASELINE = os.path.join(ROOT, "tests", "data", "regress.json")
 CACHE = os.path.join(ROOT, ".lls", "media-cache", "regress")
 OUT = os.path.join(ROOT, "test_out", "regress")
 

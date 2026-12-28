@@ -138,7 +138,7 @@ of its vocals to write, with the same rate and length, and `{model}` the model's
 LLS_SEPARATE_CMD=modal run deploy/modal_app.py::separate --src {in} --out {out} --model {model}
 ```
 
-On the other side `deploy/separate.py IN_DIR OUT_DIR` does it with the same model and settings.
+On the other side `src/losslesssync/stretch/separate.py IN_DIR OUT_DIR` does it with the same model and settings.
 `lls setup --pc` goes back to separating on this machine.
 
 ## Command line

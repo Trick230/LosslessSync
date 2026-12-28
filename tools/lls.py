@@ -939,8 +939,8 @@ def setup_stems(cloud: bool) -> None:
     elif os.path.isfile(hsa):
         os.remove(hsa)
     say("separation model")
-    # deploy/separate.py --prepare fetches MODEL into DC_GPU_CACHE (else ~/.cache): here .lls/models
-    if subprocess.call([spy, os.path.join(ROOT, "deploy", "separate.py"), "--prepare"],
+    # stretch/separate.py --prepare fetches MODEL into DC_GPU_CACHE (else ~/.cache): here .lls/models
+    if subprocess.call([spy, os.path.join(ROOT, "src", "losslesssync", "stretch", "separate.py"), "--prepare"],
                        env={**run_env(), "DC_GPU_CACHE": MODELS}, stdout=subprocess.DEVNULL):
         raise Fail("model download failed")
 

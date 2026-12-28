@@ -32,7 +32,7 @@ if modal.is_local():   # inside the container this file is imported again, witho
     # only what the program runs from: no media, no .env
     for name in ("src", "tools", "crates/lls-dsp"):
         image = image.add_local_dir(ROOT / name, f"/app/{name}", copy=True, ignore=["**/__pycache__", "**/target"])
-    for name in ("lls", "pyproject.toml", "uv.lock", "README.md", "LICENSE", "deploy/separate.py"):
+    for name in ("lls", "pyproject.toml", "uv.lock", "README.md", "LICENSE"):
         image = image.add_local_file(ROOT / name, f"/app/{name}", copy=True)
     # cu126 runs on every NVIDIA GPU up to the RTX 40 series, cu130 on the RTX 20 series and later
     torch = os.environ.get("LLS_TORCH", "cu126")
@@ -52,8 +52,8 @@ def vocals(flac: bytes, model: str) -> bytes:
     os.makedirs("/tmp/out", exist_ok=True)
     Path("/tmp/in/src.flac").write_bytes(flac)
     python = next(Path("/app/.lls").glob("*/venv-sep/bin/python"))
-    subprocess.run([python, "/app/deploy/separate.py", "/tmp/in", "/tmp/out", "--model", model], check=True,
-                   env={**os.environ, "PYTHONPATH": "/app/src", "DC_GPU_CACHE": "/app/.lls/models"})
+    subprocess.run([python, "/app/src/losslesssync/stretch/separate.py", "/tmp/in", "/tmp/out", "--model", model],
+                   check=True, env={**os.environ, "PYTHONPATH": "/app/src", "DC_GPU_CACHE": "/app/.lls/models"})
     return Path("/tmp/out/vocals.flac").read_bytes()
 
 

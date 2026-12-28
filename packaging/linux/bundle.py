@@ -220,8 +220,7 @@ def main() -> None:
     if os.path.exists(dest):
         raise SystemExit(f"{dest} exists")
     os.makedirs(os.path.join(dest, "tools"))
-    os.makedirs(os.path.join(dest, "deploy"))
-    for rel in ("lls", "LICENSE", "uv.lock", "pyproject.toml", "tools/lls.py", "deploy/separate.py"):
+    for rel in ("lls", "LICENSE", "uv.lock", "pyproject.toml", "tools/lls.py"):
         shutil.copy2(os.path.join(ROOT, rel), os.path.join(dest, rel))
     os.chmod(os.path.join(dest, "lls"), 0o755)
     shutil.copytree(os.path.join(ROOT, "src", "losslesssync"), os.path.join(dest, "src", "losslesssync"),

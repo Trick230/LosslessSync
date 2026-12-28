@@ -100,7 +100,7 @@ def ask(queue: str, src: str, out: str, model: str) -> None:
 
 
 def separate(src: str, out: str, model: str, models: str) -> None:
-    """What deploy/separate.py does, the model kept for the next job."""
+    """What stretch/separate.py does, the model kept for the next job."""
     import soundfile as sf
     wav, g = out + ".wav", ext.gain24(src)
     ext.separate(src, wav, "-", model, models, say=lambda _: None, keep_model=True)

@@ -248,7 +248,7 @@ def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
 
 def _stem_cache():
     """stem_cache: from the package when it is importable, else the copy shipped next to
-    this file (the cloud job's flat folder, as deploy/separate.py's _ext)."""
+    this file (the cloud job's flat folder, as separate.py's _ext)."""
     try:
         from losslesssync.stretch import stem_cache
         return stem_cache

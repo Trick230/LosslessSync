@@ -20,7 +20,7 @@ the best match within +-10 ms, so timing jitter alone is not counted):
 
 Engines as in tools/stretch_quality.py (wsola[:tol...], rubberband, signalsmith, atempo),
 plus rb-tempo (Rubber Band R2, as the 'tempo' mode renders) and, with --vocals (the
-separated vocals of SOURCE, e.g. from deploy/separate.py), stems: the vocals' stretcher plus
+separated vocals of SOURCE, e.g. from stretch/separate.py), stems: the vocals' stretcher plus
 Signalsmith on the rest, each part forwarded through the broadcast engine on its own.
 --stems picks the vocals' stretcher: stems (WSOLA with the pipeline's defaults, +-5 ms up to
 +-10 ms), stems:wsola:TOL:MAX, stems:psola:MIN:MAX (whole pitch periods); a suffix
