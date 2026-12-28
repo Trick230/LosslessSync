@@ -348,7 +348,7 @@ def add_common(s):
                         "keeping the original (PAL) pitch")
     g.add_argument("--fill", default="silence", choices=["silence", "ref", "me"],
                    help="what to put where the source has no matching content (default: me when the voices "
-                        "can be separated here, see lls setup --stems, else silence): silence, "
+                        f"can be separated here, see {CMD} setup --stems, else silence): silence, "
                         "ref (the reference as it is, dialogue included) or me (the "
                         "reference without its vocals: music and effects; separates only "
                         "around the gaps, needs the helper Python or a cloud GPU); the "
@@ -363,7 +363,7 @@ def add_common(s):
                         "track has the reference's integrated loudness, EBU R128)")
     g = s.add_argument_group("tracks")
     g.add_argument("--ref-track", type=_track, metavar="N|WORDS",
-                   help="the reference's audio track: its number (a:N in `lls tracks`), or words its "
+                   help=f"the reference's audio track: its number (a:N in `{CMD} tracks`), or words its "
                         "language, codec, channels or title hold, e.g. \"eng 5.1\"")
     g.add_argument("--src-track", type=_track, metavar="N|WORDS", help="the dub's audio track, the same way")
     g.add_argument("--ref-lang", default="eng,jpn", help="preferred reference languages")
@@ -415,7 +415,7 @@ def add_common(s):
                         "clearly better splice (default 10; set equal to --wsola-tol-ms "
                         "for a hard bound)")
     g.add_argument("--separate-at", metavar="FOLDER",
-                   help="separate the voices on another machine, the one running `lls worker FOLDER` "
+                   help=f"separate the voices on another machine, the one running `{CMD} worker FOLDER` "
                         "(REMOTE:path, or a folder both see)")
     g.add_argument("--sep-model", default="vocals_mel_band_roformer.ckpt",
                    help="audio-separator vocals model for --keep-engine stems")
@@ -469,7 +469,7 @@ def main(argv=None):
                        description="Sync every episode of a folder, paired by the names. "
                        "In a terminal: [s] skips the episode at work, [q] stops after it.")
     b.add_argument("--ref-dir", required=True, help="folder with the reference files; this and the other two may be "
-                                                     "REMOTE:path, a storage of rclone (add one: `lls rclone config`)")
+                                                     f"REMOTE:path, a storage of rclone (`{CMD} rclone config`)")
     b.add_argument("--src-dir", help="folder with the sources (default: same as --ref-dir; "
                                      "then EN/PT in the names tells them apart)")
     b.add_argument("--out-dir", help="folder for outputs, reports and logs")
