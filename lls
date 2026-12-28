@@ -4,7 +4,7 @@
 set -e
 ROOT=$(cd "$(dirname "$0")" && pwd)
 if [ -d "$ROOT/bundle" ]; then   # a Linux package (packaging/linux): everything is in it
-  export PYTHONNOUSERSITE=1
+  export PYTHONNOUSERSITE=1 PYTHONSAFEPATH=1   # nothing from the user or the current folder
   unset PYTHONHOME PYTHONPATH
   exec "$ROOT/bundle/python/bin/python3.14" "$ROOT/tools/lls.py" "$@"
 fi
