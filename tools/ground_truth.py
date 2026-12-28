@@ -93,8 +93,6 @@ def stems(name: str, voc: str, rest: str, voc0: str, rest0: str, dst: str, k: fl
 
 # ---------------------------------------------------------------- scores
 
-_FB_T = None
-
 
 def _slack_min(R, O, slack):
     n = R.shape[1] - 2 * slack

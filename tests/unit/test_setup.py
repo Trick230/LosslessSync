@@ -24,16 +24,15 @@ class Setup(unittest.TestCase):
             self.assertEqual(gpu.torch_variant()[0], "cu130")
 
     def test_torch_without_nvidia_smi(self):
-        t = gpu
         with tempfile.TemporaryDirectory() as d:
             version = os.path.join(d, "version")
             with open(version, "w") as f:
                 f.write("NVRM version: NVIDIA UNIX Open Kernel Module for x86_64  595.45.04  Release Build\n")
-            with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(t, "PLAT", "linux-x64"), \
-                    mock.patch.object(t.shutil, "which", return_value=None), \
-                    mock.patch.object(t, "NVIDIA_VERSION", (version,)):
+            with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(gpu, "PLAT", "linux-x64"), \
+                    mock.patch.object(gpu.shutil, "which", return_value=None), \
+                    mock.patch.object(gpu, "NVIDIA_VERSION", (version,)):
                 for dev, want in (("2882", "cu132"), ("1b80", "cu126")):
-                    self.assertEqual(t.torch_variant([("nvidia", dev, "")])[0], want)
+                    self.assertEqual(gpu.torch_variant([("nvidia", dev, "")])[0], want)
 
     def test_macos_stems(self):
         with mock.patch.dict(os.environ, {"LLS_TORCH": ""}), mock.patch.object(gpu, "PLAT", "macos-arm64"):
@@ -45,32 +44,30 @@ class Setup(unittest.TestCase):
 
     def test_release_file(self):
         import io
-        t = common
-        with mock.patch.object(t.urllib.request, "urlopen", return_value=io.BytesIO(b"abc  x\n")), \
-                mock.patch.object(t, "fetch", return_value=b"data") as fetch:
-            self.assertEqual(t.release_file("tag", "x"), b"data")
-        fetch.assert_called_once_with(t.RELEASES + "/tag/x", "abc")
-        with mock.patch.object(t.urllib.request, "urlopen", side_effect=t.urllib.error.URLError("404")):
-            self.assertIsNone(t.release_file("tag", "x"))
+        with mock.patch.object(common.urllib.request, "urlopen", return_value=io.BytesIO(b"abc  x\n")), \
+                mock.patch.object(common, "fetch", return_value=b"data") as fetch:
+            self.assertEqual(common.release_file("tag", "x"), b"data")
+        fetch.assert_called_once_with(common.RELEASES + "/tag/x", "abc")
+        with mock.patch.object(common.urllib.request, "urlopen", side_effect=common.urllib.error.URLError("404")):
+            self.assertIsNone(common.release_file("tag", "x"))
 
 
 class NoSetup(unittest.TestCase):
     """LLS_NO_SETUP: launcher/venv.py ensure() reports what needs repair and never repairs it."""
 
     def run_ensure(self, env, stale):
-        t = venv
         repairs = []
         with mock.patch.dict(os.environ, env), \
-                mock.patch.object(t, "root_stamp", return_value="elsewhere" if stale else t.LOCAL), \
-                mock.patch.object(t, "venv_fresh", return_value=not stale), \
-                mock.patch.object(t, "has_rubberband", return_value=not stale), \
-                mock.patch.object(t, "relocate", side_effect=lambda: repairs.append("relocate")), \
-                mock.patch.object(t, "setup_venv", side_effect=lambda: repairs.append("venv")), \
-                mock.patch.object(t, "setup_ffmpeg", side_effect=lambda: repairs.append("ffmpeg")), \
+                mock.patch.object(venv, "root_stamp", return_value="elsewhere" if stale else venv.LOCAL), \
+                mock.patch.object(venv, "venv_fresh", return_value=not stale), \
+                mock.patch.object(venv, "has_rubberband", return_value=not stale), \
+                mock.patch.object(venv, "relocate", side_effect=lambda: repairs.append("relocate")), \
+                mock.patch.object(venv, "setup_venv", side_effect=lambda: repairs.append("venv")), \
+                mock.patch.object(venv, "setup_ffmpeg", side_effect=lambda: repairs.append("ffmpeg")), \
                 mock.patch("sys.stderr", new_callable=__import__("io").StringIO) as err:
             code = None
             try:
-                t.ensure()
+                venv.ensure()
             except SystemExit as e:
                 code = e.code
         return code, repairs, err.getvalue()

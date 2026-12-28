@@ -25,7 +25,7 @@ def stretch(in_wav: str, out_wav: str, k: float, tol_ms: float = 5.0,
     The splice search covers +-tol_max_ms but only leaves +-tol_ms when that gives a
     clearly better match (normalised correlation higher by more than margin). Shorter
     frames (24 ms) and a stereo match scored fewer artefacts than 42 ms / mono
-    (tests/stretch_quality.py).
+    (tools/stretch_quality.py).
     """
     info = read_info(in_wav)
     x = info.memmap()
