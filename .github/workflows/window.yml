@@ -137,7 +137,12 @@ jobs:
           for f in *; do sha256sum "$f" > "$f.sha256"; done
           gh release view window >/dev/null 2>&1 || gh release create window --prerelease --title "Internal build files: window" \
             --notes "Not a version of LosslessSync. The window (ui/) for each platform, built by CI. \`lls gui\` downloads the right one by itself."
-          gh release upload window ./* --clobber
+          # what is there under the same hash stays: --clobber deletes it first, and someone may be downloading it
+          gh release view window --json assets -q '.assets[] | select(.state == "uploaded") | .name' > ../released
+          for f in *.sha256; do
+            b=${f%.sha256}
+            if ! grep -qxF "$b" ../released || ! grep -qxF "$f" ../released; then gh release upload window "$b" "$f" --clobber; fi
+          done
 
   # what someone new does: a clone, setup, and the window from the release
   try:
