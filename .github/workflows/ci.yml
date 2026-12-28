@@ -220,7 +220,7 @@ jobs:
       - run: docker build -t losslesssync .
       - run: |
           mkdir data
-          run() { docker run --rm -v "$PWD/data:/data" losslesssync "$@"; }
+          run() { docker run --rm -v "$PWD/data:/data" -v "$PWD/tools:/app/tools:ro" losslesssync "$@"; }
           run check
           run py /app/tools/make_synth.py . --variant pal
           run sync --ref ref.mka --src tv.ts -o out.flac --report out.json
