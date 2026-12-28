@@ -130,6 +130,14 @@ All options, batch pairing rules, the report format and the pipeline in detail:
 5. **Render:** pieces are copied from the original-quality source, verified against the
    reference, and encoded.
 
+## Data and privacy
+
+- Everything runs locally by default; no audio leaves the machine unless a cloud feature is
+  configured, and then only through private storage, never public logs or artifacts.
+- The repository holds no audio or video: tests generate synthetic material with known ground
+  truth (`tools/make_synth.py`).
+- Tokens and local paths live in `.env`, which is never committed.
+
 ## Development
 
 ```sh
@@ -155,14 +163,6 @@ Microsoft's C runtime and Windows SDK into `.lls/` and accepts the
 details in [docs/GUIDE.md](docs/GUIDE.md).
 
 Cloud features (folders in a storage, voice separation on another machine) are optional.
-
-## Data and privacy
-
-- Everything runs locally by default; no audio leaves the machine unless a cloud feature is
-  configured, and then only through private storage, never public logs or artifacts.
-- The repository holds no audio or video: tests generate synthetic material with known ground
-  truth (`tools/make_synth.py`).
-- Tokens and local paths live in `.env`, which is never committed.
 
 ## Limitations
 
