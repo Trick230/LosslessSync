@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 
 import tomllib
 
@@ -102,6 +103,17 @@ def version_line(exe: str, arg: str) -> str:
     return subprocess.run([exe, arg], capture_output=True, text=True, check=True).stdout.splitlines()[0]
 
 
+def fetch(url: str) -> bytes:
+    """lls.fetch, again when the server is busy."""
+    for wait in (5, 15, 45):
+        try:
+            return lls.fetch(url)
+        except OSError as e:
+            print(f"{url}: {e}", flush=True)
+            time.sleep(wait)
+    return lls.fetch(url)
+
+
 def licences(dest: str, sp: str) -> None:
     out = os.path.join(dest, "bundle", "licenses")
     os.makedirs(out)
@@ -123,7 +135,7 @@ def licences(dest: str, sp: str) -> None:
     for name, url in (("uv-LICENSE-MIT", f"{RAW}/astral-sh/uv/{uv_v}/LICENSE-MIT"),
                       ("rclone-COPYING", f"{RAW}/rclone/rclone/{lls.RCLONE_V}/COPYING")):
         with open(os.path.join(out, name), "wb") as f:
-            f.write(lls.fetch(url))
+            f.write(fetch(url))
     for url in (lls.FFMPEG[lls.PLAT][0], lls.FFMPEG[lls.PLAT][2]):   # the archive setup downloaded
         archive = os.path.join(lls.LOCAL, "cache", "downloads", os.path.basename(url))
         if os.path.isfile(archive):
