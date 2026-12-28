@@ -2259,6 +2259,21 @@ class Packaged(unittest.TestCase):
             fallback = os.path.join(os.path.expanduser("~/.local/share"), "losslesssync")
             self.assertEqual(ask(XDG_DATA_HOME="relative")[1], fallback)
 
+    def test_old_software_vulkan_is_left_out(self):
+        lls = NoSetup.tool()
+        with tempfile.TemporaryDirectory() as d:
+            def driver(name, version):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    json.dump({"ICD": {"api_version": version, "library_path": "x.so"}}, f)
+                return os.path.join(d, name)
+            self.assertIsNone(lls.vulkan_drivers([d, os.path.join(d, "missing")]))
+            driver("lvp_icd.x86_64.json", "1.3.255")
+            self.assertEqual(lls.vulkan_drivers([d]), "/nonexistent")
+            radeon = driver("radeon_icd.x86_64.json", "1.3.255")
+            self.assertEqual(lls.vulkan_drivers([d]), radeon)
+            driver("lvp_icd.x86_64.json", "1.4.305")
+            self.assertIsNone(lls.vulkan_drivers([d]))
+
     def test_native_v3_only_where_the_cpu_runs_it(self):
         with tempfile.TemporaryDirectory() as d:
             base, v3 = os.path.join(d, native._EXE), os.path.join(d, "lls-dsp-v3")

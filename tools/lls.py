@@ -40,6 +40,7 @@ from __future__ import annotations
 import glob
 import hashlib
 import io
+import json
 import os
 import re
 import shutil
@@ -1174,12 +1175,37 @@ def ui_build(args: list[str]) -> int:
     return rc
 
 
+def vulkan_drivers(dirs: list[str]) -> str | None:
+    """VK_ICD_FILENAMES for the window: the drivers without Mesa's software one, when that is older than 24.1
+    (Vulkan header 278): on X11 it draws nothing in a window with transparency. OpenGL then takes its place where
+    there is no GPU. None: leave the drivers alone."""
+    good, bad = [], False
+    for path in (os.path.join(d, n) for d in dirs if os.path.isdir(d) for n in sorted(os.listdir(d))):
+        if path.endswith(".json"):
+            try:
+                with open(path, encoding="utf-8") as f:
+                    old = int(json.load(f)["ICD"]["api_version"].split(".")[2]) < 278
+            except (OSError, ValueError, LookupError, TypeError, AttributeError):
+                old = False
+            if old and os.path.basename(path).startswith("lvp_icd"):
+                bad = True
+            else:
+                good.append(path)
+    return (os.pathsep.join(good) or "/nonexistent") if bad else None
+
+
 def gui(args: list[str]) -> int:
     """Opens the window, downloaded the first time (--get: only that)."""
     exe = setup_ui()
     if args == ["--get"]:
         return 0
-    rc = subprocess.call([exe], env={**run_env(), "LLS_ROOT": ROOT})
+    env = {**run_env(), "LLS_ROOT": ROOT}
+    if PLAT.startswith("linux") and not (env.get("VK_ICD_FILENAMES") or env.get("VK_DRIVER_FILES")):
+        drivers = vulkan_drivers([os.path.expanduser("~/.local/share/vulkan/icd.d"), "/etc/vulkan/icd.d",
+                                  "/usr/local/share/vulkan/icd.d", "/usr/share/vulkan/icd.d"])
+        if drivers:
+            env["VK_ICD_FILENAMES"] = drivers
+    rc = subprocess.call([exe], env=env)
     if rc == 127 and PLAT.startswith("linux"):
         raise Fail("the window needs the libraries libxkbcommon, libxkbcommon-x11 and libxcb of your system")
     return rc

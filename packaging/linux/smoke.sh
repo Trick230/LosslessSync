@@ -54,24 +54,15 @@ while [ "$colours" -le 16 ] && [ $n -lt 60 ]; do
   colours=$(shot)
 done
 [ -z "${SHOTS:-}" ] || cp shot.png "$SHOTS/window.png"
-echo "smoke: window drawn after $n s ($colours colours)"
 if [ "$colours" -le 16 ]; then
   echo "smoke: blank window" >&2
   cat gui.log
   vulkaninfo --summary 2>&1 | tail -n 40 || true
   xwininfo -root -tree 2>&1 || true
-  for t in /proc/[0-9]*/task/*; do
-    case $(cat "$t/../../comm" 2>/dev/null) in lls-ui*) echo "$(cat "$t/comm") $(cat "$t/wchan") $(cut -d' ' -f3,14,15 "$t/stat")" ;; esac
-  done
-  kill -KILL -$p
-  sleep 2
-  VK_ICD_FILENAMES=/nonexistent VK_DRIVER_FILES=/nonexistent setsid $CMD gui > gl.log 2>&1 & p=$!
-  sleep 20
-  echo "smoke: with OpenGL $(shot) colours"
-  cat gl.log
   kill -KILL -$p
   exit 1
 fi
+echo "smoke: window drawn after $n s ($colours colours)"
 kill -TERM -$p   # its own process group (setsid): lls and the window
 n=0
 while xdotool search --name LosslessSync > /dev/null 2>&1; do
