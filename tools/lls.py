@@ -16,7 +16,7 @@
     lls test [all | CASE,CASE...]                  unit tests + synthetic cases (default pal,tempo,drop_pal)
     lls lint                                       ruff + mypy (pinned, fetched by uv into .lls)
     lls py SCRIPT [ARGS]                           a script with the project's Python
-    lls cargo ARGS                                 cargo in dsp/ (after setup --dev)
+    lls cargo ARGS                                 cargo in crates/lls-dsp/ (after setup --dev)
     lls ui-build [test|build] [CARGO ARGS]         build (or test) the native window (Rust + GPUI; setup --dev)
 
 `lls COMMAND --help` says more of the first ones.
@@ -32,7 +32,7 @@ the CPU: slow; on macOS the GPU of
 Apple Silicon, and none on Intel Macs). --cloud: no
 torch, the separation runs elsewhere: --separate-at or LLS_SEPARATE_CMD (docs/GUIDE.md); --pc
 undoes it. --dev: Rust
-in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact dsp/ sources);
+in .lls to rebuild lls-dsp (otherwise it is the binary CI built for these exact crates/lls-dsp/ sources);
 on Windows x64 it also downloads Microsoft's CRT + SDK (about 600 MB, xwin) for `lls ui-build`.
 """
 from __future__ import annotations
@@ -53,7 +53,7 @@ import urllib.request
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
 from losslesssync import BIN, CMD, LLS, LOCAL, MODELS, PACKAGED, dotenv, platform_key, venv_python  # noqa: E402
 
 PLAT = platform_key()
@@ -133,12 +133,12 @@ SOXR = "soxr==1.1.0"
 SOXR_SDIST = ("https://files.pythonhosted.org/packages/ed/11/27cebce4a108f77afea7c80545115536b45e3f11ebfb914f638fdd9ba847/"
               "soxr-1.1.0.tar.gz", "9f228ae21c78fa9359ca98d8a5e8e91f30639e438e574133dace62c5b5309e44")
 RELEASES = f"{GH}/Trick230/LosslessSync/releases/download"   # CI's builds: a tag dsp-<hash> per
-                                # version of dsp/, UI_TAG for the window, ARM_TAG for Windows ARM's soxr
+                                # version of crates/lls-dsp/, UI_TAG for the window, ARM_TAG for Windows ARM's soxr
 ARM_TAG, UI_TAG = "windows-arm", "window"
 STEMS_CLOUD = (["numpy", "soundfile==0.14.0"] if ARM_WIN else   # soxr: local separation only
                ["numpy", "python-stretch==0.3.1", "soundfile==0.14.0", SOXR])
 RUFF, MYPY = "ruff==0.17.6", "mypy==2.4.1"   # `lls lint`; settings in pyproject.toml
-LINT_PATHS = ["losslesssync", "tools", "tests", "gpu", "cloud", "packaging"]
+LINT_PATHS = ["src", "tools", "tests", "deploy", "packaging"]
 
 
 class Fail(Exception):
@@ -171,7 +171,7 @@ def run_env() -> dict:
     """The environment for what lls starts: .lls first, the repo's code first."""
     env = dict(os.environ)
     env["PATH"] = BIN + os.pathsep + env.get("PATH", "")
-    env["PYTHONPATH"] = ROOT + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    env["PYTHONPATH"] = os.path.join(ROOT, "src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     if PACKAGED:
         env["LLS_HOME"] = LLS   # absolute: the window and what it starts agree on the data folder
     if os.path.isfile(venv_python("venv-sep")):
@@ -464,10 +464,10 @@ def setup_ffmpeg() -> None:
 # ---------------------------------------------------------------- lls-dsp
 
 def dsp_hash() -> str:
-    """Hash of the dsp/ sources (line endings normalised): names the CI build (actions cache
+    """Hash of the crates/lls-dsp/ sources (line endings normalised): names the CI build (actions cache
     key, release dsp-<hash>)."""
     h = hashlib.sha256()
-    d = os.path.join(ROOT, "dsp")
+    d = os.path.join(ROOT, "crates", "lls-dsp")
     files = ["Cargo.toml", "Cargo.lock", "build.rs", ".cargo/config.toml"]
     files += sorted("src/" + f for f in os.listdir(os.path.join(d, "src")) if f.endswith(".rs"))
     for rel in files:
@@ -538,7 +538,7 @@ def setup_dsp() -> None:
         with open(stamp, "w") as f:
             f.write(want)
         return
-    say(f"no prebuilt lls-dsp for these dsp/ sources (dsp-{want}): CI publishes one after a push")
+    say(f"no prebuilt lls-dsp for these crates/lls-dsp/ sources (dsp-{want}): CI publishes one after a push")
     if cargo():
         build_dsp()
     else:
@@ -615,7 +615,7 @@ def check_no_whitespace() -> None:
 
 
 def fxc_paths() -> tuple[str, str]:
-    return os.path.join(ROOT, "ui", "fxc-shim", "fxc.c"), os.path.join(BIN, "fxc.exe")
+    return os.path.join(ROOT, "crates", "lls-ui", "fxc-shim", "fxc.c"), os.path.join(BIN, "fxc.exe")
 
 
 def msvc_sdk_ready() -> bool:
@@ -772,7 +772,7 @@ def build_dsp() -> None:
     if not exe:
         raise Fail("no cargo (lls setup --dev)")
     say("building lls-dsp")
-    d = os.path.join(ROOT, "dsp")
+    d = os.path.join(ROOT, "crates", "lls-dsp")
     if subprocess.call([exe, "build", "-q", "--release", "--features", "signalsmith"], cwd=d, env=env):
         say("signalsmith feature failed (C++ compiler / libclang?): building without it")
         if subprocess.call([exe, "build", "-q", "--release"], cwd=d, env=env):
@@ -939,8 +939,8 @@ def setup_stems(cloud: bool) -> None:
     elif os.path.isfile(hsa):
         os.remove(hsa)
     say("separation model")
-    # gpu/separate.py --prepare fetches MODEL into DC_GPU_CACHE (else ~/.cache): here .lls/models
-    if subprocess.call([spy, os.path.join(ROOT, "gpu", "separate.py"), "--prepare"],
+    # deploy/separate.py --prepare fetches MODEL into DC_GPU_CACHE (else ~/.cache): here .lls/models
+    if subprocess.call([spy, os.path.join(ROOT, "deploy", "separate.py"), "--prepare"],
                        env={**run_env(), "DC_GPU_CACHE": MODELS}, stdout=subprocess.DEVNULL):
         raise Fail("model download failed")
 
@@ -1073,7 +1073,7 @@ def lint() -> int:
 
 
 def ui_exe() -> str | None:
-    """The native window (ui/, Rust + GPUI): `lls ui-build` puts it in .lls/<platform>/bin
+    """The native window (crates/lls-ui/, Rust + GPUI): `lls ui-build` puts it in .lls/<platform>/bin
     with a lls-ui.kind stamp (an older Slint build there has none and is not used)."""
     exe = os.path.join(BIN, "lls-ui" + EXE)
     try:
@@ -1085,10 +1085,10 @@ def ui_exe() -> str | None:
 
 
 def ui_asset() -> str:
-    """The CI build of the window for these ui/ sources, named by their hash
+    """The CI build of the window for these crates/lls-ui/ sources, named by their hash
     (line endings normalised)."""
     h = hashlib.sha256()
-    d = os.path.join(ROOT, "ui")
+    d = os.path.join(ROOT, "crates", "lls-ui")
     files = [os.path.join(d, f) for f in ("Cargo.toml", "Cargo.lock")]
     files += glob.glob(os.path.join(d, "src", "**", "*.rs"), recursive=True)
     for rel, p in sorted((os.path.relpath(p, d).replace(os.sep, "/"), p) for p in files):
@@ -1098,7 +1098,7 @@ def ui_asset() -> str:
 
 
 def ui_stamp() -> str:
-    """The ui/ sources (ui_asset) the window in bin/ was built from."""
+    """The crates/lls-ui/ sources (ui_asset) the window in bin/ was built from."""
     try:
         with open(os.path.join(BIN, "lls-ui.kind")) as f:
             return (f.read().split() + ["", ""])[1]
@@ -1107,15 +1107,15 @@ def ui_stamp() -> str:
 
 
 def setup_ui() -> str:
-    """The native window of these ui/ sources from the project's releases, unless it is here. When
+    """The native window of these crates/lls-ui/ sources from the project's releases, unless it is here. When
     they have none (changed sources, no network) the one in bin/ stays."""
     if PACKAGED:
         exe = ui_exe()
         if not exe:
             raise Fail("this package has no window: losslesssync help")
         return exe
-    if not os.path.isdir(os.path.join(ROOT, "ui")):
-        raise Fail("this copy has no window (ui/), only the command line: lls help")
+    if not os.path.isdir(os.path.join(ROOT, "crates", "lls-ui")):
+        raise Fail("this copy has no window (crates/lls-ui/), only the command line: lls help")
     asset, exe = ui_asset(), ui_exe()
     if exe and ui_stamp() == asset:
         return exe
@@ -1131,8 +1131,8 @@ def setup_ui() -> str:
         with open(os.path.join(BIN, "lls-ui.kind"), "w") as f:
             f.write(f"gpui\n{asset}\n")
     elif not exe:
-        raise Fail("cannot download the window: no network, or ui/ was changed here (lls setup --dev, then lls "
-                   "ui-build, builds it). The command line does the same: lls help")
+        raise Fail("cannot download the window: no network, or crates/lls-ui/ was changed here (lls setup --dev, then "
+                   "lls ui-build, builds it). The command line does the same: lls help")
     else:
         say("no newer window to download: opening the one that is here")
     return exe
@@ -1151,9 +1151,9 @@ def ui_build(args: list[str]) -> int:
         setup_msvc_sdk()
     env = ui_env()
     target = [] if ARM_WIN else ["--target", MSVC_TRIPLE if PLAT == "windows-x64" else RUST_HOST[PLAT]]
-    manifest = os.path.join(ROOT, "ui", "Cargo.toml")
+    manifest = os.path.join(ROOT, "crates", "lls-ui", "Cargo.toml")
     rc = subprocess.call([exe, sub, "--release", "--locked", "--manifest-path", manifest, *target, *args],
-                         cwd=os.path.join(ROOT, "ui"), env=env)
+                         cwd=os.path.join(ROOT, "crates", "lls-ui"), env=env)
     plain = sub == "build" and all(a in ("-v", "-vv", "-q", "--verbose", "--quiet", "--offline") for a in args)
     built = os.path.join(env["CARGO_TARGET_DIR"], *target[1:], "release", UI_BIN + EXE)
     if rc == 0 and sub == "build":
@@ -1261,7 +1261,7 @@ def main(argv: list[str]) -> int:
             exe = cargo()
             if not exe:
                 raise Fail("no cargo (lls setup --dev)")
-            return subprocess.call([exe, *rest], cwd=os.path.join(ROOT, "dsp"), env=rust_env())
+            return subprocess.call([exe, *rest], cwd=os.path.join(ROOT, "crates", "lls-dsp"), env=rust_env())
         if cmd == "py":
             return python(rest)
         if cmd == "rclone":

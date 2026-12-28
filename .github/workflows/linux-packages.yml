@@ -43,7 +43,7 @@ jobs:
           ARCH: ${{ matrix.deb }}
           NAME: linux-${{ matrix.arch }}
         run: |
-          export VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' losslesssync/__init__.py)
+          export VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/losslesssync/__init__.py)
           out="dist/losslesssync-$VERSION-$NAME"
           tar -C dist --owner=0 --group=0 -cf - losslesssync | zstd -q -19 -T0 -o "$out.tar.zst"
           curl -fsSL -o "$RUNNER_TEMP/nfpm.tar.gz" \
@@ -95,7 +95,7 @@ jobs:
         run: |
           mkdir pkg
           cp packaging/linux/PKGBUILD packaging/linux/io.github.* dist/*.tar.zst pkg/
-          sed -i "s/^pkgver=.*/pkgver=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' losslesssync/__init__.py)/" pkg/PKGBUILD
+          sed -i "s/^pkgver=.*/pkgver=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/losslesssync/__init__.py)/" pkg/PKGBUILD
           docker run --rm -v "$PWD/pkg:/pkg" archlinux:latest sh -ec '
             pacman -Syu --noconfirm --needed base-devel
             useradd -m build
@@ -146,7 +146,7 @@ jobs:
           NAME: linux-${{ matrix.arch }}
         run: |
           tar -C dist -xf dist/*.tar.zst
-          VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' losslesssync/__init__.py)
+          VERSION=$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/losslesssync/__init__.py)
           flatpak-builder --user --force-clean --disable-rofiles-fuse --install-deps-from=flathub --repo=repo \
             build packaging/linux/flatpak.yml
           flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \

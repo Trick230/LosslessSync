@@ -1,5 +1,5 @@
 """GPU job: the vocals stem of one source, with the model and settings of --keep-engine stems
-(losslesssync/stretch/ext.py's separate, vocals only), for a cloud that runs one job at a time;
+(src/losslesssync/stretch/ext.py's separate, vocals only), for a cloud that runs one job at a time;
 `lls worker` serves many.
 
     python separate.py IN_DIR OUT_DIR [--model M]   the one .flac in IN_DIR -> OUT_DIR/vocals.flac

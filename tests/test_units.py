@@ -17,7 +17,7 @@ from unittest import mock
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
 from losslesssync.app import batch as batch_mod  # noqa: E402
 from losslesssync.app import cli, config, console, remote, show, storage, tracks, worker  # noqa: E402
 from losslesssync.app.batch import _lang, episode_key, needs_check, summarize  # noqa: E402
@@ -1504,7 +1504,8 @@ with Keys(lambda c: (got.append(c), came.set())):
 raise SystemExit(0 if got == ["s"] else f"got {got}")
 """
         r = subprocess.run([sys.executable, "-c", code], stderr=subprocess.PIPE, text=True, check=False, cwd=ROOT,
-                           env={**os.environ, "PYTHONPATH": ROOT}, creationflags=0x10)   # CREATE_NEW_CONSOLE
+                           env={**os.environ, "PYTHONPATH": os.path.join(ROOT, "src")},
+                           creationflags=0x10)   # CREATE_NEW_CONSOLE
         self.assertEqual(r.returncode, 0, r.stderr)
 
     @unittest.skipIf(sys.platform == "win32", "Linux")
@@ -2240,12 +2241,14 @@ class Packaged(unittest.TestCase):
         code = "import losslesssync as s; print(s.PACKAGED, s.LLS, s.BIN, s.venv_python('venv'), sep='\\n')"
         with tempfile.TemporaryDirectory() as d:
             d = os.path.realpath(d)   # macOS: /var is a link to /private/var
-            os.mkdir(os.path.join(d, "losslesssync"))
-            shutil.copy(os.path.join(ROOT, "losslesssync", "__init__.py"), os.path.join(d, "losslesssync"))
+            os.makedirs(os.path.join(d, "src", "losslesssync"))
+            shutil.copy(os.path.join(ROOT, "src", "losslesssync", "__init__.py"),
+                        os.path.join(d, "src", "losslesssync"))
 
             def ask(**env):
                 base = {k: v for k, v in os.environ.items() if k not in ("LLS_HOME", "XDG_DATA_HOME")}
-                r = subprocess.run([sys.executable, "-B", "-c", code], cwd=d, env={**base, "PYTHONPATH": d, **env},
+                r = subprocess.run([sys.executable, "-B", "-c", code], cwd=d,
+                                   env={**base, "PYTHONPATH": os.path.join(d, "src"), **env},
                                    capture_output=True, text=True, check=True)
                 return r.stdout.splitlines()
 

@@ -45,7 +45,7 @@ REFUSE = {"wrong": "wrong file"}
 
 def run_case(out_root: str, case: str) -> bool:
     d = os.path.join(out_root, case)
-    env = dict(os.environ, PYTHONPATH=ROOT + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src") + os.pathsep + os.environ.get("PYTHONPATH", ""))
     py = sys.executable
     subprocess.run([py, os.path.join(HERE, "make_synth.py"), d, *CASES[case]], check=True, env=env)
     log = os.path.join(d, "sync.log")

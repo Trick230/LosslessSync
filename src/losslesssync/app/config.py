@@ -8,7 +8,7 @@ from fractions import Fraction
 from .. import CMD, LLS, dotenv, venv_python
 from ..audio.media import MediaError
 
-VERSION = "4"   # of the file's format (ui/src/core.rs); an older one is the window's to migrate
+VERSION = "4"   # of the file's format (crates/lls-ui/src/core.rs); an older one is the window's to migrate
 RATES = {"23.976": Fraction(24000, 1001), "24": Fraction(24), "25": Fraction(25)}
 ONOFF = ("off", "on")
 

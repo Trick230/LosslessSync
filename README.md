@@ -140,12 +140,12 @@ lls lint           # ruff + mypy
 
 | Path | Contents |
 | --- | --- |
-| `losslesssync/sync/` | the analysis pipeline |
-| `losslesssync/audio/`, `losslesssync/stretch/` | decoding, rendering, pitch-keeping stretchers |
-| `losslesssync/app/` | CLI, batch, reports, storages |
-| `dsp/` | native kernels in Rust (`lls-dsp`) |
-| `ui/` | the window, in Rust + [GPUI](https://gpui.rs) |
-| `cloud/`, `Dockerfile` | running on Modal and in containers |
+| `src/losslesssync/sync/` | the analysis pipeline |
+| `src/losslesssync/audio/`, `src/losslesssync/stretch/` | decoding, rendering, pitch-keeping stretchers |
+| `src/losslesssync/app/` | CLI, batch, reports, storages |
+| `crates/lls-dsp/` | native kernels in Rust (`lls-dsp`) |
+| `crates/lls-ui/` | the window, in Rust + [GPUI](https://gpui.rs) |
+| `deploy/`, `Dockerfile` | running on Modal and in containers |
 | `tools/`, `tests/` | synthetic test material, checks, tests |
 | `packaging/linux/` | Linux packages (deb, rpm, pacman, AppImage, Flatpak), not published yet |
 

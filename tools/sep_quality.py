@@ -33,7 +33,7 @@ from scipy.io import wavfile
 from scipy.signal import stft
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
 from losslesssync.app.cli import venv_python  # noqa: E402
 from losslesssync.audio import media  # noqa: E402
 from losslesssync.audio.wavio import read_info  # noqa: E402
@@ -99,7 +99,7 @@ def dist(A: np.ndarray, B: np.ndarray, floor: float) -> np.ndarray:
 
 
 def separate(ext_py: str, model: str, model_dir: str, src: str, voc: str):
-    env = dict(os.environ, PYTHONPATH=ROOT)
+    env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src"))
     r = subprocess.run([ext_py, "-m", "losslesssync.stretch.ext", "separate", src, voc, "-",
                         model, model_dir], stdin=subprocess.DEVNULL, capture_output=True,
                        text=True, env=env, check=False)

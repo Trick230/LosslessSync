@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 # a newer push replaces a run still in progress (a cancelled one is redone by the next run:
-# the cache and the release are keyed by the dsp/ hash)
+# the cache and the release are keyed by the crates/lls-dsp/ hash)
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - run: ./lls lint
 
-  # lls-dsp for each platform, kept in the actions cache under dsp-<hash of dsp/> (a platform
+  # lls-dsp for each platform, kept in the actions cache under dsp-<hash of crates/lls-dsp/> (a platform
   # already there is not rebuilt) and released, where `lls setup` gets it
   dsp:
     strategy:
@@ -84,41 +84,41 @@ jobs:
           if (-not (Test-Path "C:\Program Files\LLVM\bin\libclang.dll")) { choco install llvm -y --no-progress }
       - name: build
         if: steps.cache.outputs.cache-hit != 'true'
-        working-directory: dsp
+        working-directory: crates/lls-dsp
         run: |
           # Windows x64: GCC (WinLibs, as lls setup --dev): its Signalsmith code runs ~30 % faster
           # than MSVC's. Windows ARM: MSVC, static CRT (no Visual C++ redistributable needed)
           $gnu = "${{ matrix.os }}" -eq "windows-latest"
           if ($gnu) {
-            ../lls.cmd setup-rust
+            ../../lls.cmd setup-rust
             if ($LASTEXITCODE) { exit 1 }
           } elseif ($IsWindows) {
             $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
             $env:RUSTFLAGS = "-C target-feature=+crt-static"
           }
           function Build-Dsp($dir) {
-            if ($gnu) { ../lls.cmd cargo build -q --release --features signalsmith --target-dir $dir }
+            if ($gnu) { ../../lls.cmd cargo build -q --release --features signalsmith --target-dir $dir }
             else { cargo build -q --release --features signalsmith --target-dir $dir }
           }
           Build-Dsp target
           if ($LASTEXITCODE) { exit 1 }
           $exe = if ($IsWindows) { "lls-dsp.exe" } else { "lls-dsp" }
-          New-Item -ItemType Directory -Force ../dist | Out-Null
-          Copy-Item "target/release/$exe" "../dist/${{ steps.id.outputs.asset }}"
+          New-Item -ItemType Directory -Force ../../dist | Out-Null
+          Copy-Item "target/release/$exe" "../../dist/${{ steps.id.outputs.asset }}"
           if ("${{ matrix.v3 }}" -eq "true") {   # x64: also an x86-64-v3 build (AVX2/FMA), picked by setup
             $env:RUSTFLAGS = "$env:RUSTFLAGS -C target-cpu=x86-64-v3".Trim()
             $env:CXXFLAGS = if ($IsWindows -and -not $gnu) { "/arch:AVX2" } else { "-march=x86-64-v3" }
             Build-Dsp target-v3
             if ($LASTEXITCODE) { exit 1 }
             $v3 = "${{ steps.id.outputs.asset }}" -replace '^(lls-dsp-[^.]+)', '$1-v3'
-            Copy-Item "target-v3/release/$exe" "../dist/$v3"
+            Copy-Item "target-v3/release/$exe" "../../dist/$v3"
           }
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4  # v5.0.0
         with:
           name: ${{ steps.id.outputs.asset }}
           path: dist/
 
-  # the builds as a release of this repo (tag dsp-<hash of dsp/>), where `lls setup` gets them;
+  # the builds as a release of this repo (tag dsp-<hash of crates/lls-dsp/>), where `lls setup` gets them;
   # one that is there stays as it is
   release:
     needs: dsp
@@ -136,7 +136,7 @@ jobs:
           mkdir dist && mv dl/*/* dist/ && cd dist
           for f in *; do sha256sum "$f" > "$f.sha256"; done
           gh release create "$TAG" ./* --target "$GITHUB_SHA" --prerelease --title "Internal build files: audio kernels (${TAG#dsp-})" \
-            --notes "Not a version of LosslessSync. The native kernels (dsp/), built by CI. \`lls setup\` downloads the right one by itself."
+            --notes "Not a version of LosslessSync. The native kernels (crates/lls-dsp/), built by CI. \`lls setup\` downloads the right one by itself."
 
   # lls-dsp from the cache the dsp job filled, so setup neither fetches nor builds it
   test:

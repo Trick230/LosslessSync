@@ -1,8 +1,8 @@
-"""Locates the optional native kernels (dsp/, written in Rust, binary lls-dsp).
+"""Locates the optional native kernels (crates/lls-dsp/, written in Rust, binary lls-dsp).
 
 Looked up in $LOSSLESSSYNC_DSP, then the newest of: the prebuilt binary `lls setup` put in
 .lls/<platform>/bin, a local build (release or dev-fast profile) in .lls/<platform>/cargo-target
-(`lls cargo build`) or dsp/target; then PATH.
+(`lls cargo build`) or crates/lls-dsp/target; then PATH.
 Set LOSSLESSSYNC_DSP=off to force the pure-Python code.
 """
 from __future__ import annotations
@@ -39,7 +39,7 @@ def dsp() -> str | None:
             return v3
     builds = [os.path.join(BIN, _EXE)] + [
         os.path.join(t, prof, _EXE) for t in (os.path.join(LOCAL, "cargo-target"),
-                                             os.path.join(ROOT, "dsp", "target"))
+                                             os.path.join(ROOT, "crates", "lls-dsp", "target"))
         for prof in ("release", "dev-fast")]
     builds = [b for b in builds if os.path.isfile(b)]
     if builds:

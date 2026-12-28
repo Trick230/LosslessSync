@@ -20,7 +20,7 @@ import tempfile
 import numpy as np
 from scipy.signal import stft
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 from losslesssync.audio.media import speed_filter
 from losslesssync.audio.wavio import read_info
 from losslesssync.stretch import wsola
@@ -50,7 +50,7 @@ def run_engine(name: str, src: str, dst: str, k: float):
     elif kind == "rubberband":
         ffmpeg(["-i", src, "-af", speed_filter(k, SR, "keep"), "-c:a", "pcm_f32le", dst])
     elif kind == "signalsmith":  # needs python-stretch in $LOSSLESSSYNC_EXT_PYTHON
-        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+        root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src")
         subprocess.run([os.environ.get("LOSSLESSSYNC_EXT_PYTHON", sys.executable), "-m",
                         "losslesssync.stretch.ext", "stretch", src, dst, repr(k)], check=True,
                        capture_output=True, env=dict(os.environ, PYTHONPATH=root))

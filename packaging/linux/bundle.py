@@ -18,7 +18,7 @@ import time
 import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-sys.path[:0] = [ROOT, os.path.join(ROOT, "tools")]
+sys.path[:0] = [os.path.join(ROOT, "src"), os.path.join(ROOT, "tools")]
 import lls  # noqa: E402
 
 from losslesssync import __version__  # noqa: E402
@@ -118,7 +118,7 @@ def licences(dest: str, sp: str) -> None:
     out = os.path.join(dest, "bundle", "licenses")
     os.makedirs(out)
     shutil.copy2(os.path.join(ROOT, "LICENSE"), os.path.join(out, "LosslessSync-LICENSE"))
-    shutil.copy2(os.path.join(ROOT, "ui", "LICENSE-APACHE"), os.path.join(out, "LICENSE-APACHE"))
+    shutil.copy2(os.path.join(ROOT, "crates", "lls-ui", "LICENSE-APACHE"), os.path.join(out, "LICENSE-APACHE"))
     shutil.copy2(os.path.join(dest, "bundle", "python", "lib", f"python{lls.PY}", "LICENSE.txt"),
                  os.path.join(out, "python-LICENSE.txt"))
     for info in glob.glob(os.path.join(sp, "*.dist-info")):
@@ -167,10 +167,10 @@ def licences(dest: str, sp: str) -> None:
         f"  build: {lls.GH}/astral-sh/python-build-standalone",
         f"- numpy {pkgs['numpy']}: BSD-3-Clause, {lls.GH}/numpy/numpy",
         f"- scipy {pkgs['scipy']}: BSD-3-Clause, {lls.GH}/scipy/scipy",
-        f"- the window (lls-ui): MIT AND Apache-2.0, built on GPUI (gpui {crates('ui/Cargo.lock')['gpui']},",
-        f"  Apache-2.0, {lls.GH}/zed-industries/zed); its other crates: ui/Cargo.lock in the source",
+        f"- the window (lls-ui): MIT AND Apache-2.0, built on GPUI (gpui {crates('crates/lls-ui/Cargo.lock')['gpui']},",
+        f"  Apache-2.0, {lls.GH}/zed-industries/zed); its other crates: crates/lls-ui/Cargo.lock in the source",
         "- lls-dsp (MIT), with these crates (sources on https://crates.io):",
-        "  " + ", ".join(f"{n} {v}" for n, v in sorted(crates("dsp/Cargo.lock").items())),
+        "  " + ", ".join(f"{n} {v}" for n, v in sorted(crates("crates/lls-dsp/Cargo.lock").items())),
     ]
     with open(os.path.join(out, "NOTICE.txt"), "w", encoding="utf-8", newline="\n") as notice:
         notice.write("\n".join(lines) + "\n")
@@ -220,11 +220,11 @@ def main() -> None:
     if os.path.exists(dest):
         raise SystemExit(f"{dest} exists")
     os.makedirs(os.path.join(dest, "tools"))
-    os.makedirs(os.path.join(dest, "gpu"))
-    for rel in ("lls", "LICENSE", "uv.lock", "pyproject.toml", "tools/lls.py", "gpu/separate.py"):
+    os.makedirs(os.path.join(dest, "deploy"))
+    for rel in ("lls", "LICENSE", "uv.lock", "pyproject.toml", "tools/lls.py", "deploy/separate.py"):
         shutil.copy2(os.path.join(ROOT, rel), os.path.join(dest, rel))
     os.chmod(os.path.join(dest, "lls"), 0o755)
-    shutil.copytree(os.path.join(ROOT, "losslesssync"), os.path.join(dest, "losslesssync"),
+    shutil.copytree(os.path.join(ROOT, "src", "losslesssync"), os.path.join(dest, "src", "losslesssync"),
                     ignore=shutil.ignore_patterns("__pycache__"))
     with tempfile.TemporaryDirectory() as tmp:
         src = copy_python(dest)
@@ -237,7 +237,7 @@ def main() -> None:
                     "-s", dest, "-p", PREFIX]
         env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "PYTHONNOUSERSITE": "1"}
         subprocess.run([*compile_, os.path.join(dest, "bundle", "python", "lib")], env=env, check=False)
-        subprocess.run([*compile_, os.path.join(dest, "losslesssync"), os.path.join(dest, "tools")],
+        subprocess.run([*compile_, os.path.join(dest, "src"), os.path.join(dest, "tools")],
                        env=env, check=True)
         normalise(dest)
         check_glibc(dest)

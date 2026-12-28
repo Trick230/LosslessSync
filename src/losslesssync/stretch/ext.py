@@ -233,7 +233,7 @@ def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
             cmd = [w.replace(word, value) for w in cmd]
     # stdin stays the caller's K line: the command must not read it
     try:
-        r = subprocess.run(cmd, cwd=root, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False)
+        r = subprocess.run(cmd, cwd=os.path.dirname(root), stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False)
         rc = r.returncode
     except OSError as e:
         print(f"{cmd[0]}: {e}", file=sys.stderr, flush=True)
@@ -248,7 +248,7 @@ def _cloud_vocals(x, sr: int, model: str, work: str) -> str:
 
 def _stem_cache():
     """stem_cache: from the package when it is importable, else the copy shipped next to
-    this file (the cloud job's flat folder, as gpu/separate.py's _ext)."""
+    this file (the cloud job's flat folder, as deploy/separate.py's _ext)."""
     try:
         from losslesssync.stretch import stem_cache
         return stem_cache

@@ -17,7 +17,7 @@ pipeline step by step, the report and the test suite.
 Nothing to install by hand. `lls` (Linux, macOS) and `lls.cmd` (Windows) at the repo root
 download everything into `.lls/` inside the project, with pinned versions and checksums:
 uv, Python, the venv (`uv.lock`), a static ffmpeg with `librubberband` and `lls-dsp` (the
-native kernels, prebuilt by CI for each version of `dsp/` and downloaded from this
+native kernels, prebuilt by CI for each version of `crates/lls-dsp/` and downloaded from this
 repository's releases; for changed sources, built with `cargo` after `lls setup --dev`). Nothing goes outside the folder, and no system variable or `PATH` is changed, so a
 copied or moved folder works as it is (the venvs are rebuilt from the cache on the next
 `lls`). Windows x64 and ARM64, Linux x64 and arm64, macOS 12 or later (Apple Silicon and
@@ -89,7 +89,7 @@ An image is often built where there is no GPU, so it does not look for one: `--b
 names the torch build (`cu126` by default; `cu130` for the RTX 20 series and later with driver
 580+). Outside Docker, `LLS_TORCH` does the same for `lls setup --stems`.
 
-**Modal**: `cloud/modal_app.py` runs any `lls` command on a Modal GPU, with the files in a volume;
+**Modal**: `deploy/modal_app.py` runs any `lls` command on a Modal GPU, with the files in a volume;
 the steps are at its top.
 
 ### Files in a storage
@@ -135,10 +135,10 @@ A cloud that runs one job at a time instead, with its own way of sending files, 
 of its vocals to write, with the same rate and length, and `{model}` the model's name:
 
 ```
-LLS_SEPARATE_CMD=modal run cloud/modal_app.py::separate --src {in} --out {out} --model {model}
+LLS_SEPARATE_CMD=modal run deploy/modal_app.py::separate --src {in} --out {out} --model {model}
 ```
 
-On the other side `gpu/separate.py IN_DIR OUT_DIR` does it with the same model and settings.
+On the other side `deploy/separate.py IN_DIR OUT_DIR` does it with the same model and settings.
 `lls setup --pc` goes back to separating on this machine.
 
 ## Command line
@@ -168,8 +168,8 @@ what is missing: the skipped, the failed and the rest.
 
 ## Graphical interface
 
-`lls gui` opens the window (`ui/`, Rust + GPUI), downloading the first time the one CI built for
-this version of `ui/`. The window holds no sync logic: it turns
+`lls gui` opens the window (`crates/lls-ui/`, Rust + GPUI), downloading the first time the one CI built for
+this version of `crates/lls-ui/`. The window holds no sync logic: it turns
 its choices into an `lls sync` or `lls batch` command line with `--progress` and shows the
 `@progress FRACTION LABEL` lines it prints, the log, and the report at the end. The window is
 black on a near white or white on a near black (as the system asks, or as chosen in Settings),

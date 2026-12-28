@@ -1,4 +1,4 @@
-# The native window (ui/) for every platform, released (tag window) under the hash of its sources,
+# The native window (crates/lls-ui/) for every platform, released (tag window) under the hash of its sources,
 # where `lls gui` gets it. Each build is opened on its runner first. One that is in the actions
 # cache is not built again.
 name: window
@@ -8,7 +8,7 @@ on:
     paths:
       - .github/workflows/window.yml
       - tools/lls.py
-      - ui/**
+      - crates/lls-ui/**
   workflow_dispatch:
 
 concurrency:
@@ -136,7 +136,7 @@ jobs:
           mkdir dist && mv dl/*/lls-ui-* dist/ && cd dist
           for f in *; do sha256sum "$f" > "$f.sha256"; done
           gh release view window >/dev/null 2>&1 || gh release create window --prerelease --title "Internal build files: window" \
-            --notes "Not a version of LosslessSync. The window (ui/) for each platform, built by CI. \`lls gui\` downloads the right one by itself."
+            --notes "Not a version of LosslessSync. The window (crates/lls-ui/) for each platform, built by CI. \`lls gui\` downloads the right one by itself."
           # what is there under the same hash stays: --clobber deletes it first, and someone may be downloading it
           gh release view window --json assets -q '.assets[] | select(.state == "uploaded") | .name' > ../released
           for f in *.sha256; do

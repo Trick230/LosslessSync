@@ -17,7 +17,7 @@ import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.join(ROOT, "src"))
 DRIVE_DIR = "test_out/batch2"
 REF, SRC = "Ep S01E01 EN.wav", "Ep S01E01 PT.aac"
 BASELINE = os.path.join(ROOT, "tools", "regress.json")
@@ -116,7 +116,8 @@ def main() -> int:
         cmd = [sys.executable, "-m", "losslesssync", "sync", "--ref", ref, "--src", src,
                "--pitch", "resample", "-o", out, "--report", report]
         print("regress: syncing S01E01 (resample)", flush=True)
-        subprocess.run(cmd, check=True, cwd=ROOT, stdout=subprocess.DEVNULL)
+        env = dict(os.environ, PYTHONPATH=os.path.join(ROOT, "src") + os.pathsep + os.environ.get("PYTHONPATH", ""))
+        subprocess.run(cmd, check=True, cwd=ROOT, env=env, stdout=subprocess.DEVNULL)
         with open(report, encoding="utf-8") as f:
             got = summary(json.load(f))
     finally:

@@ -1,10 +1,10 @@
 # only what the program runs from: no media, no .env, no .git
 *
 !lls
-!losslesssync
+!src
 !tools
-!dsp
-!gpu
+!crates/lls-dsp
+!deploy/separate.py
 !pyproject.toml
 !uv.lock
 !README.md

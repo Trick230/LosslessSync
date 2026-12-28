@@ -2,7 +2,7 @@ __pycache__/
 *.pyc
 /test_out/
 *.egg-info/
-/dsp/target/
+/crates/*/target/
 *.mkv
 *.ts
 *.m2ts

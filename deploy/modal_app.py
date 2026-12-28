@@ -3,7 +3,7 @@
     pip install modal && modal setup                      once
     modal volume create losslesssync                      once
     modal volume put losslesssync ./season1 season1       files up
-    modal run cloud/modal_app.py::main --args "batch --ref-dir season1/refs --src-dir season1/dubs --out-dir synced"
+    modal run deploy/modal_app.py::main --args "batch --ref-dir season1/refs --src-dir season1/dubs --out-dir synced"
     modal volume get losslesssync synced .                results down
 
 --args is any `lls` command; its paths are inside the volume. LLS_MODAL_GPU picks the GPU (default T4).
@@ -11,7 +11,7 @@
 Or sync on your own machine and send only the voice separation to Modal, after
 `lls setup --cloud`, with this line in .env:
 
-    LLS_SEPARATE_CMD=modal run cloud/modal_app.py::separate --src {in} --out {out} --model {model}
+    LLS_SEPARATE_CMD=modal run deploy/modal_app.py::separate --src {in} --out {out} --model {model}
 """
 from __future__ import annotations
 
@@ -30,9 +30,9 @@ data = modal.Volume.from_name("losslesssync", create_if_missing=True)
 image = modal.Image.debian_slim().apt_install("ca-certificates", "curl")
 if modal.is_local():   # inside the container this file is imported again, without the repo around it
     # only what the program runs from: no media, no .env
-    for name in ("losslesssync", "tools", "dsp", "gpu"):
+    for name in ("src", "tools", "crates/lls-dsp"):
         image = image.add_local_dir(ROOT / name, f"/app/{name}", copy=True, ignore=["**/__pycache__", "**/target"])
-    for name in ("lls", "pyproject.toml", "uv.lock", "README.md", "LICENSE"):
+    for name in ("lls", "pyproject.toml", "uv.lock", "README.md", "LICENSE", "deploy/separate.py"):
         image = image.add_local_file(ROOT / name, f"/app/{name}", copy=True)
     # cu126 runs on every NVIDIA GPU up to the RTX 40 series, cu130 on the RTX 20 series and later
     torch = os.environ.get("LLS_TORCH", "cu126")
@@ -52,8 +52,8 @@ def vocals(flac: bytes, model: str) -> bytes:
     os.makedirs("/tmp/out", exist_ok=True)
     Path("/tmp/in/src.flac").write_bytes(flac)
     python = next(Path("/app/.lls").glob("*/venv-sep/bin/python"))
-    subprocess.run([python, "/app/gpu/separate.py", "/tmp/in", "/tmp/out", "--model", model], check=True,
-                   env={**os.environ, "PYTHONPATH": "/app", "DC_GPU_CACHE": "/app/.lls/models"})
+    subprocess.run([python, "/app/deploy/separate.py", "/tmp/in", "/tmp/out", "--model", model], check=True,
+                   env={**os.environ, "PYTHONPATH": "/app/src", "DC_GPU_CACHE": "/app/.lls/models"})
     return Path("/tmp/out/vocals.flac").read_bytes()
 
 

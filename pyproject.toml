@@ -16,6 +16,7 @@ dependencies = ["numpy", "scipy"]
 losslesssync = "losslesssync.app.cli:main"
 
 [tool.setuptools.packages.find]
+where = ["src"]
 include = ["losslesssync*"]
 
 # `lls lint`: ruff and mypy (development tools, run through uv from .lls; not dependencies)
@@ -33,10 +34,11 @@ ignore = ["B905", "E741", "E731"]
 
 [tool.ruff.lint.per-file-ignores]
 # separate()'s closures run before its final `del` frees the big arrays
-"losslesssync/stretch/ext.py" = ["F821"]
+"src/losslesssync/stretch/ext.py" = ["F821"]
 
 [tool.mypy]
 python_version = "3.14"
+mypy_path = "src"
 disable_error_code = ["annotation-unchecked"]
 exclude = ["^\\.lls/", "^test_out/", "^temp/"]
 

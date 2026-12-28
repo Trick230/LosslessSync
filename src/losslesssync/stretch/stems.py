@@ -592,7 +592,7 @@ class EnhanceRef:
         self.thread.join()
 
 
-# the attacks' WSOLA in lls-dsp stretch --perc (dsp/src/main.rs), for the report
+# the attacks' WSOLA in lls-dsp stretch --perc (crates/lls-dsp/src/main.rs), for the report
 PERC_FRAME_MS, PERC_TOL_MS, PERC_MAX_MS = 12.0, 3.0, 5.0
 
 
