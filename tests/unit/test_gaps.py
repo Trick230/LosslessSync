@@ -1,0 +1,204 @@
+"""Gaps: offset runs, dropouts and short slips."""
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from losslesssync.sync import gaps, pipeline, review
+from losslesssync.sync.features import ANA_SR
+from losslesssync.sync.gaps import offset_runs
+from losslesssync.sync.segments import Segment
+from losslesssync.sync.speed import Anchor
+
+
+class OffsetRuns(unittest.TestCase):
+    def test_one_outlier_does_not_split(self):
+        obs = [(t, 0.100) for t in range(10)] + [(10, 0.200)] + [(t, 0.100) for t in range(11, 20)]
+        runs = offset_runs(obs)
+        self.assertEqual(len(runs), 1)
+        self.assertEqual(len(runs[0]), 19)
+
+    def test_two_levels(self):
+        obs = [(t, 0.100) for t in range(8)] + [(t, 0.150) for t in range(8, 16)]
+        runs = offset_runs(obs)
+        self.assertEqual([len(r) for r in runs], [8, 8])
+
+    def test_short_run_dropped(self):
+        obs = [(t, 0.100) for t in range(8)] + [(t, 0.300) for t in range(8, 11)]
+        self.assertEqual([len(r) for r in offset_runs(obs)], [8])
+
+
+class DropoutRuns(unittest.TestCase):
+    def runs(self, offset):
+        """What split_on_dropouts keeps of a phase-coherent segment at 1 s when tracking finds
+        one run, matched mostly by levels, at the given offset."""
+        seg = Segment([Anchor(4.0, 5.0, 1.0, 10.0)], fine=[(7.0, 1.0, 20.0, "phat")] * 4, offset=1.0)
+        obs = [(5 + i / 4, offset, 0.5, "flux" if i % 3 else "phat") for i in range(40)]
+        with mock.patch.object(gaps, "track_offsets", return_value=obs):
+            return gaps.split_on_dropouts([seg], None, None, None, None, 1.0, 6.0, 60.0)
+
+    def test_own_offset_is_kept(self):
+        self.assertEqual([len(s.fine) for s in self.runs(1.0)], [40])
+
+    def test_other_offset_is_not(self):
+        self.assertEqual([len(s.fine) for s in self.runs(1.3)], [4])
+
+    def test_overlap_is_cut_not_dropped(self):
+        """Two searches both find 40-45 s: the smaller segment loses that, not all it has."""
+        segs = [Segment([Anchor(c - 3 - o, c - 3, 1.0, 10.0)], fine=[(c - o, o, 20.0, "phat")] * 4,
+                        offset=o) for c, o in ((20.0, 1.0), (60.0, 1.1))]
+        obs = [[(c / 4, o, 20.0, "phat") for c in range(a * 4, b * 4)]
+               for a, b, o in ((5, 45, 1.0), (40, 100, 1.1))]
+        with mock.patch.object(gaps, "track_offsets", side_effect=obs):
+            out = gaps.split_on_dropouts(segs, None, None, None, None, 1.0, 6.0, 120.0)
+        self.assertEqual([(s.offset, len(s.fine)) for s in out], [(1.0, 140), (1.1, 240)])
+        self.assertLess(out[0].core(1.0, 6.0)[1], 40.0)
+
+    def test_short_rest_is_dropped(self):
+        """A false match that ran into the better segment must not survive as its first seconds."""
+        segs = [Segment([Anchor(c - 3 - o, c - 3, 1.0, 10.0)], fine=[(c - o, o, 20.0, "phat")] * 4,
+                        offset=o) for c, o in ((20.0, 1.0), (60.0, 1.1))]
+        obs = [[(37.0 + c / 4, 1.0, 20.0, "phat") for c in range(18)],
+               [(40 + c / 4, 1.1, 20.0, "phat") for c in range(240)]]
+        with mock.patch.object(gaps, "track_offsets", side_effect=obs):
+            out = gaps.split_on_dropouts(segs, None, None, None, None, 1.0, 6.0, 120.0)
+        self.assertEqual([s.offset for s in out], [1.1])
+
+    def test_overlap_in_the_middle_drops_the_smaller(self):
+        """Cut there, it would still span the better segment."""
+        segs = [Segment([Anchor(c - 3 - o, c - 3, 1.0, 10.0)], fine=[(c - o, o, 20.0, "phat")] * 4,
+                        offset=o) for c, o in ((20.0, 1.0), (60.0, 1.1))]
+        obs = [[(float(c), 1.0, 20.0, "phat") for c in range(5, 100)],
+               [(40 + c / 8, 1.1, 20.0, "phat") for c in range(160)]]
+        with mock.patch.object(gaps, "track_offsets", side_effect=obs):
+            out = gaps.split_on_dropouts(segs, None, None, None, None, 1.0, 6.0, 120.0)
+        self.assertEqual([(s.offset, len(s.fine)) for s in out], [(1.1, 160)])
+
+    def test_levels_alone_do_not_hide_a_dropout(self):
+        """A few windows matched only by levels at the segment's offset, after a real jump."""
+        seg = Segment([Anchor(4.0, 5.0, 1.0, 10.0)], fine=[(7.0, 1.0, 20.0, "phat")] * 4, offset=1.0)
+        kinds = [(1.0, "phat")] * 100 + [(1.2, "phat")] * 20 + [(1.0, "flux")] * 4
+        obs = [(5 + i / 4, o, 9.0, m) for i, (o, m) in enumerate(kinds)]
+        with mock.patch.object(gaps, "track_offsets", return_value=obs):
+            segs = gaps.split_on_dropouts([seg], None, None, None, None, 1.0, 6.0, 60.0)
+        self.assertEqual([(s.offset, len(s.fine)) for s in segs], [(1.0, 100), (1.2, 20)])
+
+    def slip(self, seconds, by, how="phat", talk=0):
+        """What is placed where the source plays some seconds elsewhere and then goes back, with
+        a voice over both changes (s)."""
+        rng = np.random.default_rng(0)
+        src = rng.normal(0, 0.01, 90 * ANA_SR).astype(np.float32)
+        for t in (29.0, 29.0 + seconds):
+            src[int((t - talk / 2) * ANA_SR):int((t + talk / 2) * ANA_SR)] *= 10
+        n = seconds * 4
+        kinds = [(1.0, "phat")] * 100 + [(1.0 + by, how)] * n + [(1.0, "phat")] * 80
+        obs = [(5 + i / 4, o, 9.0, m) for i, (o, m) in enumerate(kinds)]
+        slips: list = []
+        seg = Segment([Anchor(4.0, 5.0, 1.0, 10.0)], fine=[(7.0, 1.0, 20.0, "phat")] * 4, offset=1.0)
+        with mock.patch.object(gaps, "track_offsets", return_value=[o for o in obs if not talk or min(
+                abs(o[0] - 30), abs(o[0] - 30 - seconds)) > talk / 2]):
+            segs = gaps.split_on_dropouts([seg], None, None, None, None, 1.0, 6.0, 90.0, slips=slips)
+        self.assertEqual([s.offset for s in segs], [1.0])      # to place, it is one segment
+        segs[0].ref_start, segs[0].ref_end = 1.0, 89.0
+        return gaps.follow_slips(segs, slips, src)
+
+    def test_long_slip_is_followed(self):
+        for by, talk in ((-0.0075, 0), (0.0075, 0), (-0.0075, 6), (0.0075, 6)):
+            a, x, b = self.slip(40, by, talk=talk)
+            np.testing.assert_allclose([a.offset, x.offset, b.offset], [1.0, 1.0 + by, 1.0])
+            self.assertEqual((a.ref_start, a.ref_end, x.ref_end, b.ref_end), (1.0, x.ref_start, b.ref_start, 89.0))
+            self.assertAlmostEqual(x.ref_start, 30, delta=0.3 + talk / 2)
+            self.assertAlmostEqual(x.ref_end, 70, delta=0.3 + talk / 2)
+
+    def test_other_detours_are_not(self):
+        for seconds, by, how in ((8, 0.0075, "phat"), (40, 0.4, "phat"), (40, 0.0075, "flux")):
+            self.assertEqual(len(self.slip(seconds, by, how)), 1)
+
+
+class ShortSlips(unittest.TestCase):
+    """A dub 1 s ahead of the reference, some seconds of it laid elsewhere."""
+    def pieces(self, by, spans=((20.0, 24.0),), sign=1.0, over=0.0):
+        rng = np.random.default_rng(0)
+        ref = rng.normal(0, 0.1, 50 * ANA_SR).astype(np.float32)
+        out = ref.copy()
+        for t0, t1 in spans:
+            i, j, d = int(t0 * ANA_SR), int(t1 * ANA_SR), round(by * ANA_SR)
+            out[i:j] = sign * ref[i + d:j + d] + over * ref[i:j]
+        src = out[ANA_SR:]
+        seg = Segment([], offset=1.0)
+        seg.ref_start, seg.ref_end = 1.0, 49.0
+        self.ref, self.out = ref, out
+        return gaps.follow_slips([seg], gaps.find_short_slips([seg], ref, src), src)
+
+    def test_followed(self):
+        for by, sign in ((0.027, 1), (-0.042, 1), (0.027, -1)):
+            got = self.pieces(by, sign=sign)
+            np.testing.assert_allclose([s.offset for s in got], [1.0, 1.0 + by, 1.0], atol=1e-4)
+            self.assertAlmostEqual(got[1].ref_start, 20, delta=0.8)
+            self.assertAlmostEqual(got[1].ref_end, 24, delta=0.8)
+            self.assertEqual((got[0].ref_end, got[1].ref_end), (got[1].ref_start, got[2].ref_start))
+
+    def test_several(self):
+        got = self.pieces(0.027, ((12.0, 15.0), (30.0, 34.0)))
+        np.testing.assert_allclose([s.offset for s in got], [1.0, 1.027, 1.0, 1.027, 1.0], atol=1e-4)
+
+    def test_what_is_in_place_ends_it(self):
+        rng = np.random.default_rng(0)
+        ref = rng.normal(0, 0.1, 50 * ANA_SR).astype(np.float32)
+        ahead = np.roll(ref, -round(0.027 * ANA_SR))
+        out, s = ref.copy(), slice(20 * ANA_SR, 24 * ANA_SR)
+        out[s] = ahead[s]
+        both = slice(24 * ANA_SR, 30 * ANA_SR)
+        out[both] = ahead[both] + 0.6 * ref[both]
+        seg = Segment([], offset=0.0)
+        seg.ref_start, seg.ref_end = 0.0, 50.0
+        x, = gaps.find_short_slips([seg], ref, out)
+        self.assertLess(x.end[1], 25.0)
+
+    def test_pulse_is_not_moved_a_period(self):
+        for seed, period in ((0, 0.04), (1, 0.05)):
+            rng = np.random.default_rng(seed)
+            ref = rng.normal(0, 0.1, 50 * ANA_SR)
+            pulse = np.zeros(6 * ANA_SR)
+            pulse[::round(period * ANA_SR)] = 1.0
+            pulse = np.convolve(pulse, rng.normal(0, 1, 160), "same")
+            out = ref.copy()
+            ref[20 * ANA_SR:26 * ANA_SR] = pulse + rng.normal(0, 0.1, len(pulse))
+            out[20 * ANA_SR:26 * ANA_SR] = np.roll(pulse, 48) + rng.normal(0, 0.1, len(pulse))       # 3 ms
+            seg = Segment([], offset=0.0)
+            seg.ref_start, seg.ref_end = 0.0, 50.0
+            self.assertEqual(gaps.find_short_slips([seg], ref, out), [])
+
+    def test_wrong_splice_is_reported(self):
+        for by, bad in ((0.0, False), (0.04, True)):
+            self.pieces(by)
+            spans = [{"start": a, "end": b, "offset": o} for a, b, o in ((1, 20, 1.0), (20, 24, 1.04), (24, 49, 1.0))]
+            v = pipeline.verify(self.ref, self.out, spans)
+            v["short"] = review.search_short(self.ref, self.out, spans)
+            self.assertEqual([x["kind"] for x in review.review({"verify": v})], ["off"] * bad)
+
+    def test_left_alone(self):
+        self.assertEqual(len(self.pieces(0.008)), 1)                        # not heard
+        self.assertEqual(len(self.pieces(0.027, ((20.0, 21.0),))), 1)       # too short to tell
+        self.assertEqual(len(self.pieces(0.027, over=1.0)), 1)              # another layer is in place
+        self.assertEqual(len(self.pieces(0.027, ((20.0, 49.5),))), 1)       # it does not come back
+
+
+class SlipRuns(unittest.TestCase):
+    @staticmethod
+    def take(*levels):
+        """The offsets left and the slips taken, of (seconds, offset in ms) in a row."""
+        t, runs = 0.0, []
+        for seconds, ms in levels:
+            runs.append([(t + i / 4, ms / 1000, 9.0, "phat") for i in range(seconds * 4)])
+            t += seconds
+        rest, slips = gaps._take_slips(runs)
+        return [round(r[0][1] * 1000) for r in rest], [round(x.obs[0][1] * 1000) for x in slips]
+
+    def test_only_what_comes_back_is_a_slip(self):
+        self.assertEqual(self.take((30, 0), (40, -8), (30, 0)), ([0, 0], [-8]))
+        self.assertEqual(self.take((30, 0), (40, -8), (30, 0), (60, 300)), ([0, 0, 300], [-8]))   # lost audio after
+        self.assertEqual(self.take((30, 0), (40, 8), (40, -8), (30, 0)), ([0, 8, -8, 0], []))
+        self.assertEqual(self.take((30, 0), (40, 8)), ([0, 8], []))
+        self.assertEqual(self.take((3, 6), (86, 0), (5, 6), (29, 0), (6, 6), (127, 0))[1], [])     # Dragon 4
+        self.assertEqual(self.take(), ([], []))
