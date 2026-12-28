@@ -9,7 +9,8 @@ if command -v apt-get > /dev/null; then
   apt-get update -q
   if [ "$MODE" = native ]; then set -- ./dist/*.deb
   else set -- libxcb1 libdbus-1-3 libegl1 libwayland-client0; fi
-  apt-get install -qy "$@" xvfb xauth xdotool imagemagick libvulkan1 mesa-vulkan-drivers fonts-dejavu-core util-linux
+  apt-get install -qy "$@" xvfb xauth xdotool imagemagick libvulkan1 mesa-vulkan-drivers fonts-dejavu-core util-linux \
+    vulkan-tools x11-utils
 elif command -v dnf > /dev/null; then
   if [ "$MODE" = native ]; then set -- ./dist/*.rpm
   else set -- libxcb dbus-libs libglvnd-egl libwayland-client; fi
