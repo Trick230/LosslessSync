@@ -2,13 +2,15 @@
 import json
 import os
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
 import numpy as np
 
 from losslesssync.audio.wavio import WavWriter, read_info
-from losslesssync.sync import enhance, pipeline
+from losslesssync.stretch import stems
+from losslesssync.sync import bridge, enhance, pipeline
 from losslesssync.sync.pipeline import apply_fill_match, fill_match, flux_lag, split_point
 
 
@@ -217,3 +219,48 @@ class Enhance(unittest.TestCase):
         a, _ = self.run_process(d, r, dv, rv)
         b, _ = self.run_process(d, r, dv, rv, block=37 * enhance.HOP)
         self.assertLess(float(np.abs(a - b).max()), 1e-4)
+
+
+class EarlyVocals(unittest.TestCase):
+    """--enhance: the separations started beside the analysis."""
+
+    def test_a_failed_one_is_not_used(self):
+        said, job = [], mock.Mock()
+        job.result.side_effect = pipeline.media.MediaError("gone")
+        self.assertIsNone(pipeline.dub_vocals(job, said.append))
+        self.assertIn("WARNING", said[-1])
+
+    def test_a_moved_line_leaves_the_vocals_too(self):
+        """Left in the vocals only, the line came back inverted in track - vocals."""
+        sr, n = 48000, 48000 * 4
+        with tempfile.TemporaryDirectory() as d:
+            paths = [os.path.join(d, x) for x in ("inter.wav", "voc.wav")]
+            for p in paths:
+                w = WavWriter(p, n, 2, sr, 3)
+                w.write(np.full((n, 2), 0.25, np.float32))
+                w.close()
+            c = {"ref_s": 1.0, "dub_a0": 0, "p_end_inter": sr, "q_start_inter": 2 * sr}
+            dub = np.full((n, 2), 0.25, np.float32)
+            got = ({"tail": sr, "tail_s": 1.0}, "", True)
+            with mock.patch.object(bridge, "decide", return_value=got):
+                plan, _ = bridge.prepare([c], [None, dub, None, dub], read_info(paths[0]),
+                                         paths[0], mock.Mock(fade_ms=10.0), 1.0, paths[1])
+            self.assertEqual(len(plan), 1)
+            mix, voc = (np.array(read_info(p).memmap()) for p in paths)
+            self.assertLess(float(np.abs(mix[2 * sr:3 * sr]).max()), 1e-6)
+            np.testing.assert_array_equal(mix, voc)
+
+
+class WarmServer(unittest.TestCase):
+    def closed(self, *args):
+        """Whether close() killed a server whose running jobs have these arguments."""
+        s = stems.Server.__new__(stems.Server)
+        s.lock, s.p, s.err = threading.Lock(), mock.Mock(), mock.Mock()
+        s.jobs = {str(i): mock.Mock(args=[a]) for i, a in enumerate(args)}
+        s.close()
+        return s.p.kill.called
+
+    def test_only_a_load_is_killed(self):
+        self.assertTrue(self.closed("--warm"))
+        self.assertFalse(self.closed("--warm", "raw.wav"))
+        self.assertFalse(self.closed())

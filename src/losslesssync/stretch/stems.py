@@ -176,7 +176,11 @@ class Server:
             self.jobs.pop(jid, None)
 
     def close(self, now: bool = False):
-        """Ends the server: jobs still running are cancelled (now: killed at once)."""
+        """Ends the server: jobs still running are cancelled (now: killed at once, and so is
+        one that only loads the model, which cannot be cancelled)."""
+        with self.lock:
+            jobs = list(self.jobs.values())
+        now = now or bool(jobs) and all(j.args[0] == "--warm" for j in jobs)
         if now:
             self.p.kill()
         with self.lock:
@@ -309,6 +313,15 @@ def _job(opt, tmp, name, *args) -> Helper | ServerJob:
         except media.MediaError:          # it just went away
             pass
     return Helper(opt, tmp, name, *args)
+
+
+def warm(opt, tmp):
+    """Has the persistent server load the model now, for the separations to come. Only a
+    head start: when it fails, the first separation loads the model and says why."""
+    # (not a model still to be downloaded: the server may be killed while it only loads one)
+    if _server is not None and os.path.isfile(os.path.join(opt.sep_model_dir, opt.sep_model)):
+        with contextlib.suppress(media.MediaError):
+            _server.job("separate", "--warm", opt.sep_model, opt.sep_model_dir, tmp)
 
 
 def start_split(src_path, src_st, tmp, opt, log) -> tuple[Helper | ServerJob, str, str, str]:
@@ -531,8 +544,7 @@ class EnhanceRef:
         self._chain()
 
     def gpu_free(self):
-        """Without a split job (made with job None): the GPU is free from now on (called
-        after the match checks, so a wrong episode never starts a separation)."""
+        """Without a split job (made with job None): the GPU is free from now on."""
         self._free()
 
     def _run(self):
@@ -590,6 +602,31 @@ class EnhanceRef:
                 self.job.kill()
         self.free.set()
         self.thread.join()
+
+
+class EnhanceDub:
+    """--enhance: the vocals of the speed-corrected source wav, separated in the persistent
+    server beside the analysis instead of from the finished track; the pipeline then places
+    them like the source itself."""
+
+    def __init__(self, wav: str, tmp: str, opt):
+        self.voc = os.path.join(tmp, "enh_dub_vocals.wav")
+        self.job = _job(opt, tmp, "enh_dub", "separate", wav, self.voc, "-", opt.sep_model,
+                        opt.sep_model_dir)
+
+    @staticmethod
+    def possible() -> bool:
+        """One server queues the jobs on the GPU. Not where a busy GPU means a cloud job."""
+        return (_server is not None and os.environ.get("LLS_ENV") != "cloud"
+                and os.environ.get("LLS_GPU_FALLBACK") != "cloud")
+
+    def result(self) -> str:
+        self.job.expect("vocals")
+        self.job.wait()
+        return self.voc
+
+    def close(self):
+        self.job.kill()
 
 
 # the attacks' WSOLA in lls-dsp stretch --perc (crates/lls-dsp/src/main.rs), for the report

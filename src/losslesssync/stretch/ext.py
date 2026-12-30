@@ -53,6 +53,9 @@ _GPU = threading.Lock()
 # (model, model dir) -> Separator, kept by ext serve: the next job skips the import, the
 # load (~5 s) and the torch.compile warm-up of the first chunk (~5 s)
 _MODELS: dict = {}
+# ext serve's vocals-only jobs, one at a time from the reading of their track: one waiting for
+# the GPU would hold a whole track in memory
+_TURN = threading.Lock()
 _CPU_THREADS: int | None = None   # torch's default thread count, before separate sets 1
 
 
@@ -271,6 +274,13 @@ def _say(word: str) -> None:
     _PROTO.flush()
 
 
+def _kernel_cache(model_dir: str):
+    # torch.compile's kernels, kept with the models instead of the system temp folder:
+    # a cold compile takes ~15 s, a cached one ~5 s
+    os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR",
+                          os.path.join(os.path.dirname(os.path.abspath(model_dir)), "inductor"))
+
+
 def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str, *opts,
              vocals: str | None = None, read_k=_stdin_line, say=_say, cancel: Cancel | None = None,
              keep_model: bool = False):
@@ -287,10 +297,7 @@ def separate(src: str, voc_out: str, rest_k_out: str, model: str, model_dir: str
     import contextlib
     import queue
 
-    # torch.compile's kernels, kept with the models instead of the system temp folder:
-    # a cold compile takes ~15 s, a cached one ~5 s
-    os.environ.setdefault("TORCHINDUCTOR_CACHE_DIR",
-                          os.path.join(os.path.dirname(os.path.abspath(model_dir)), "inductor"))
+    _kernel_cache(model_dir)
     import soundfile as sf
     x, sr = sf.read(src, dtype="float32", always_2d=True)
     n, ch = x.shape
@@ -391,10 +398,8 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
     release(): the GPU is free)."""
     import contextlib
     import gc
-    import logging
     import shutil
     import tempfile
-    from importlib.util import find_spec
 
     import numpy as np
     import soundfile as sf
@@ -477,80 +482,12 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
 
     import soxr
     import torch
-    from audio_separator.separator import Separator
     from audio_separator.separator import separator as sep_mod
     from scipy import signal
-    # the GPU does the work: more CPU threads only spin (T05E01: 1.9 cores -> 0.75, same
-    # wall time), and in a batch they slow the previous episode's stretch down
-    global _CPU_THREADS
-    if _CPU_THREADS is None:
-        _CPU_THREADS = torch.get_num_threads()   # torch's own default, for a CPU fallback
-    torch.set_num_threads(1)
 
     # fp16 autocast: 1.9x faster on an RTX 4060, 66 dB from the fp32 stem (inaudible)
     tmp = tempfile.mkdtemp(dir=os.path.dirname(os.path.abspath(voc_out)))  # fallback's stem
-    # onnxruntime-gpu finds the CUDA libraries of torch's nvidia-* wheels (else ONNX models run
-    # on the CPU and audio-separator's provider check warns "Failed to load libcurand")
-    try:
-        import onnxruntime
-        if hasattr(onnxruntime, "preload_dlls"):
-            onnxruntime.preload_dlls()
-    except (ImportError, OSError):
-        pass
-    key = (model, os.path.abspath(model_dir))
-    sep, loaded = _MODELS.get(key, (None, None))
-    if sep is None:
-        # bump stem_cache.FORMAT when these settings change the stem
-        sep = Separator(output_dir=tmp, output_format="WAV",
-                        model_file_dir=model_dir, log_level=logging.WARNING,
-                        output_single_stem="Vocals", use_autocast=True,
-                        # regional torch.compile of the repeated RoFormer blocks: 2.15x faster
-                        # chunks on an RTX 4060, 76 dB from eager; needs Triton (triton-windows,
-                        # or the ROCm / XPU torch's own) on CUDA or ROCm, or XPU off Windows
-                        # (Inductor's XPU path there needs MSVC)
-                        use_torch_compile=find_spec("triton") is not None and (
-                            torch.cuda.is_available() or (sys.platform != "win32"
-                                                          and hasattr(torch, "xpu")
-                                                          and torch.xpu.is_available())),
-                        mdxc_params={"segment_size": 256, "override_model_segment_size": False,
-                                     "batch_size": 4, "overlap": None, "pitch_shift": 0},
-                        # the device: CUDA (NVIDIA, and AMD with a ROCm torch build), else
-                        # DirectML (any DX12 GPU) when torch-directml is installed, else CPU
-                        use_directml=True)
-        # Intel GPUs with a torch XPU build: native, faster than DirectML; audio-separator
-        # does not look for them
-        if (sep.torch_device.type in ("cpu", "privateuseone") and hasattr(torch, "xpu")
-                and torch.xpu.is_available()):
-            sep.torch_device = torch.device("xpu")
-        print(f"separation device: {sep.torch_device}", file=sys.stderr, flush=True)
-        failed = False
-        try:
-            _load_lean(sep, model, torch)
-        except (Exception, SystemExit) as e:   # audio-separator exits on a failed load
-            if sep.torch_device.type == "cpu" or (
-                    isinstance(e, Exception) and "out of memory" not in str(e).lower()):
-                raise
-            failed = True                  # handled below: the traceback holds GPU memory
-        if failed:
-            # the GPU cannot hold the weights (~0.45 GB; audio-separator logs the reason):
-            # the whole separation on the CPU, where a bad model file fails again
-            print("loading the model on the GPU failed: separating on the CPU (slow)",
-                  file=sys.stderr, flush=True)
-            gc.collect()
-            if torch.cuda.is_available():
-                torch.cuda.empty_cache()
-            sep.torch_device = torch.device("cpu")
-            sep.load_model(model_filename=model)
-        if sep.torch_device.type == "cpu":   # no GPU at all, or one too small
-            if getattr(sep.model_instance, "is_roformer", False):
-                _model_to_cpu(sep.model_instance, torch)
-            else:                            # its model may be no torch module: threads only
-                sep.model_instance.lls_cpu_fallback = True
-        # the model id as the checkpoint was loaded: a file replaced meanwhile is not saved
-        if k is not None and stem_cache.model_id(model, model_dir) == mid:
-            loaded = mid
-        if keep_model:
-            _MODELS[key] = (sep, loaded)
+    sep, loaded = _model(model, model_dir, tmp, mid, keep_model)
     if getattr(sep.model_instance, "lls_cpu_fallback", False):
         torch.set_num_threads(_CPU_THREADS)   # a model already moved to the CPU (ext serve)
     inst = sep.model_instance
@@ -690,6 +627,111 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         stem_cache.save(k, voc_out, qg, lambda: _check(cancel))
 
 
+def _model(model, model_dir, tmp, mid, keep_model):
+    """(Separator with the model loaded, the model id it was loaded as, None when it is not
+    mid): kept from an earlier job of this process, or loaded now."""
+    import gc
+    import logging
+    from importlib.util import find_spec
+
+    import torch
+    from audio_separator.separator import Separator
+    # the GPU does the work: more CPU threads only spin (T05E01: 1.9 cores -> 0.75, same
+    # wall time), and in a batch they slow the previous episode's stretch down
+    global _CPU_THREADS
+    if _CPU_THREADS is None:
+        _CPU_THREADS = torch.get_num_threads()   # torch's own default, for a CPU fallback
+    torch.set_num_threads(1)
+
+    # onnxruntime-gpu finds the CUDA libraries of torch's nvidia-* wheels (else ONNX models run
+    # on the CPU and audio-separator's provider check warns "Failed to load libcurand")
+    try:
+        import onnxruntime
+        if hasattr(onnxruntime, "preload_dlls"):
+            onnxruntime.preload_dlls()
+    except (ImportError, OSError):
+        pass
+    key = (model, os.path.abspath(model_dir))
+    sep, loaded = _MODELS.get(key, (None, None))
+    if sep is None:
+        # bump stem_cache.FORMAT when these settings change the stem
+        sep = Separator(output_dir=tmp, output_format="WAV",
+                        model_file_dir=model_dir, log_level=logging.WARNING,
+                        output_single_stem="Vocals", use_autocast=True,
+                        # regional torch.compile of the repeated RoFormer blocks: 2.15x faster
+                        # chunks on an RTX 4060, 76 dB from eager; needs Triton (triton-windows,
+                        # or the ROCm / XPU torch's own) on CUDA or ROCm, or XPU off Windows
+                        # (Inductor's XPU path there needs MSVC)
+                        use_torch_compile=find_spec("triton") is not None and (
+                            torch.cuda.is_available() or (sys.platform != "win32"
+                                                          and hasattr(torch, "xpu")
+                                                          and torch.xpu.is_available())),
+                        mdxc_params={"segment_size": 256, "override_model_segment_size": False,
+                                     "batch_size": 4, "overlap": None, "pitch_shift": 0},
+                        # the device: CUDA (NVIDIA, and AMD with a ROCm torch build), else
+                        # DirectML (any DX12 GPU) when torch-directml is installed, else CPU
+                        use_directml=True)
+        # Intel GPUs with a torch XPU build: native, faster than DirectML; audio-separator
+        # does not look for them
+        if (sep.torch_device.type in ("cpu", "privateuseone") and hasattr(torch, "xpu")
+                and torch.xpu.is_available()):
+            sep.torch_device = torch.device("xpu")
+        print(f"separation device: {sep.torch_device}", file=sys.stderr, flush=True)
+        failed = False
+        try:
+            _load_lean(sep, model, torch)
+        except (Exception, SystemExit) as e:   # audio-separator exits on a failed load
+            if sep.torch_device.type == "cpu" or (
+                    isinstance(e, Exception) and "out of memory" not in str(e).lower()):
+                raise
+            failed = True                  # handled below: the traceback holds GPU memory
+        if failed:
+            # the GPU cannot hold the weights (~0.45 GB; audio-separator logs the reason):
+            # the whole separation on the CPU, where a bad model file fails again
+            print("loading the model on the GPU failed: separating on the CPU (slow)",
+                  file=sys.stderr, flush=True)
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
+            sep.torch_device = torch.device("cpu")
+            sep.load_model(model_filename=model)
+        if sep.torch_device.type == "cpu":   # no GPU at all, or one too small
+            if getattr(sep.model_instance, "is_roformer", False):
+                _model_to_cpu(sep.model_instance, torch)
+            else:                            # its model may be no torch module: threads only
+                sep.model_instance.lls_cpu_fallback = True
+        # the model id as the checkpoint was loaded: a file replaced meanwhile is not saved
+        if mid is not None and _stem_cache().model_id(model, model_dir) == mid:
+            loaded = mid
+        if keep_model:
+            _MODELS[key] = (sep, loaded)
+    return sep, loaded
+
+
+def warm(model: str, model_dir: str, tmp_dir: str, cancel: Cancel | None = None):
+    """Loads the model ahead of this process's first job (ext serve). Leaves the GPU alone
+    where a busy one would send a separation to the cloud."""
+    import shutil
+    import tempfile
+    if os.environ.get("LLS_ENV") == "cloud" or os.environ.get("LLS_GPU_FALLBACK") == "cloud":
+        return
+    _kernel_cache(model_dir)
+    while not _GPU.acquire(timeout=0.5):
+        _check(cancel)
+    gpu = tmp = None
+    try:
+        gpu = _gpu_lock(block=True, cancel=cancel)
+        tmp = tempfile.mkdtemp(dir=tmp_dir)
+        cache = _stem_cache()
+        _model(model, model_dir, tmp, cache.model_id(model, model_dir) if cache.config()
+               else None, True)
+    finally:
+        if tmp:
+            shutil.rmtree(tmp, ignore_errors=True)
+        _gpu_unlock(gpu)
+        _GPU.release()
+
+
 def _load_lean(sep, model, torch):
     """sep.load_model, with a RoFormer for CUDA or XPU loaded on the CPU and moved to the GPU
     by audio-separator afterwards (else checkpoint and model are both there: over 1.5 GB), its
@@ -820,7 +862,8 @@ def serve():
     """Separation jobs for a whole batch in one process, so the model is loaded and its
     torch.compile warmed up once (each separate process paid ~12 s on an RTX 4060).
     stdin lines: "job ID JSON" (JSON: separate's argument list, "--vocals FILE" first as on
-    the command line), "k ID K" (the job's ratio), "cancel ID"; EOF cancels what is left.
+    the command line; ["--warm", MODEL, DIR, TMP] only loads the model), "k ID K" (the job's
+    ratio), "cancel ID"; EOF cancels what is left.
     stdout lines: "cached ID" (the stem is from the stem cache), "vocals ID" (as
     separate says it), then "done ID" or "fail ID JSON" (the error). Jobs run in threads;
     the GPU part of one at a time (_GPU)."""
@@ -846,8 +889,18 @@ def serve():
             vocals = None
             if args[:1] == ["--vocals"]:
                 vocals, args = args[1], args[2:]
-            separate(*args, vocals=vocals, read_k=kq.get, say=lambda w: say(f"{w} {jid}"),
-                     cancel=cancel, keep_model=True)
+            if args[:1] == ["--warm"]:
+                warm(args[1], args[2], args[3], cancel)
+            else:
+                turn = args[2] == "-"
+                while turn and not _TURN.acquire(timeout=0.5):
+                    _check(cancel)
+                try:
+                    separate(*args, vocals=vocals, read_k=kq.get,
+                             say=lambda w: say(f"{w} {jid}"), cancel=cancel, keep_model=True)
+                finally:
+                    if turn:
+                        _TURN.release()
             say(f"done {jid}")
         except BaseException as e:
             print(f"job {jid}:", file=sys.stderr, flush=True)

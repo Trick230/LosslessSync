@@ -208,7 +208,7 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
     tmp = tempfile.mkdtemp(prefix="losslesssync_", dir=opt.tmp_dir or out_dir)
     ref_sep = None
     bg: list = []      # background jobs writing into tmp (the early stretch)
-    enh: list = []     # the --enhance reference separation, once started (closed below)
+    enh: list = []     # the --enhance separations, once started (closed below)
     # one helper Python for all of this sync's separations (a batch already runs its own;
     # not in batch --jobs workers, where each idle server would hold a model in VRAM)
     serve = bool(not split and out_path and not opt.analyze_only
@@ -221,6 +221,8 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
                     log("vocals separation already started in the background")
                 elif uses_stems(out_path, opt):
                     split = stems.start_split(src_path, src_st, tmp, opt, log)
+                elif serve and opt.enhance and src_st.channels <= 2:
+                    stems.warm(opt, tmp)      # the model loads during the analysis
                 if split and opt.verify_deep:
                     ref_sep = stems.RefSeparation(ref_path, ref_st, tmp, opt, split[0])
                 return _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st,
@@ -330,6 +332,10 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         enh_ref = stems.EnhanceRef(ref_path, ref_st, src_st.channels, src_st.sample_rate,
                                    fill_pitch, tmp, opt, split[0] if split else None)
         enh.append(enh_ref)
+        if not split:
+            # no split job to wait for. A wrong episode found later only wastes what the GPU
+            # did until then
+            enh_ref.gpu_free()
 
     inter_wav = os.path.join(tmp, "inter.wav")
     for it in range(3):
@@ -346,6 +352,11 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             k *= 1 + slope
             continue
         break
+    enh_dub = None
+    if enh_ref and not split and stems.EnhanceDub.possible() and not (
+            opt.pitch == "keep" and abs(k - 1) > 1e-4):      # that one renders a stretch
+        enh_dub = stems.EnhanceDub(inter_wav, tmp, opt)
+        enh.append(enh_dub)
     early = None
     if (out_path and not opt.analyze_only and opt.pitch == "keep" and abs(k - 1) > 1e-4
             and opt.keep_engine in ("auto", "signalsmith") and signalsmith.available()
@@ -394,6 +405,9 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     del Rb, Sb
     log("looking for parts at another speed...")
     extra = respeed.find(segs, ref16, inter16, ref_dur, log, stretched=mode != "resample")
+    if extra and enh_dub:                 # they carry the full mix: enhance separates the track
+        enh_dub.close()
+        enh_dub = None
     # a splice of a slip may fall in a mute, or cut the opening short
     muted = gaps.muted_spans(segs, ref16, inter16)
     opening = None if opt.fade_opening else cuts.find_opening(segs, ref16, inter16, ref_dur)
@@ -459,9 +473,6 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             f"the source matches only {report['coverage_pct']:.0f}% of the reference and only "
             f"{report['source_used_pct']:.0f}% of the source is used: probably another episode "
             f"(shared titles or credits) or the wrong file")
-    if enh_ref and not split:
-        enh_ref.gpu_free()                # no split job to free the GPU: the match is checked
-
     if not opt.analyze_only and out_path:
         prog("render", 0.0)               # stretch, fill and render: building the track
         pool = ThreadPoolExecutor(1)
@@ -517,6 +528,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                         "gaps left silent")
                     fill_wav = None
                 elif cands:
+                    if enh_dub:           # prepare also takes the moved lines out of them
+                        voc_keep, enh_dub = dub_vocals(enh_dub, log), None
                     bridges, skips = bridge.prepare(cands, vocs, info, inter_wav, opt, gain,
                                                    voc_keep)
                     for t, why in skips:
@@ -544,6 +557,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                fade_ms=opt.fade_ms, gain=gain)
         bridge.add_lines(out_wav, bridges, gain, info.sr, opt.fade_ms)
         out_voc = None
+        if enh_dub:
+            voc_keep = dub_vocals(enh_dub, log)
         if voc_keep and os.path.exists(voc_keep) and not any("src" in p for p in out_pieces):
             # the dub's vocals on the rendered timeline (enhance excludes the bridge lines'
             # gaps); extra pieces carry the full mix, so those syncs separate the track
@@ -1112,6 +1127,17 @@ def enh_result(enh_ref, info, log):
         got = None
     enh_ref.resolved = (got,)
     return got
+
+
+def dub_vocals(enh_dub, log) -> str | None:
+    """The vocals WAV of stems.EnhanceDub; None when it failed (enhance then separates the
+    finished track)."""
+    log("waiting for the dub's vocals (enhance)...")
+    try:
+        return enh_dub.result()
+    except media.MediaError as e:
+        log(f"  WARNING: the dub's early separation is not used ({e})")
+        return None
 
 
 def log_segments(log, report):
