@@ -284,7 +284,7 @@ for nothing, so it does not redo finished episodes either.
 | `--pitch` | `auto` | `auto`, `resample`, `tempo` or `keep` (cut on the resampled source, render it time-stretched so the original PAL pitch is kept on the film timing) |
 | `--keep-engine` | `stems` after `lls setup --stems`, else `signalsmith` | stretcher for `--pitch keep` (`auto`: `signalsmith` when lls-dsp has it, else `wsola`): `signalsmith` (Signalsmith Stretch on the whole mix, through lls-dsp; the least added roughness in `tools/ground_truth.py`), `wsola` (built in; no phase-vocoder smearing, timing error bounded by `--wsola-max-ms`) `rubberband` (R3), or `stems`: the vocals are separated (RoFormer, GPU) and stretched with WSOLA, the rest with Signalsmith Stretch, then summed; the two always add back to the source |
 | `--ext-python` | `$LOSSLESSSYNC_EXT_PYTHON`, else `.lls/<platform>/venv-sep`, else this Python | Python with `audio-separator` and `python-stretch`, for `stems` |
-| `--sep-model` | `vocals_mel_band_roformer.ckpt` | Vocals model for `stems` |
+| `--sep-model` | `melband_roformer_inst_v1e_plus.ckpt` | Separation model for `stems`: one that returns the vocals, or the music and effects |
 | `--vocal-engine` | `wsola` | `stems`: stretcher for the vocals, `wsola` or `psola` (`lls-dsp psola`: repeats or drops whole pitch periods; lower latency, but a worse p95 sync error on the test episode) |
 | `--hpss` | off | `stems`: split the rest into tonal parts (Signalsmith) and attacks (short-frame WSOLA, keeps them sharp); needs `lls-dsp` built with `signalsmith`. With `--vocal-engine psola`: p95 1.20 vs 1.30 ms, but a 2-episode batch takes ~10 s longer |
 | `--rest-block-ms`, `--rest-interval-ms` | `120`, `30` | `stems`: Signalsmith block and hop for the rest |

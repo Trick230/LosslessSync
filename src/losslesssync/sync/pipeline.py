@@ -39,7 +39,7 @@ class Options:
     wsola_tol_ms: float = 5.0    # WSOLA search tolerance (bounds the timing error)...
     wsola_max_ms: float = 10.0
     ext_python: str = ""          # Python with audio-separator and python-stretch (stems)
-    sep_model: str = "vocals_mel_band_roformer.ckpt"
+    sep_model: str = "melband_roformer_inst_v1e_plus.ckpt"
     vocal_engine: str = "wsola"  # stems: vocals stretcher, psola | wsola
     hpss: bool = False           # stems: split the rest into tonal (Signalsmith) and attacks (WSOLA)
     rest_block_ms: float = 0.0   # stems: Signalsmith block and interval (0: its default 120/30)
@@ -214,6 +214,9 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
     serve = bool(not split and out_path and not opt.analyze_only
                  and "LOSSLESSSYNC_THREADS" not in os.environ
                  and (uses_stems(out_path, opt) or opt.enhance))
+    if out_path and not opt.analyze_only and (uses_stems(out_path, opt) or opt.enhance
+                                              or opt.fill == "me"):
+        stems.tell_download(opt, log)
     try:
         with stems.persistent_or_none(opt, tmp) if serve else contextlib.nullcontext():
             try:

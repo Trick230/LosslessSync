@@ -176,7 +176,7 @@ Cloud features (folders in a storage, voice separation on another machine) are o
 [FFmpeg](https://ffmpeg.org), [Rubber Band](https://breakfastquay.com/rubberband/),
 [Signalsmith Stretch](https://github.com/Signalsmith-Audio/signalsmith-stretch),
 [python-audio-separator](https://github.com/nomadkaraoke/python-audio-separator) with the
-Mel-Band RoFormer vocals model, NumPy, SciPy, [uv](https://github.com/astral-sh/uv),
+Mel-Band RoFormer separation model, NumPy, SciPy, [uv](https://github.com/astral-sh/uv),
 [GPUI](https://gpui.rs) and [xwin](https://github.com/Jake-Shadle/xwin).
 
 ## License

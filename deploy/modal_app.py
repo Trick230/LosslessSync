@@ -64,5 +64,5 @@ def main(args: str) -> None:
 
 
 @app.local_entrypoint()
-def separate(src: str, out: str, model: str = "vocals_mel_band_roformer.ckpt") -> None:
+def separate(src: str, out: str, model: str = "melband_roformer_inst_v1e_plus.ckpt") -> None:
     Path(out).write_bytes(vocals.remote(Path(src).read_bytes(), model))

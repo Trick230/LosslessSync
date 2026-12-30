@@ -509,6 +509,9 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                and inst.pitch_shift == 0
                and not inst._use_model_segment_override(length / sr_m))
 
+    # a model of the music and effects (its target is not the vocals): the stem is what it leaves
+    residual = own and cfg.training.target_instrument.lower() != "vocals"
+
     def blocks():
         """The stem at sr_m, (frames, channels), in order."""
         if not own:
@@ -522,7 +525,8 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
         # MDXCSeparator.demix's chunking (override_model_segment_size is off)
         hop = getattr(cfg.model, "stft_hop_length", None) or cfg.audio.hop_length
         chunk = int(hop) * (int(cfg.inference.dim_t) - 1)
-        starts = inst._roformer_chunk_starts(length, chunk, chunk // inst.overlap)
+        # a music model in one pass whatever its yaml says: a second doubles the time for little
+        starts = inst._roformer_chunk_starts(length, chunk, chunk // (1 if residual else inst.overlap))
         device = next(inst.model_run.parameters()).device
         window = torch.tensor(signal.windows.hamming(chunk), dtype=torch.float32, device=device)
         acc = torch.zeros((mix.shape[0], chunk), dtype=torch.float32, device=device)
@@ -578,7 +582,11 @@ def _separate(box, sr, n, ch, src, voc_out, model, model_dir, vocals, rest, writ
                 acc[:, :m] += y[:, :m] * window[:m]
                 cnt[:m] += window[:m]
                 e = (starts[i + 1] if i + 1 < len(starts) else length) - s
-                v = (acc[:, :e] / cnt[:e].clamp(min=1e-10)).T.cpu().numpy() / scale
+                v = (acc[:, :e] / cnt[:e].clamp(min=1e-10)).T.cpu().numpy()
+                if residual:
+                    # (nothing where the model gave nothing: the last samples of a short input)
+                    v = np.where(cnt[:e, None].cpu().numpy() > 0, mix[:, s:s + e].T.numpy() - v, 0)
+                v = v / scale
                 acc[:, :chunk - e] = acc[:, e:].clone()
                 acc[:, chunk - e:] = 0
                 cnt[:chunk - e] = cnt[e:].clone()

@@ -20,7 +20,7 @@ import threading
 import time
 
 # part of every key: bump it when the separation's settings (ext.py) change the stem
-FORMAT = 2
+FORMAT = 3
 BLOCK = 1 << 18
 MIN_FREE = 5 * 2**30               # a save leaves this much of the disk free
 STALE_S = 24 * 3600                # an abandoned .part of ours older than this is removed

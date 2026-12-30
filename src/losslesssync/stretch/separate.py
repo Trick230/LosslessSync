@@ -15,7 +15,7 @@ import os
 import sys
 import time
 
-MODEL = "vocals_mel_band_roformer.ckpt"
+MODEL = "melband_roformer_inst_v1e_plus.ckpt"
 
 
 def _ext():

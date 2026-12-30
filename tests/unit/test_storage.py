@@ -210,6 +210,17 @@ class Storage(unittest.TestCase):
         self.assertEqual(self.ask(separate), b"audiom.ckpt")
         self.assertEqual(self.there("queue"), [".claims"])
 
+    def test_an_older_worker_is_refused(self):
+        def separate(src, out, model, models):
+            with open(out, "wb") as f:
+                f.write(b"music")
+        write = storage.Folder.write
+        def older(folder, name, text):
+            write(folder, name, text.replace(', "stem": "vocals"', ""))
+        with mock.patch.object(storage.Folder, "write", older):
+            with self.assertRaisesRegex(storage.StorageError, "older LosslessSync"):
+                self.ask(separate)
+
     def test_queue_named_from_another_folder(self):
         ns = types.SimpleNamespace(separate_at="queue")
         with mock.patch.dict(os.environ):

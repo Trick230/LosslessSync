@@ -417,8 +417,8 @@ def add_common(s):
     g.add_argument("--separate-at", metavar="FOLDER",
                    help=f"separate the voices on another machine, the one running `{CMD} worker FOLDER` "
                         "(REMOTE:path, or a folder both see)")
-    g.add_argument("--sep-model", default="vocals_mel_band_roformer.ckpt",
-                   help="audio-separator vocals model for --keep-engine stems")
+    g.add_argument("--sep-model", default="melband_roformer_inst_v1e_plus.ckpt",
+                   help="audio-separator model (vocals, or music and effects) for --keep-engine stems")
     g.add_argument("--sep-model-dir", default=MODELS,
                    help="where separation models are kept (downloaded on first use)")
     g.add_argument("--ext-python",

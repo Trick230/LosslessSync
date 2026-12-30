@@ -77,6 +77,9 @@ def ask(queue: str, src: str, out: str, model: str) -> None:
                             answer = json.load(f)
                         if end == "failed":
                             raise StorageError(f"the worker could not separate it: {answer['error']}")
+                        # an older worker answers a music model's stem as if it were the voice
+                        if answer.get("stem") != "vocals":
+                            raise StorageError("the worker runs an older LosslessSync: update and restart it")
                         voice = folder.get(f"{job}.vocals.flac", os.path.join(d, "vocals.flac"))
                         if digest(voice) != answer["sha256"]:
                             raise StorageError("the voice did not arrive whole")
@@ -168,7 +171,7 @@ def one(folder: Folder, job: str, models: str) -> bool:
                 folder.write(f"{job}.failed", json.dumps({"error": f"{type(e).__name__}: {e}"[:500]}))
                 return True
             folder.put(out, f"{job}.vocals.flac")
-            folder.write(f"{job}.done", json.dumps({"sha256": digest(out)}))
+            folder.write(f"{job}.done", json.dumps({"sha256": digest(out), "stem": "vocals"}))
         note(f"{job}: done in {time.monotonic() - t0:.0f} s")
         return True
     finally:

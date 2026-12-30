@@ -23,7 +23,7 @@ from losslesssync import CMD, LOCAL, MODELS, venv_python
 
 SEP_PY = "3.12" if ARM_WIN else "3.11"   # the stems Python (torch, audio-separator); numba has
                                          # no Windows ARM wheel for 3.11
-MODEL = "vocals_mel_band_roformer.ckpt"
+MODEL = "melband_roformer_inst_v1e_plus.ckpt"
 STEMS_TORCH = "torch==2.14.1"     # variant from torch_variant(): cu132, cu130, cu126, xpu,
 TORCH_INDEX = "https://download.pytorch.org/whl/"   # rocm7.2 (Linux) or cpu; amd-* below
 # AMD's own Windows wheels (one index per GPU family); their newest torch is older than ours

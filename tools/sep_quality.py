@@ -40,7 +40,8 @@ from losslesssync.audio.wavio import read_info  # noqa: E402
 from losslesssync.sync.pipeline import Options  # noqa: E402
 
 SR = 44100
-MODELS = "vocals_mel_band_roformer.ckpt,bs_roformer_vocals_resurrection_unwa.ckpt," \
+MODELS = "melband_roformer_inst_v1e_plus.ckpt," \
+         "vocals_mel_band_roformer.ckpt,bs_roformer_vocals_resurrection_unwa.ckpt," \
          "melband_roformer_big_beta6x.ckpt,mel_band_roformer_kim_ft2_bleedless_unwa.ckpt"
 
 

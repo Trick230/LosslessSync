@@ -44,6 +44,16 @@ class SeparateSpans(unittest.TestCase):
     def chunk(self, n):
         return self.rng.standard_normal((n, 2)).astype(np.float32)
 
+    def test_tells_of_a_model_to_download(self):
+        said: list = []
+        self.opt.sep_model_dir = self.dir.name
+        with mock.patch.dict(os.environ):
+            os.environ.pop("LLS_ENV", None)
+            stems.tell_download(self.opt, said.append)
+            open(os.path.join(self.dir.name, "m"), "wb").close()
+            stems.tell_download(self.opt, said.append)
+        self.assertEqual(len(said), 1)
+
     def test_split(self):
         for pad in (False, True):
             chunks = []

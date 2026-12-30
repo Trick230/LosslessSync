@@ -303,6 +303,14 @@ def persistent_or_none(opt, tmp):
         yield
 
 
+def tell_download(opt, log):
+    """Says so when the first separation will have to download its model (it looks stuck)."""
+    if os.environ.get("LLS_ENV") != "cloud" and not os.path.isfile(
+            os.path.join(opt.sep_model_dir, opt.sep_model)):
+        log(f"the separation model {opt.sep_model} is not here yet: the first separation "
+            "downloads it (about 1 GB, only once)")
+
+
 def _job(opt, tmp, name, *args) -> Helper | ServerJob:
     """A separation job: in the persistent server when one runs (and is alive), else a
     helper process of its own."""
