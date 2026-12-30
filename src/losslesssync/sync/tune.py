@@ -15,7 +15,7 @@ from .segments import FLUX_HOP, FLUX_N_FFT, Segment, flux_slice
 
 FPS = 100                 # the features' frames per second
 MIN_S = 40.0              # shortest hole, shared source and song (s): what sets the chance level
-CANDIDATES = 8            # lags tried: a tune also matches itself some bars away
+CANDIDATES = 8            # lags tried, by each of two rankings: a tune also matches itself some bars away
 WIN_S, STEP_S = 4.0, 2.0  # windows that must each prefer the lag ...
 AROUND_S = 3.0            # ... to the others this close to it
 AGREE = 2.8               # their mean (noise units, each at most 5) over MIN_S. Measured over 19 real
@@ -31,6 +31,13 @@ HEARD_AROUND_S = 1.0      # ... among the lags up to this: past the next beat
 HEARD_BARS_S = 20.0       # ... and no other lag up to this rivals it: some bars away
 HEARD_WINS = 9            # ... over this many windows (20 s): fewer are too noisy
 EDGE_S = 3.0              # a song ending this close to the end of its hole fills it
+RUN_S = 15.0              # how far past what agrees a song may run on to where both recordings fall quiet:
+QUIET_DB = 25.0           # ... this far under the song's level for half a second ...
+BEFORE_DB = 20.0          # ... or this far before its first note, where a scene has just faded ...
+QUIET_S = 2.5             # ... this close to each other: the last note of one may ring longer
+BESIDE_S = 1.0            # how far outside its hole that quiet may lie: before the first note
+TAIL_S = 2.0              # how much of that quiet the end of a song keeps: its last note rings on
+JOIN_LOUD_S = 0.2         # sound that may change sides when a hole beside a song is closed
 
 
 def check(ref16: np.ndarray, out16: np.ndarray, t0: float, t1: float) -> bool:
@@ -55,24 +62,48 @@ def check(ref16: np.ndarray, out16: np.ndarray, t0: float, t1: float) -> bool:
 
 
 def _lags(A: np.ndarray, B: np.ndarray, share: float) -> list[int]:
-    """The CANDIDATES best lags of A in B (frames: A[i] ~ B[i + lag]) that share that many seconds."""
+    """The best lags of A in B (frames: A[i] ~ B[i + lag]) that share that many seconds: the
+    CANDIDATES of the whole sides' correlation, and those of what they share at each lag. In the
+    first, speech or another song in the rest of a long hole leads by its level alone."""
     n, m = len(A), len(B)
-    k = sfft.next_fast_len(n + m, real=True)
-    c = sfft.irfft((sfft.rfft(B - B.mean(0), k, axis=0)
-                    * np.conj(sfft.rfft(A - A.mean(0), k, axis=0))).sum(1), k)
     lags = np.arange(1 - n, m)
-    over = np.minimum(n, m - lags) - np.maximum(0, -lags)
-    keep = over >= share * FPS
-    lags = lags[keep]
-    c = c[lags] / np.sqrt(over[keep])
-    out = []
-    for _ in range(CANDIDATES):
-        p = int(np.argmax(c))
-        if c[p] == -np.inf:
-            break
-        out.append(int(lags[p]))
-        c[max(0, p - 15):p + 16] = -np.inf
+    a0, a1 = np.maximum(0, -lags), np.minimum(n, m - lags)
+    keep = a1 - a0 >= share * FPS
+    lags, a0, a1 = lags[keep], a0[keep], a1[keep]
+    if not len(lags):
+        return []
+    k = sfft.next_fast_len(n + m, real=True)
+    over = a1 - a0
+    c, inner, va, vb = (np.zeros(len(lags)) for _ in range(4))
+    A, B = A - A.mean(0), B - B.mean(0)
+    for x, y in zip(A.T, B.T):          # a band at a time: a film's lags take gigabytes at once
+        z = sfft.irfft(sfft.rfft(y, k) * np.conj(sfft.rfft(x, k)), k)[lags]
+        (sx, vx), (sy, vy) = _moments(x, a0, a1), _moments(y, a0 + lags, a1 + lags)
+        c += z
+        inner += z - sx * sy / over
+        va += vx
+        vb += vy
+    # over what the two share at each lag; not against silence, where there is nothing to share
+    heard = (va > 1e-3 * over * A.var(0).sum()) & (vb > 1e-3 * over * B.var(0).sum())
+    shared = np.full(len(lags), -np.inf)
+    shared[heard] = (inner[heard] / np.sqrt(va[heard] * vb[heard])) * np.sqrt(over[heard])
+    out: list[int] = []
+    for score in (c / np.sqrt(over), shared):
+        for _ in range(CANDIDATES):
+            p = int(np.argmax(score))
+            if score[p] == -np.inf:
+                break
+            if all(abs(int(lags[p]) - x) > 15 for x in out):
+                out.append(int(lags[p]))
+            score[max(0, p - 15):p + 16] = -np.inf
     return out
+
+
+def _moments(x: np.ndarray, i: np.ndarray, j: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """(sum, sum of squares around the mean) of each x[i:j]."""
+    s, q = (np.r_[0.0, np.cumsum(y, dtype=float)] for y in (x, x.astype(float) ** 2))
+    d = s[j] - s[i]
+    return d, q[j] - q[i] - d ** 2 / (j - i)
 
 
 def _agreement(A: np.ndarray, B: np.ndarray, lag: int) -> np.ndarray:
@@ -171,6 +202,93 @@ def _offset(ref16: np.ndarray, src16: np.ndarray, off: float, t0: float, t1: flo
     return (d + m - p) / sr, 1000 / sr
 
 
+def _run_on(ref16: np.ndarray, src16: np.ndarray, off: float, t0: float, t1: float, lo: float,
+            hi: float) -> tuple[float, float]:
+    """The song's ends moved out, within lo-hi, to where the source falls quiet and the
+    reference does too: loud voices hide the backing in its last bars, and the source sings on."""
+    hop = ANA_SR // 20
+
+    def level(x, a, b):
+        i, n = round(a * ANA_SR), int((b - a) * 20 + 1e-6)
+        y = x[max(0, i):max(0, i) + n * hop]
+        y = y[:len(y) // hop * hop].reshape(-1, hop).astype(float)
+        return 10 * np.log10((y ** 2).mean(1) + 1e-12)
+
+    usual = [np.median(level(x, t0 - o, t1 - o)) for x, o in ((ref16, 0.0), (src16, off))]
+
+    def reach(a, b, back):
+        quiet, over = [], []
+        for x, o, u in ((ref16, 0.0, usual[0]), (src16, off, usual[1])):
+            loud = level(x, a - o, b - o)[::-1 if back else 1] >= u - (BEFORE_DB if back else QUIET_DB)
+            q = np.flatnonzero(np.convolve(loud, np.ones(10), "valid") == 0) if len(loud) >= 10 else ()
+            if not len(q):
+                return 0.0
+            quiet.append(q[0] / 20)
+            again = np.flatnonzero(loud[q[0]:])
+            over.append((q[0] + again[0] - 1 if len(again) else len(loud)) / 20)
+        if abs(quiet[0] - quiet[1]) > QUIET_S:
+            return 0.0
+        # the last note rings on into the quiet, until either of the two plays something else
+        return quiet[1] if back else max(quiet[1], min(*over, quiet[1] + TAIL_S))
+
+    if t0 > lo:
+        t0 = max(lo, t0 - reach(max(0.0, off, lo - BESIDE_S, t0 - RUN_S), t0, True))
+    if t1 < hi:
+        t1 = min(hi, t1 + reach(t1, min(hi + BESIDE_S, t1 + RUN_S), False))
+    return t0, t1
+
+
+def _join(segs: list[Segment], src16: np.ndarray) -> list[Segment]:
+    """A short hole between a song and its neighbour closed in the source's own quiet there: the
+    fill would play a blip of the reference's first note. Both sides may use the same quiet."""
+    hop = ANA_SR // 100
+    out = segs[:1]
+    for B in segs[1:]:
+        A = out[-1]
+        hole, longer = B.ref_start - A.ref_end, B.offset - A.offset
+        if "tune" in (A.method, B.method) and 0 < hole <= BESIDE_S and 0 < longer <= BESIDE_S:
+            # the source from BESIDE_S before the hole to as far after it, in steps of 10 ms
+            u = max(0.0, A.ref_end - A.offset - BESIDE_S)
+            y = src16[round(u * ANA_SR):round((B.ref_start - B.offset + BESIDE_S) * ANA_SR)]
+            y = y[:len(y) // hop * hop].reshape(-1, hop).astype(float)
+            db = 10 * np.log10((y ** 2).mean(1) + 1e-12)
+            # at t, A has played the source to t - A.offset and B plays it from t - B.offset
+            n = int(np.ceil(longer * 100)) + 1
+            if len(db) >= n:
+                peak = np.lib.stride_tricks.sliding_window_view(db, n).max(1)
+                t = u + np.arange(len(peak)) / 100 + B.offset
+                usual = np.percentile(db, 90) - BEFORE_DB
+                # what lies between that quiet and the old edges changes sides, so it must be quiet
+                # too, but for the bit by which an edge missed it
+                loud = np.r_[0, np.cumsum(db >= usual)]
+                k = np.arange(len(peak))
+                ends = [(e - u) * 100 for e in (A.ref_end - A.offset, B.ref_start - B.offset)]
+                k0 = np.clip(np.minimum(k, int(min(ends))), 0, len(db))
+                k1 = np.clip(np.maximum(k + n, int(np.ceil(max(ends)))), 0, len(db))
+                moved = loud[k1] - loud[k0]
+                ok = (peak < usual) & (moved <= JOIN_LOUD_S * 100) & (t > A.ref_start) & (t < B.ref_end)
+                if ok.any():
+                    # the least of it, then the nearest to the hole
+                    far = np.abs(t - (A.ref_end + B.ref_start) / 2)
+                    at = float(t[ok][np.lexsort((far[ok], moved[ok]))[0]])
+                    out[-1] = replace(A, ref_end=at)
+                    B = replace(B, ref_start=at)
+        out.append(B)
+    return out
+
+
+def _both(a: float, b: float, off: float, other: float) -> tuple[tuple[float, float], tuple[float, float]]:
+    """a-b of the reference, and where the source it plays at off lies at the other offset."""
+    return (a, b), (a - off + other, b - off + other)
+
+
+def _took_most(seg: Segment, off: float, t0: float, t1: float) -> bool:
+    """Whether a song at t0-t1 takes most of a coarse segment: its place or its source."""
+    return seg.method == "coarse" and any(
+        min(b, seg.ref_end) - max(a, seg.ref_start) > 0.5 * (seg.ref_end - seg.ref_start)
+        for a, b in _both(t0, t1, off, seg.offset))
+
+
 def _without(seg: Segment, songs: list[Segment]) -> list[Segment]:
     """What is left of a segment beside the songs: neither their place nor their source. Nothing
     of a coarse one, if they take most of it at another offset: its chunks matched the wrong bars."""
@@ -178,10 +296,8 @@ def _without(seg: Segment, songs: list[Segment]) -> list[Segment]:
     wrong = False
     for x in songs:
         same = abs(x.offset - seg.offset) < 0.05
-        for a, b in ((x.ref_start, x.ref_end),
-                     (x.ref_start - x.offset + seg.offset, x.ref_end - x.offset + seg.offset)):
-            took = min(b, seg.ref_end) - max(a, seg.ref_start)
-            wrong |= seg.method == "coarse" and not same and took > 0.5 * (seg.ref_end - seg.ref_start)
+        wrong |= not same and _took_most(seg, x.offset, *(x.agreed or (x.ref_start, x.ref_end)))
+        for a, b in _both(x.ref_start, x.ref_end, x.offset, seg.offset):
             parts = [p for u, v in parts for p in ((u, min(v, a)), (max(u, b), v)) if p[1] > p[0]]
     if wrong:
         return []
@@ -248,10 +364,18 @@ def find(segs: list[Segment], R: np.ndarray, S: np.ndarray, ref16: np.ndarray, s
         t0 = h0 if t0 - h0 < EDGE_S else t0
         t1 = h1 if h1 - t1 < EDGE_S else t1
         t0, t1 = max(t0, u0 + off), min(t1, u1 + off)
+        agreed = t0, t1
+        lo, hi = max(h0, u0 + off), min(h1, u1 + off)
+        for x in segs:      # a coarse scene that the proven part leaves in place is not run over
+            if x.method == "coarse" and abs(x.offset - off) >= 0.05 and not _took_most(x, off, t0, t1):
+                for a, b in _both(x.ref_start, x.ref_end, x.offset, off):
+                    lo = max(lo, min(b, t0)) if a < t0 else lo
+                    hi = min(hi, max(a, t1)) if b > t1 else hi
+        t0, t1 = _run_on(ref16, src16, off, t0, t1, lo, hi)
         songs.append(Segment(anchors=[], offset=off, spread_ms=spread, method="tune",
-                             ref_start=t0, ref_end=t1))
+                             ref_start=t0, ref_end=t1, agreed=agreed))
         holes += [(h0, t0, u0, t0 - off), (t1, h1, t1 - off, u1)]
         if log:
             log(f"  {t0:.1f}-{t1:.1f} s is the same song with other voices")
     rest = [x for s in segs for x in ([s] if any(s is x for x in sure) else _without(s, songs))]
-    return sorted(rest + songs, key=lambda s: s.ref_start)
+    return _join(sorted(rest + songs, key=lambda s: s.ref_start), src16)

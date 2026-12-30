@@ -27,6 +27,7 @@ class Segment:
     method: str = "coarse"
     ref_start: float = 0.0
     ref_end: float = 0.0
+    agreed: tuple[float, float] | None = None    # a song's part its backing proves (method "tune")
 
     def coarse_offset(self, k):
         return float(np.median([a.off(k) for a in self.anchors]))

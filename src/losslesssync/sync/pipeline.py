@@ -599,8 +599,12 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             v = report["verify"]
             v["searched"] = review.search_unmeasured(ref16, out16, v["points"])
             v["short"] = review.search_short(ref16, out16, pieces)
-            v["songs"] = [[float(s.ref_start), float(s.ref_end)] for s in segs if s.method == "tune"
-                          and tune.check(ref16, out16, s.ref_start, s.ref_end)]
+            # what a song runs on past its proven part is listed to listen to
+            v["run_on"] = [[float(a), float(b)] for s in segs if s.agreed for a, b in
+                           ((s.ref_start, s.agreed[0]), (s.agreed[1], s.ref_end)) if b > a]
+            songs = [(max(s.ref_start, a), min(s.ref_end, b)) for s in segs if s.method == "tune"
+                     for a, b in [s.agreed or (s.ref_start, s.ref_end)]]
+            v["songs"] = [[float(a), float(b)] for a, b in songs if tune.check(ref16, out16, a, b)]
             v["silent"] = review.silent(ref16, out16, v["points"])
             if v.get("measured"):
                 on_rest = (f" ({v['measured_on_rest']} on the source without its vocals)"

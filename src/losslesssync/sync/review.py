@@ -20,6 +20,7 @@ WIDE_PHAT = 9.0        # its peak-to-noise: many more lags than verify, higher c
 UNMEASURED_S = 30.0    # an unmeasured stretch from here on is worth a listen ...
 BRACKETED_S = 60.0     # ... or from here on, when its segment is in place on both sides of it
 COVERAGE_PCT = 95.0
+RUN_ON_S = 3.0            # a song running on this long past what its backing proves is worth a listen
 GAP_S = 5.0            # gaps listed when the coverage is low
 SHORT_WIN_S, SHORT_STEP_S = 4.0, 1.0   # the search for short faults: two of its windows must agree
 SHORT_PHAT = 14.0      # its peak-to-noise ...
@@ -230,6 +231,12 @@ def review(report: dict) -> list[dict]:
                    for s, e in segs)
         if b - a + 2 * HALF_WIN_S >= (BRACKETED_S if held else UNMEASURED_S):
             add(run, "unmeasured", "no shared sound to check it by")
+    for a, b in v.get("run_on") or []:
+        inside = [c in good for c, _ in points if a <= c <= b]
+        if b - a >= RUN_ON_S and not (inside and all(inside)) and not any(
+                x["start"] <= a + 1 and b - 1 <= x["end"] for x in out):
+            out.append({"start": a, "end": b, "kind": "unmeasured",
+                        "text": "part of a song placed only by the quiet next to it"})
     cov = report.get("coverage_pct")
     if cov is not None and cov < COVERAGE_PCT:
         out += [{"start": g["start"], "end": g["end"], "kind": "gap", "text": "no dub"}

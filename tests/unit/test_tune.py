@@ -1,5 +1,7 @@
 """A song sung again in the dub."""
 import unittest
+from dataclasses import replace
+from unittest import mock
 
 import numpy as np
 
@@ -109,6 +111,88 @@ class SameTune(unittest.TestCase):
         after = Segment(anchors=[], offset=-self.LAG - 0.0004, method="phat", ref_start=70.0, ref_end=130.0)
         got = self.find(self.hits(1), [after])
         self.assertEqual((got[0].offset, got[0].ref_end), (after.offset, 70.0))
+
+    def test_runs_on_to_the_shared_quiet(self):
+        """Mushiking 01: loud voices hid the backing's last bars, and the reference's took over.
+        Where only one of the two falls quiet, the end stays where the evidence ends."""
+        rng = np.random.default_rng(9)
+        ref, src = self.song(self.hits(1), 2), self.song(self.hits(1), 3, at=self.LAG)
+        lag = round(self.LAG * ANA_SR)
+        a, b = 76 * ANA_SR, 87 * ANA_SR
+        src[a + lag:b + lag] = 0.5 * rng.standard_normal(b - a)
+        got = self.match(ref, src)
+        self.assertEqual([s.method for s in got], ["tune"])
+        self.assertAlmostEqual(got[0].ref_end, 89.0, delta=1.5)       # and up to 2 s of the quiet
+        self.assertLess(got[0].agreed[1], 82.0)       # the rest stays listed to listen to
+        ref[b:] += (0.5 * rng.standard_normal(len(ref) - b)).astype(np.float32)
+        self.assertLess(self.match(ref, src)[0].ref_end, 82.0)
+
+    def test_the_last_note_rings_on(self):
+        """Mushiking 01: cut where it got quiet, 0.7 s before the dub's next sound."""
+        rng = np.random.default_rng(4)
+        ref, src = (0.1 * rng.standard_normal((2, 60 * ANA_SR))).astype(np.float32)
+        for x, end in ((ref, 42.0), (src, 40.7)):
+            x[40 * ANA_SR:round(end * ANA_SR)] *= 0.01
+        self.assertAlmostEqual(tune._run_on(ref, src, 0.0, 10.0, 35.0, 10.0, 60.0)[1], 40.65, delta=0.051)
+
+    def test_the_start_runs_on_to_the_quiet_before_it(self):
+        """The quiet may lie just outside the hole; a neighbour's scene is not the song's."""
+        def loud(x, a, b, seed):
+            i, j = round(a * ANA_SR), round(b * ANA_SR)
+            x[i:j] = 0.3 * np.random.default_rng(seed).standard_normal(j - i)
+        hits = [(t + 40, f, v) for t, f, v in self.hits(1)]
+        ref, src = self.song(hits, 2), self.song(hits, 3)
+        for x, seed in ((ref, 4), (src, 5)):
+            loud(x, 0, 39.3, seed)
+            x[round(39.3 * ANA_SR):40 * ANA_SR] = 1e-4
+            loud(x, 40, 48, seed + 2)
+        for end, low, high in ((39.8, 39.7, 40.3), (25.0, 36.0, 40.3)):    # 4 s windows
+            before = Segment(anchors=[], offset=0.2, method="phat", ref_start=0.0, ref_end=end)
+            got = self.match(ref, src, [before])
+            self.assertEqual([s.method for s in got], ["phat", "tune"])
+            self.assertTrue(low <= got[1].ref_start <= high, got[1].ref_start)
+
+    def test_joins_in_the_source_s_quiet(self):
+        """Mushiking 01: 0.24 s of the reference's credits played before the dub's."""
+        rng = np.random.default_rng(6)
+        src = (0.1 * rng.standard_normal(60 * ANA_SR)).astype(np.float32)
+        src[round(29.4 * ANA_SR):30 * ANA_SR] = 1e-4
+        scene = Segment(anchors=[], offset=0.0, method="phat", ref_start=0.0, ref_end=30.1)
+        song = Segment(anchors=[], offset=0.24, method="tune", ref_start=30.34, ref_end=60.0)
+        a, b = tune._join([scene, song], src)
+        self.assertEqual(a.ref_end, b.ref_start)
+        self.assertTrue(29.4 <= b.ref_start - b.offset and a.ref_end <= 30.0)
+        src[round(29.4 * ANA_SR):round(29.7 * ANA_SR)] = 0        # a pause before the last word
+        src[round(29.7 * ANA_SR):30 * ANA_SR] = 0.1
+        self.assertEqual(tune._join([scene, song], src), [scene, song])
+        src[round(29.4 * ANA_SR):30 * ANA_SR] = 0.1       # no quiet: left as it was
+        self.assertEqual(tune._join([scene, song], src), [scene, song])
+
+    def test_a_coarse_scene_is_not_run_over(self):
+        """Only the proven part of a song says that a coarse segment's chunks were wrong."""
+        scene = Segment(anchors=[], offset=0.3, method="coarse", ref_start=20.0, ref_end=40.0)
+        song = Segment(anchors=[], offset=1.0, method="tune", ref_start=26.7, ref_end=80.0, agreed=(36.0, 80.0))
+        self.assertEqual([s.method for s in tune._without(scene, [song])], ["coarse"])
+        song = replace(song, agreed=(26.7, 80.0))
+        self.assertEqual(tune._without(scene, [song]), [])
+        # nor does the song run on into it: its source ends at 39.7, which the song plays at 40.7
+        x = np.zeros(100 * ANA_SR, np.float32)
+        with (mock.patch.object(tune, "_song", side_effect=[(1.0, 45.0, 80.0), None, None]),
+              mock.patch.object(tune, "_offset", return_value=(1.0, 1.0)),
+              mock.patch.object(tune, "_run_on", return_value=(45.0, 80.0)) as run_on):
+            tune.find([scene], x, x, x, x, 100.0)
+        self.assertAlmostEqual(run_on.call_args.args[5], 40.7)
+
+    def test_louder_sound_in_the_rest_of_the_hole(self):
+        """Mushiking 01: 56 s more of the reference after the credits hid the right lag."""
+        rng = np.random.default_rng(3)
+        song = rng.standard_normal((9000, 32))
+        A, B = 2 * rng.standard_normal((14500, 32)), 2 * rng.standard_normal((9900, 32))
+        A[:9000] += song
+        B[25:9025] += song
+        A[9000:] += 4
+        B[:5000] += 4
+        self.assertIn(25, tune._lags(A, B, tune.MIN_S))
 
     def test_two_songs(self):
         ref, src = (np.r_[self.song(self.hits(1), a, dur=92.0), self.song(self.hits(7), a + 1, dur=gap + 95.0, at=gap)]

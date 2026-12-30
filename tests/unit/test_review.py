@@ -41,6 +41,12 @@ class Review(unittest.TestCase):
         self.assertEqual(self.said(none, verify={"songs": [[5.0, 40.0]]}),
                          ["0:41-1:17 no shared sound to check it by"])
 
+    def test_what_a_song_runs_on(self):
+        run_on = {"run_on": [[50.0, 61.0], [70.0, 71.0]]}
+        self.assertEqual(self.said([0.1] * 9 + [None] * 3 + [0.1] * 8, verify=run_on),
+                         ["0:50-1:01 part of a song placed only by the quiet next to it"])
+        self.assertEqual(self.said([0.1] * 20, verify=run_on), [])      # measured in place
+
     def test_dropouts(self):
         d = [{"start": 10.0, "end": 10.025}, {"start": 20.0, "end": 20.2}]
         self.assertEqual(review.dropouts({"dropouts": d}), d[1:])
