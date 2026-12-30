@@ -11,7 +11,15 @@ import numpy as np
 from losslesssync.audio.wavio import WavWriter, read_info
 from losslesssync.stretch import stems
 from losslesssync.sync import bridge, enhance, pipeline
-from losslesssync.sync.pipeline import apply_fill_match, fill_match, flux_lag, split_point
+from losslesssync.sync.pipeline import (
+    apply_fill_match,
+    fill_match,
+    flux_lag,
+    outer_gaps,
+    own_pitch_parts,
+    put_own_pitch,
+    split_point,
+)
 
 
 class Loudness(unittest.TestCase):
@@ -127,6 +135,56 @@ class FillMatch(unittest.TestCase):
         self.assertAlmostEqual(m["split"], sr, delta=500)
         self.assertAlmostEqual(float(y[sr - 8000]), 1.0, places=5)
         self.assertAlmostEqual(float(y[sr + 8000]), 0.5, places=5)
+
+    def test_own_pitch_outside_the_silence(self):
+        # start and end without a dub: the plain reference (1) from the silence nearest to the
+        # dub outwards, the shifted fill (0.5) between it and the dub and in the inner gap
+        sr = self.SR
+        n = 20 * sr
+        ref = np.ones((n, 1), np.float32)
+        for t in (1, 3, 10, 16, 18):
+            ref[int(t * sr):int((t + 0.2) * sr)] = 0
+        pieces = [{"start": 4.0, "end": 9.0}, {"start": 11.0, "end": 15.0}]
+        gaps = outer_gaps(pieces, n, sr)
+        self.assertEqual(gaps, [(0, 4 * sr), (15 * sr, n)])
+        self.assertEqual(outer_gaps([{"start": 0.0, "end": 20.0}], n, sr), [])
+        d = tempfile.mkdtemp()
+        files = []
+        for name, x in (("ref", ref), ("fill", ref * 0.5)):
+            files.append(os.path.join(d, name + ".wav"))
+            w = WavWriter(files[-1], n, 1, sr, 4)
+            w.write(x)
+            w.close()
+        got = put_own_pitch(files[1], own_pitch_parts(files[0], gaps))
+        for (a, b), (wa, wb) in zip(got, ((0, 3.2), (16.175, 20))):
+            self.assertAlmostEqual(a / sr, wa, delta=0.02)
+            self.assertAlmostEqual(b / sr, wb, delta=0.02)
+        y = np.array(read_info(files[1]).memmap()[:, 0])
+        for t, v in ((0.5, 1), (2, 1), (3.5, 0.5), (9.5, 0.5), (15.5, 0.5), (17, 1), (19.9, 1)):
+            self.assertAlmostEqual(float(y[int(t * sr)]), v, places=5, msg=str(t))
+        # a pause under the dub's edge counts when it reaches the gap, not when sound follows it
+        for t0, t1, want in ((15.5, 16.2, 1), (15.7, 16.0, 1), (15.7, 15.9, 0)):
+            z = np.ones((n, 1), np.float32)
+            z[int(t0 * sr):int(t1 * sr)] = 0
+            w = WavWriter(files[0], n, 1, sr, 4)
+            w.write(z)
+            w.close()
+            self.assertEqual(len(own_pitch_parts(files[0], [(16 * sr, n)])), want, (t0, t1))
+        # a decay with an instant of real silence is a pause; a shallow dip is not
+        z = np.ones((n, 1), np.float32)
+        z[16 * sr:int(16.15 * sr)] = 0.02
+        w = WavWriter(files[0], n, 1, sr, 4)
+        w.write(z)
+        w.close()
+        self.assertEqual(own_pitch_parts(files[0], [(15 * sr, n)]), [])
+        z[int(16.11 * sr):int(16.15 * sr)] = 0
+        w = WavWriter(files[0], n, 1, sr, 4)
+        w.write(z)
+        w.close()
+        self.assertAlmostEqual(own_pitch_parts(files[0], [(15 * sr, n)])[0][0] / sr, 16.125,
+                               delta=0.02)
+        # sound all through: nothing is replaced
+        self.assertEqual(own_pitch_parts(files[0], [(int(17.5 * sr), n)]), [])
 
     def apply(self, x, gp, gq, sr):
         f = os.path.join(tempfile.mkdtemp(), "f.wav")
