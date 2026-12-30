@@ -9,6 +9,7 @@ import numpy as np
 from losslesssync.audio.media import MediaError, encode_args
 from losslesssync.audio.render import render
 from losslesssync.audio.wavio import WavWriter, read_info
+from losslesssync.stretch import signalsmith
 
 
 class WavIO(unittest.TestCase):
@@ -130,3 +131,27 @@ class EncodeArgs(unittest.TestCase):
         _, flt = encode_args("flac", "16", 44100)
         self.assertEqual(flt[1], "aresample=44100:resampler=soxr:precision=28,"
                                  "aresample=osf=s16:dither_method=triangular")
+
+
+class PitchShift(unittest.TestCase):
+    def test_signalsmith_shift(self):
+        """Same length and place, the pitch moved, both channels, no temporary file left."""
+        if not signalsmith.available():
+            self.skipTest("lls-dsp without Signalsmith")
+        sr, n, ratio = 48000, 48000 * 4 + 137, 1.0427083
+        t = np.arange(n) / sr
+        x = np.stack([0.2 * np.sin(2 * np.pi * f * t) * (t > 1.5) for f in (440, 660)], 1)
+        with tempfile.TemporaryDirectory() as d:
+            a, b = os.path.join(d, "a.wav"), os.path.join(d, "b.wav")
+            w = WavWriter(a, n, 2, sr)
+            w.write(x.astype(np.float32))
+            w.close()
+            signalsmith.pitch_shift(a, b, ratio)
+            y = np.array(read_info(b).memmap())
+            self.assertEqual(sorted(os.listdir(d)), ["a.wav", "b.wav"])
+        self.assertEqual(y.shape, x.shape)
+        for c, f in enumerate((440, 660)):
+            z = np.abs(np.fft.rfft(y[2 * sr:3 * sr, c] * np.hanning(sr)))
+            self.assertAlmostEqual(z.argmax(), f * ratio, delta=1.0)
+        self.assertLess(np.abs(y[:int(1.35 * sr)]).max(), 0.02)
+        self.assertGreater(np.abs(y[int(1.6 * sr):int(1.7 * sr)]).max(), 0.1)

@@ -810,7 +810,7 @@ def pitch_regions(wav: str, regions: list[tuple[int, int]], ratio: float, tmp: s
     for a, b in spans:
         w.write(x[a:b])
     w.close()
-    media.pitch_shift_wav(raw, shifted, ratio)
+    signalsmith.pitch_shift(raw, shifted, ratio)
     y = read_info(shifted).memmap()
     pos = 0
     for (a, b), (sa, sb) in zip(regions, spans):

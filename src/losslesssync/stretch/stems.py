@@ -24,7 +24,7 @@ import numpy as np
 from .. import LLS
 from ..audio import media
 from ..audio.wavio import WavWriter, read_info
-from . import psola, wsola
+from . import psola, signalsmith, wsola
 
 BLOCK = 1 << 20
 
@@ -532,7 +532,7 @@ class EnhanceRef:
         self.thread.start()
 
     def _proc(self, p):
-        """Keeps the running ffmpeg so close() can kill it."""
+        """Keeps the running program so close() can kill it."""
         with self.lock:
             self.proc = p
             if self.closed:
@@ -567,7 +567,7 @@ class EnhanceRef:
                 return
             if pitch != 1.0:
                 shifted = os.path.join(tmp, "enh_early_p.wav")
-                media.pitch_shift_wav(ref_wav, shifted, pitch, started=self._proc)
+                signalsmith.pitch_shift(ref_wav, shifted, pitch, started=self._proc)
                 os.replace(shifted, ref_wav)
             if self.closed:
                 return

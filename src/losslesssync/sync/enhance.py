@@ -26,7 +26,7 @@ from scipy.signal import get_window
 
 from ..audio import media
 from ..audio.wavio import WavWriter, read_info
-from ..stretch import stems
+from ..stretch import signalsmith, stems
 
 NFFT, HOP = 4096, 1024
 PAD = 16 * HOP                 # block padding: covers the STFT and every smoothing below
@@ -486,7 +486,7 @@ def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, op
             media.decode_to_wav(ref_path, ref_st, ref_wav, info.channels, info.sr)
             if pitch != 1.0:
                 shifted = os.path.join(tmp, "enh_ref_p.wav")
-                media.pitch_shift_wav(ref_wav, shifted, pitch)
+                signalsmith.pitch_shift(ref_wav, shifted, pitch)
                 os.replace(shifted, ref_wav)
             r = read_info(ref_wav).memmap()[:n]
         todo = [w for w, v in (("the track's", vd), ("the reference's", vr)) if v is None]

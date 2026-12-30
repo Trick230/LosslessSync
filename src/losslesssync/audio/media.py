@@ -222,6 +222,13 @@ def decode_to_wav(path: str, stream: AudioStream, out_wav: str, channels: int, s
     run(cmd, capture=False, started=started)
 
 
+def resample_speed(in_wav: str, out_wav: str, k: float, sr: int, started=None):
+    """Float WAV resampled to last k times as long (its pitch moves with it)."""
+    run([tool("ffmpeg"), "-nostdin", "-v", "error", "-y", "-i", in_wav,
+         "-af", speed_filter(k, sr, "resample"),
+         "-c:a", "pcm_f32le", "-rf64", "auto", "-f", "wav", out_wav], capture=False, started=started)
+
+
 def pitch_shift_wav(in_wav: str, out_wav: str, ratio: float, started=None):
     """Float WAV with its pitch shifted by ratio, same length and timing (Rubber Band, L/R
     together for the stereo image; measured ~2 ms envelope lag, inaudible in a fill)."""
