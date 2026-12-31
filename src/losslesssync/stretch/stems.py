@@ -520,7 +520,8 @@ class EnhanceRef:
     separated, started as soon as its pitch is known (decode and shift on the CPU, during
     the analysis) and run on the GPU as soon as the source's separation frees it, so it
     overlaps the source's stretch. Chains on the split job's on_gpu_free like RefSeparation
-    (each hook calls the previous one when its work ends). The fill and enhance reuse it."""
+    (each hook calls the previous one when its work ends). The fill, enhance and
+    --verify-deep reuse it."""
 
     def __init__(self, ref_path, ref_st, channels: int, sr: int, pitch: float, tmp: str, opt,
                  job: Helper | ServerJob | None = None):

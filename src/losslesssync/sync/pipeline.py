@@ -233,7 +233,7 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
                     split = stems.start_split(src_path, src_st, tmp, opt, log)
                 elif serve and opt.enhance and src_st.channels <= 2:
                     stems.warm(opt, tmp)      # the model loads during the analysis
-                if split and opt.verify_deep:
+                if split and opt.verify_deep and not (opt.enhance and src_st.channels <= 2):
                     ref_sep = stems.RefSeparation(ref_path, ref_st, tmp, opt, split[0])
                 return _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st,
                              src_st, tmp, split, ref_sep, bg, enh)
@@ -662,15 +662,21 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             if opt.verify_deep and rest16 is not None:
                 try:
                     got = ref_sep.result() if ref_sep else None
-                    if got:
+                    ref_rest16 = None if got else shared_rest(enh_result(enh_ref, info, log),
+                                                              ref16, fill_pitch, log)
+                    if ref_rest16 is not None:
+                        raw = voc = None
+                    elif got:
                         log("  the reference's vocals were separated while the source was "
                             "stretched")
                         raw, voc = got
                     else:
                         log("separating the reference's vocals for verify...")
                         raw, voc = stems.separate_vocals(ref_path, ref_st, tmp, opt, "ref_sep")
-                    ref_rest16 = (media.decode_mono(raw, media.audio_streams(raw)[0], ANA_SR)
-                                  - media.decode_mono(voc, media.audio_streams(voc)[0], ANA_SR))
+                    if raw:
+                        ref_rest16 = (
+                            media.decode_mono(raw, media.audio_streams(raw)[0], ANA_SR)
+                            - media.decode_mono(voc, media.audio_streams(voc)[0], ANA_SR))
                 except (RuntimeError, OSError) as e:
                     if opt.pitch == "keep":
                         raise
@@ -1339,6 +1345,28 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
     for p in pieces:
         p["offset"] += lat
     return keep_wav, rest16, voc_out
+
+
+def shared_rest(got, ref16, pitch, log):
+    """The reference without its vocals (16 kHz mono, on ref16's timeline) from the
+    separation --enhance made, got = (ref, vocals) at the track's pitch, so verify needs none
+    of its own. The pitch shifter's own delay is measured and taken out. None: not usable."""
+    if not got:
+        return None
+    mix, voc = (media.decode_mono(p, media.audio_streams(p)[0], ANA_SR) for p in got)
+    lat = 0.0
+    if pitch != 1.0:
+        try:
+            lat = stretch_latency(ref16, mix)[0]
+        except media.MediaError:
+            return None
+    n = min(len(mix), len(voc))
+    rest = mix[:n] - voc[:n]
+    del mix, voc
+    s = int(round(lat * ANA_SR))                      # > 0: early, so delayed
+    rest = np.concatenate([np.zeros(s, rest.dtype), rest]) if s > 0 else rest[-s:]
+    log(f"  the reference's vocals come from the enhance separation ({lat * 1000:+.2f} ms)")
+    return rest
 
 
 def enh_result(enh_ref, info, log):

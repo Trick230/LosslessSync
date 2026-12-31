@@ -410,3 +410,27 @@ class WarmServer(unittest.TestCase):
         self.assertTrue(self.closed("--warm"))
         self.assertFalse(self.closed("--warm", "raw.wav"))
         self.assertFalse(self.closed())
+
+
+class SharedRest(unittest.TestCase):
+    """--verify-deep on the separation --enhance made."""
+
+    def rest(self, early, pitch=1.04):
+        sr = pipeline.ANA_SR
+        x = np.random.default_rng(3).normal(0, 0.1, 90 * sr).astype(np.float32)
+        voc = np.random.default_rng(4).normal(0, 0.1, len(x)).astype(np.float32)
+        ref16 = x + voc
+        tracks = {"mix": np.roll(ref16, -early), "voc": np.roll(voc, -early)}
+        with mock.patch.object(pipeline.media, "audio_streams", return_value=[None]), \
+                mock.patch.object(pipeline.media, "decode_mono", lambda p, st, sr: tracks[p]):
+            got = pipeline.shared_rest(("mix", "voc"), ref16, pitch, lambda m: None)
+        return x, got
+
+    def test_shifter_delay_taken_out(self):
+        for early in (48, -48, 0):
+            x, got = self.rest(early)
+            a, b = 1000, len(x) - 1000
+            np.testing.assert_allclose(got[a:b], x[a:b], atol=1e-5)
+
+    def test_nothing_to_share(self):
+        self.assertIsNone(pipeline.shared_rest(None, None, 1.0, lambda m: None))
