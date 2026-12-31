@@ -141,35 +141,44 @@ def _frames(a: int, b: int, lo: int) -> slice:
 
 # ---- pass 1: measure ---------------------------------------------------------------------
 
-def measure(d, r, dv, rv, sr: int, exclude=(), block: int = BLOCK) -> SimpleNamespace:
+def measure_part(x, xv, n: int, sr: int, block: int = BLOCK):
+    """One side of measure() over n samples: the band powers per frame of the rest (x - xv)
+    and of the vocals xv, and the rest's energy per 50 ms."""
+    assert block % HOP == 0
+    idx = _bands(sr)[1]
+    nf = (n + HOP - 1) // HOP
+    rest, voc = (np.zeros((len(idx), nf), np.float32) for _ in range(2))
+    fr = int(DYN_FRAME_S * sr)
+    nd = (n + fr - 1) // fr
+    lvl = np.zeros(nd)
+
+    def one(blk):
+        a, b, lo, hi = blk
+        v = _take(xv, lo, hi)
+        y = _take(x, lo, hi) - v
+        sl, g = _frames(a, b, lo), slice(a // HOP, a // HOP + (b - a + HOP - 1) // HOP)
+        e = (y[a - lo:b - lo].astype(np.float64) ** 2).mean(axis=1)
+        return (g, _band_pow(_spec(y, sr), idx)[:, sl], _band_pow(_spec(v, sr), idx)[:, sl],
+                np.bincount(np.arange(a, b) // fr, e, minlength=nd)[:nd])
+
+    for g, pr, pv, lv in _ordered(one, list(_blocks(n, block))):
+        rest[:, g], voc[:, g] = pr, pv
+        lvl += lv
+    return rest, voc, lvl
+
+
+def measure(d, r, dv, rv, sr: int, exclude=(), block: int = BLOCK, dub=None) -> SimpleNamespace:
     """Band powers per frame of the dub's and the reference's parts, and 50 ms levels of
     the rests; frames inside exclude (sample ranges: the gaps the fill shows through) do not
-    count."""
-    assert block % HOP == 0
+    count. dub: measure_part of the dub's side, when it was measured before."""
     n = len(d)
     f, idx, centers = _bands(sr)
     nf = (n + HOP - 1) // HOP
-    P = {k: np.zeros((len(idx), nf), np.float32) for k in ("a", "ri", "dv", "rv")}
     fr = int(DYN_FRAME_S * sr)
     nd = (n + fr - 1) // fr
-    lvl = {k: np.zeros(nd) for k in ("a", "ri")}
-    def one(blk):
-        a, b, lo, hi = blk
-        xd, xr, xdv, xrv = (_take(x, lo, hi) for x in (d, r, dv, rv))
-        sl, g = _frames(a, b, lo), slice(a // HOP, a // HOP + (b - a + HOP - 1) // HOP)
-        bp, lv = {}, {}
-        for k, x in (("a", xd - xdv), ("ri", xr - xrv), ("dv", xdv), ("rv", xrv)):
-            bp[k] = _band_pow(_spec(x, sr), idx)[:, sl]
-            if k in lvl:
-                e = (x[a - lo:b - lo].astype(np.float64) ** 2).mean(axis=1)
-                lv[k] = np.bincount(np.arange(a, b) // fr, e, minlength=nd)[:nd]
-        return g, bp, lv
-
-    for g, bp, lv in _ordered(one, list(_blocks(n, block))):
-        for k in P:
-            P[k][:, g] = bp[k]
-        for k in lvl:
-            lvl[k] += lv[k]
+    P, lvl = {}, {}
+    P["a"], P["dv"], lvl["a"] = dub or measure_part(d, dv, n, sr, block)
+    P["ri"], P["rv"], lvl["ri"] = measure_part(r, rv, n, sr, block)
     keep = np.ones(nf, bool)
     keep_d = np.ones(nd, bool)
     for a, b in exclude:
@@ -371,14 +380,15 @@ def _fit(A: np.ndarray, nfr: int) -> np.ndarray:
 
 
 def process(d, r, dv, rv, sr: int, out_wav: str, mask: int = 0, exclude=(),
-            block: int = BLOCK, log=print, ceiling_db: float | None = -0.1) -> dict:
+            block: int = BLOCK, log=print, ceiling_db: float | None = -0.1, dub=None) -> dict:
     """Writes the enhanced dub d (frames x channels) to out_wav (float WAV); r is the
     reference at the dub's pitch on the same timeline (may be shorter), dv/rv their vocals.
     Returns what was measured and done (for the report; 'peak' is the output's sample peak).
-    With ceiling_db the output is scaled down if it peaks above it (see finish)."""
+    With ceiling_db the output is scaled down if it peaks above it (see finish).
+    dub: see measure."""
     assert block % HOP == 0
     n, ch = len(d), d.shape[1]
-    m = measure(d, r, dv, rv, sr, exclude, block)
+    m = measure(d, r, dv, rv, sr, exclude, block, dub)
     p, rep = plan(m)
     stats = {"ref": 0.0, "own": 0.0}
     peak_in = peak = 0.0
@@ -451,7 +461,7 @@ def _spans(n: int, sr: int, exclude) -> list[tuple[float, float]]:
 
 def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, opt, log,
         ceiling_db: float = -0.1, vocals_wav: str | None = None,
-        ref: tuple[str, str] | None = None) -> dict | None:
+        ref=None) -> dict | None:
     """--enhance on the rendered track out_wav (in place): the reference decoded on the same
     timeline and shifted to the track's pitch, each separated in its own job (the helper
     holds one track at a time). The track keeps its loudness (measured outside the gaps,
@@ -459,7 +469,8 @@ def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, op
     cannot run; out_wav is only replaced by a finished file.
     vocals_wav: the track's vocals (same layout and length as out_wav), ref: the reference
     already at the track's pitch and layout and its vocals: separated before, so reused
-    (one that does not match the track's layout is ignored)."""
+    (one that does not match the track's layout is ignored). ref can be a function that waits
+    for that pair (or None): the dub's side is measured before it is called."""
     info = read_info(out_wav)
     if info.channels > 2:
         log("  --enhance: more than 2 channels (cannot separate): skipped")
@@ -467,7 +478,7 @@ def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, op
     ref_wav = os.path.join(tmp, "enh_ref.wav")
     enh_wav = os.path.join(tmp, "enh.wav")
     spans = _spans(info.frames, info.sr, exclude)
-    d = r = vd = vr = None
+    d = r = vd = vr = dub = None
     own_ref = False
     try:
         before = media.loudness(out_wav, media.audio_streams(out_wav)[0], spans)
@@ -477,6 +488,10 @@ def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, op
             vi = read_info(vocals_wav)
             if (vi.channels, vi.sr, vi.frames) == (info.channels, info.sr, n):
                 vd = vi.memmap()
+        if callable(ref):
+            if vd is not None:
+                dub = measure_part(d, vd, n, info.sr)
+            ref = ref()
         if ref:
             ri, rvi = read_info(ref[0]), read_info(ref[1])
             if (ri.channels, ri.sr) == (info.channels, info.sr) == (rvi.channels, rvi.sr):
@@ -498,7 +513,7 @@ def run(out_wav: str, ref_path: str, ref_st, pitch: float, exclude, tmp: str, op
 
         def go(vd, vr):
             return process(d, r, vd, vr, info.sr, enh_wav, info.mask, exclude, log=log,
-                           ceiling_db=None)
+                           ceiling_db=None, dub=dub)
 
         try:
             if vd is None and vr is None:

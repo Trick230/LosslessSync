@@ -51,6 +51,8 @@ def uv(*args: str, check: bool = True) -> int:
 def run_env() -> dict:
     """The environment for what lls starts: .lls first, the repo's code first."""
     env = dict(os.environ)
+    # inherited from some terminals and editors: every start would compile torch's sources again (3 s)
+    env.pop("PYTHONDONTWRITEBYTECODE", None)
     env["PATH"] = BIN + os.pathsep + env.get("PATH", "")
     env["PYTHONPATH"] = os.path.join(ROOT, "src") + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
     if PACKAGED:

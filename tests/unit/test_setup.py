@@ -19,6 +19,11 @@ class Setup(unittest.TestCase):
         with mock.patch.object(common, "LOCAL", os.path.join(tempfile.gettempdir(), "lls-none")):
             self.assertEqual(common.mode(), "pc")
 
+    def test_compiled_files_kept(self):
+        """A terminal that turns them off would make every separation start 3 s later."""
+        with mock.patch.dict(os.environ, {"PYTHONDONTWRITEBYTECODE": "1"}):
+            self.assertNotIn("PYTHONDONTWRITEBYTECODE", common.run_env())
+
     def test_torch_named(self):
         with mock.patch.dict(os.environ, {"LLS_TORCH": "cu130"}):
             self.assertEqual(gpu.torch_variant()[0], "cu130")

@@ -366,6 +366,43 @@ class Enhance(unittest.TestCase):
         b, _ = self.run_process(d, r, dv, rv, block=37 * enhance.HOP)
         self.assertLess(float(np.abs(a - b).max()), 1e-4)
 
+    def run_paired(self, parts, tmp, wait):
+        """enhance.run on parts with the reference's pair given, or a function that waits for
+        it: the track, the report and the order of the steps."""
+        p, seen = {k: os.path.join(tmp, k + ".wav") for k in parts}, []
+        for k, x in parts.items():
+            w = WavWriter(p[k], len(x), 2, self.SR, 3)
+            w.write(x)
+            w.close()
+        real = enhance.measure_part
+
+        def part(*a):
+            seen.append("measured")
+            return real(*a)
+
+        def ready():
+            seen.append("asked")
+            return p["r"], p["rv"]
+
+        with mock.patch.object(enhance, "measure_part", part):
+            rep = enhance.run(p["d"], "", None, 1.0, [], tmp, mock.Mock(keep_temp=False),
+                              lambda m: None, vocals_wav=p["dv"],
+                              ref=ready if wait else (p["r"], p["rv"]))
+        return np.array(read_info(p["d"]).memmap()), rep, seen
+
+    def test_waiting_for_the_reference(self):
+        """The dub's side measured before the reference's vocals are there gives the same
+        track as with both there from the start."""
+        r, rv = self.parts(tv=False, dur=20.0)
+        d, dv = self.parts(tv=True, dur=20.0)
+        parts = {"d": d, "dv": dv, "r": r, "rv": rv}
+        with tempfile.TemporaryDirectory() as tmp:
+            y0, rep0, seen0 = self.run_paired(parts, tmp, False)
+            y1, rep1, seen1 = self.run_paired(parts, tmp, True)
+        self.assertEqual((seen0, seen1), (["measured"] * 2, ["measured", "asked", "measured"]))
+        self.assertTrue(np.array_equal(y0, y1))
+        self.assertEqual(rep0, rep1)
+
 
 class EarlyVocals(unittest.TestCase):
     """--enhance: the separations started beside the analysis."""

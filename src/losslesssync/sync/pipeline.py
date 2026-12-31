@@ -635,14 +635,26 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         if bridges:
             report["bridges"] = [{"ref_s": c["ref_s"], "unused_s": c["unused_s"],
                                   "tail_s": c["tail_s"]} for c in bridges]
+        rest_job = None                    # shared_rest, made while the track is enhanced
         if opt.enhance:
+            def enh_pair():
+                nonlocal rest_job
+                got = enh_result(enh_ref, info, log)
+                if got and opt.verify_deep and rest16 is not None and not ref_sep:
+                    pool = ThreadPoolExecutor(1)
+                    rest_job = pool.submit(shared_rest, got, ref16, fill_pitch, log)
+                    pool.shutdown(wait=False)
+                    if bg is not None:
+                        bg.append(rest_job)     # reads the temp files: waited for on an error
+                return got
+
             resampled = bool(opt.sample_rate) and opt.bit_depth != "32f"
             try:
                 rep = enhance.run(out_wav, ref_path, ref_st, fill_pitch,
                                   fill_regions(out_pieces, n_out, info.sr, opt.fade_ms), tmp,
                                   opt, log, -(HEADROOM_LOSSY_DB if resampled else
                                               HEADROOM_DB.get(codec, HEADROOM_LOSSY_DB)),
-                                  vocals_wav=out_voc, ref=enh_result(enh_ref, info, log))
+                                  vocals_wav=out_voc, ref=enh_pair)
             except Exception as e:      # opt-in: the synced track stands without it
                 log(f"  WARNING: --enhance skipped ({type(e).__name__}: {e})")
                 rep = None
@@ -662,8 +674,14 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             if opt.verify_deep and rest16 is not None:
                 try:
                     got = ref_sep.result() if ref_sep else None
-                    ref_rest16 = None if got else shared_rest(enh_result(enh_ref, info, log),
-                                                              ref16, fill_pitch, log)
+                    if rest_job:
+                        ref_rest16 = rest_job.result()
+                        if bg is not None:
+                            bg.remove(rest_job)
+                        rest_job = None         # it held the array until the sync's end
+                    elif not got:
+                        ref_rest16 = shared_rest(enh_result(enh_ref, info, log), ref16,
+                                                 fill_pitch, log)
                     if ref_rest16 is not None:
                         raw = voc = None
                     elif got:
