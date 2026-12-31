@@ -12,7 +12,7 @@ import numpy as np
 from losslesssync.audio.wavio import WavWriter, read_info
 from losslesssync.stretch import stems
 from losslesssync.sync import bridge, enhance, pipeline
-from losslesssync.sync.pipeline import apply_fill_match, fill_match, flux_lag, split_point
+from losslesssync.sync.pipeline import apply_fill_match, fill_base, fill_match, flux_lag, split_point
 
 
 class Loudness(unittest.TestCase):
@@ -216,14 +216,56 @@ class FillMatch(unittest.TestCase):
         self.assertAlmostEqual(float(y[sr - 8000]), 1.0, places=5)
         self.assertAlmostEqual(float(y[sr + 8000]), 0.5, places=5)
 
-    def apply(self, x, gp, gq, sr):
+    def apply(self, x, gp, gq, sr, gap=None, base=1.0):
         f = os.path.join(tempfile.mkdtemp(), "f.wav")
         w = WavWriter(f, len(x), 1, sr, 4)
         w.write(x)
         w.close()
-        mt = [{"a": sr // 2, "b": 3 * sr // 2, "gp": gp, "gq": gq, "lag_p": 0, "lag_q": 0}]
+        a, b = gap or (sr // 2, 3 * sr // 2)
+        mt = [{"a": a, "b": b, "gp": gp, "gq": gq, "lag_p": 0, "lag_q": 0, "base": base,
+               "outer": a == 0 or b == len(x)}]
         apply_fill_match(f, mt, sr, 100)
         return np.array(read_info(f).memmap()[:, 0]), mt[0]
+
+    def test_back_to_the_reference_level(self):
+        """Next to a dub louder than the reference only the join is raised, not the whole fill."""
+        sr = self.SR
+        x = np.ones((10 * sr, 1), np.float32)
+        y, _ = self.apply(x, 1.0, 1.7, sr, (0, 6 * sr))                    # the track's start
+        np.testing.assert_allclose(y[[0, 4 * sr, 5 * sr, 6 * sr]], [1, 1, 1.35, 1.7], atol=1e-3)
+        y, _ = self.apply(x, 1.7, 1.0, sr, (4 * sr, 10 * sr))              # its end
+        np.testing.assert_allclose(y[[4 * sr, 5 * sr, 6 * sr, 10 * sr - 1]], [1.7, 1.35, 1, 1], atol=1e-3)
+        y, _ = self.apply(x, 1.7, 0.5, sr, (2 * sr, 8 * sr))               # a long gap inside
+        np.testing.assert_allclose(y[[2 * sr, 5 * sr, 8 * sr]], [1.7, 1, 0.5], atol=1e-3)
+        x[5 * sr:6 * sr] = 0                                               # a pause, then a logo
+        y, _ = self.apply(x, 1.7, 1.0, sr, (int(4.5 * sr), 10 * sr))
+        np.testing.assert_allclose(y[[int(4.5 * sr), 7 * sr, 9 * sr]], [1.7, 1, 1], atol=1e-3)
+        y, _ = self.apply(x, 0.6, 0.6, sr, (int(4.5 * sr), 10 * sr), 0.6)  # a track kept quieter
+        np.testing.assert_allclose(y[[7 * sr, 9 * sr]], 0.6, atol=1e-3)
+
+    def test_ends_and_base(self):
+        a, b = self.music(8 * self.SR, 1), self.music(8 * self.SR, 2)
+        m = self.run_match(a * 0.7, b * 1.4, a, b)
+        self.assertEqual((m[1]["gq"], m[1]["base"]), (1.0, 1.0))           # nothing after the end
+        n = 20 * self.SR
+        x = self.music(n, 3)
+        d, r = self.wavs(x * 0.5, x)
+        self.assertAlmostEqual(fill_base(None, self.pieces(), read_info(d), r, 1.0), 0.5, places=3)
+        # a dub 1 s late in its file, a start with no dub, a gain, and no loudness measured
+        d, r = self.wavs(np.roll(x, self.SR, axis=0) * 0.5, x)
+        late = [{"start": 5.0, "end": 18.0, "offset": -1.0}]
+        base = fill_base({"measured": False}, late, read_info(d), r, 0.8)
+        self.assertAlmostEqual(base, 0.4, places=3)
+        self.assertEqual(fill_base(None, [{**late[0], "src": 1}], read_info(d), r, 0.8), 1.0)
+        m = fill_match(late, n, read_info(d), r, 0.8, 300, base)
+        self.assertEqual([k["outer"] for k in m], [True, True])
+        self.assertEqual((m[0]["gp"], m[1]["gq"]), (base, base))
+        self.assertAlmostEqual(m[0]["gq"], 0.4, places=3)
+        m = fill_match(late, n, read_info(d), r, 0.8, 300, 0.1)            # +12 dB: clamped around base
+        self.assertAlmostEqual(20 * np.log10(m[0]["gq"] / 0.1), 6.0, places=3)
+        self.assertEqual([k["outer"] for k in fill_match(self.pieces(), n, read_info(d), r, 1.0, 300)], [False, True])
+        loud = {"measured": True, "output_lufs": -26.0, "reference_lufs": -23.0}
+        self.assertAlmostEqual(20 * np.log10(fill_base(loud, [], read_info(d), r, 1.0)), -3.0, places=5)
 
 
 class Enhance(unittest.TestCase):

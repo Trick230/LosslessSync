@@ -558,7 +558,10 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 if fill_pitch != 1.0 and regions:
                     pitch_regions(fill_wav, regions, fill_pitch, tmp, opt.keep_temp,
                                   stretcher(tmp, opt, "fill_pitch", log) if apart else None)
-            matches = fill_match(out_pieces, n_out, info, fill_wav, gain, opt.fade_ms)
+            # the reference was measured in its own channels, the fill plays in the dub's
+            loud = report.get("loudness") if ref_st.channels == info.channels else None
+            base = fill_base(loud, out_pieces, info, fill_wav, gain)
+            matches = fill_match(out_pieces, n_out, info, fill_wav, gain, opt.fade_ms, base)
             if opt.fill == "me":
                 # the dub's and the reference's vocals around cut lines go in the same job
                 cands, chunks = bridge.spans(out_pieces, n_out, info, fill_wav, opt)
@@ -588,7 +591,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                             f"{ms[1]:+.0f} ms)")
                 if matches:
                     report["fill_match"] = [
-                        {"at": m["a"] / info.sr, "gain_p_db": 20 * np.log10(m["gp"]),
+                        {"at": m["a"] / info.sr, "base_db": 20 * np.log10(m["base"]),
+                         "gain_p_db": 20 * np.log10(m["gp"]),
                          "gain_q_db": 20 * np.log10(m["gq"]),
                          "lag_p_ms": m["lag_p"] * 1000 / info.sr,
                          "lag_q_ms": m["lag_q"] * 1000 / info.sr,
@@ -987,6 +991,7 @@ FILL_LAG_S = 0.05            # the dub's lag against the reference is searched t
 FILL_LAG_MIN_CORR = 0.3
 FILL_SPLIT_S = 0.1           # a silent stretch this long is where the fill switches sides
 FILL_XFADE_S = 0.05
+FILL_RELAX_S = 2.0           # this far from the dub the fill is back at its base level
 
 
 def flux_lag(d: np.ndarray, r: np.ndarray, sr: int) -> int:
@@ -1023,13 +1028,38 @@ def flux_lag(d: np.ndarray, r: np.ndarray, sr: int) -> int:
     return 0 if abs(lag) <= FILL_LAG_ZERO_S * sr else lag
 
 
+def fill_base(loud: dict | None, pieces: list[dict], info, fill_wav: str, gain: float) -> float:
+    """The gain that puts the whole reference at the synced track's loudness: 1 when the track
+    was matched to it. Without a loudness measure, the median level difference of the dub
+    (x gain) and the reference over 250 ms frames all along the pieces."""
+    if loud and loud["measured"]:
+        return float(10 ** ((loud["output_lufs"] - loud["reference_lufs"]) / 20))
+    dub, ref = info.memmap(), read_info(fill_wav).memmap()
+    h = int(FILL_FRAME_S * info.sr)
+    diff = []
+    for p in pieces:
+        if "src" in p:
+            continue
+        off = int(round(p["offset"] * info.sr))
+        lo, hi = max(int(p["start"] * info.sr), off, 0), min(int(p["end"] * info.sr), len(ref), len(dub) + off)
+        for a in range(lo, hi - h + 1, 4 * h):
+            d = np.sqrt((dub[a - off:a - off + h].astype(np.float64) ** 2).mean()) * gain
+            r = np.sqrt((ref[a:a + h].astype(np.float64) ** 2).mean())
+            if d > FILL_SILENCE and r > FILL_SILENCE:
+                diff.append(d / r)
+    return float(np.median(diff)) if len(diff) >= FILL_MIN_FRAMES else 1.0
+
+
 def fill_match(pieces: list[dict], n_out: int, info, fill_wav: str, gain: float,
-               fade_ms: float) -> list[dict]:
+               fade_ms: float, base: float = 1.0) -> list[dict]:
     """Per gap, the level and the timing of the fill against the dub on each side: over up to
     3 s inside the piece next to the gap (past its fade), the dub (x gain) against fill_wav
     (the whole reference). {'a','b' (gap frames), 'gp','gq' (linear gains, each clamped to
-    +-6 dB), 'lag_p','lag_q' (frames the dub is later than the fill)}. A side without a usable
-    window takes the other side's values, else 1.0 and 0."""
+    +-6 dB around base), 'lag_p','lag_q' (frames the dub is later than the fill), 'base'
+    (fill_base), 'outer' (at the track's start or end)}. A side without a usable window takes
+    the other side's values, else base and 0; the track's own start and end have no dub to
+    match: base there."""
+    base_db = 20 * np.log10(base)
     sr = info.sr
     F = max(1, int(round(fade_ms * 1e-3 * sr)))
     W, M = int(FILL_WINDOW_S * sr), int(FILL_MIN_WINDOW_S * sr)
@@ -1056,7 +1086,7 @@ def fill_match(pieces: list[dict], n_out: int, info, fill_wav: str, gain: float,
         q1, med, q3 = np.percentile(diff, [25, 50, 75])
         if q3 - q1 > FILL_MAX_IQR_DB:
             return None
-        db = min(max(float(med), -FILL_MAX_DB), FILL_MAX_DB)
+        db = min(max(float(med), base_db - FILL_MAX_DB), base_db + FILL_MAX_DB)
         return 10 ** (db / 20), flux_lag(d, r, sr)
 
     out: list[dict] = []
@@ -1075,8 +1105,10 @@ def fill_match(pieces: list[dict], n_out: int, info, fill_wav: str, gain: float,
             s0 = b + fade(q, "fade_in_ms")
             qs = side(q, s0, min(s0 + W, int(round(q["end"] * sr)), n_out))
         ps, qs = ps or qs, qs or ps
-        (gp, lp), (gq, lq) = ps or (1.0, 0), qs or (1.0, 0)
-        out.append({"a": a, "b": b, "gp": gp, "gq": gq, "lag_p": lp, "lag_q": lq})
+        (gp, lp), (gq, lq) = ps or (base, 0), qs or (base, 0)
+        out.append({"a": a, "b": b, "gp": base if p is None else gp, "gq": base if q is None else gq,
+                    "lag_p": lp, "lag_q": lq, "base": base,
+                    "outer": p is None or q is None})
 
     for p in sorted(pieces, key=lambda q: q["start"]):
         n0 = min(max(int(round(p["start"] * sr)), cur), n_out)
@@ -1117,20 +1149,25 @@ def apply_fill_match(fill_wav: str, matches: list[dict], sr: int, fade_ms: float
     silence in the gap (the middle of the longest one is the split): before the split the fill
     as it plays against the piece before (shifted by lag_p, x gp), after it against the piece
     after (lag_q, gq), cross-faded over 50 ms inside the silence. Without one: a single
-    version, the gain rising linearly from gp at the gap's start to gq at its end (gp and gq
-    over the fades), shifted by the mean lag, or not at all when the two lags differ by more
-    than 5 ms. Adds 'split' (frame, or None) to each match."""
+    version, shifted by the mean lag, or not at all when the two lags differ by more than
+    5 ms. gp and gq hold only next to the dub (and over the fades): within 2 s the gain
+    returns to base, the reference at the track's loudness; a gap inside the track too short
+    for that stays at gp and gq, or goes linearly from one to the other. Adds 'split' (frame,
+    or None) to each match."""
     info = read_info(fill_wav)
     x = np.memmap(fill_wav, dtype="<f4", mode="r+", offset=info.offset,
                   shape=(info.frames, info.channels))
     F = max(1, int(round(fade_ms * 1e-3 * sr)))
     X = max(1, int(FILL_XFADE_S * sr / 2))
+    R = int(FILL_RELAX_S * sr)
     todo = []
     for i, m in enumerate(matches):
         a, b = m["a"], m["b"]
         cut = split_point(np.asarray(x[a:b]), sr)
         m["split"] = None if cut is None else a + cut
-        if m["gp"] == m["gq"] == 1.0 and m["lag_p"] == m["lag_q"] == 0:
+        gp, gq, g0 = m["gp"], m["gq"], m["base"]
+        short = b - a <= 2 * R and not m["outer"]
+        if gp == gq == g0 == 1.0 and m["lag_p"] == m["lag_q"] == 0:
             continue
         lo = (matches[i - 1]["b"] + a) // 2 if i else 0
         hi = (b + matches[i + 1]["a"]) // 2 if i + 1 < len(matches) else info.frames
@@ -1139,12 +1176,19 @@ def apply_fill_match(fill_wav: str, matches: list[dict], sr: int, fade_ms: float
         if m["split"] is not None:
             u = np.clip((t - (m["split"] - X)) / (2 * X), 0, 1)
             w = (0.5 + 0.5 * np.cos(np.pi * u)).astype(np.float32)[:, None]
-            todo.append((s0, s1, w, _frames(x, s0 - m["lag_p"], s1 - s0) * np.float32(m["gp"]),
-                         _frames(x, s0 - m["lag_q"], s1 - s0) * np.float32(m["gq"])))
+            fp, fq = (gp, gq) if short else (g0, g0)
+            ep = np.interp(t, [a, a + R], [gp, fp]).astype(np.float32)[:, None]
+            eq = np.interp(t, [b - R, b], [fq, gq]).astype(np.float32)[:, None]
+            todo.append((s0, s1, w, _frames(x, s0 - m["lag_p"], s1 - s0) * ep,
+                         _frames(x, s0 - m["lag_q"], s1 - s0) * eq))
         else:
             lag = (m["lag_p"] + m["lag_q"]) // 2 \
                 if abs(m["lag_p"] - m["lag_q"]) <= FILL_LAG_ZERO_S * sr else 0
-            g = np.interp(t, [a, b], [m["gp"], m["gq"]]).astype(np.float32)[:, None]
+            if short:
+                g = np.interp(t, [a, b], [gp, gq])
+            else:            # at the track's ends gp or gq is g0: only the dub's side bends
+                g = g0 + np.interp(t, [a, a + R], [gp - g0, 0]) + np.interp(t, [b - R, b], [0, gq - g0])
+            g = g.astype(np.float32)[:, None]
             todo.append((s0, s1, np.ones_like(g), _frames(x, s0 - lag, s1 - s0) * g, 0 * g))
     for s0, s1, w, vp, vq in todo:
         x[s0:s1] = w * vp + (1 - w) * vq
