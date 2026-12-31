@@ -41,6 +41,10 @@ class SavedOptions(unittest.TestCase):
         d = config.defaults(got)
         self.assertEqual((d["speed"], d["jobs"], d["match_loudness"], d["stem_cache"]), ("1001/960", 2, False, 0.0))
 
+    def test_rubberband_becomes_signalsmith(self):
+        self.write("engine=3\nsettings=4\n")      # it was in the list
+        self.assertEqual(config.load(), {"engine": "signalsmith"})
+
     def test_refusals(self):
         for bad in ({"fill": "loud"}, {"nope": "1"}, {"jobs": "0"}, {"stem-cache": "-1"}):
             with self.assertRaises(MediaError):

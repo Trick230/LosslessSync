@@ -15,7 +15,7 @@ ONOFF = ("off", "on")
 # name: (key in the file, its values in the file's order, what it is)
 CHOICES: dict[str, tuple[str, tuple[str, ...], str]] = {
     "pitch": ("pitch", ("keep", "auto"), "the dub's pitch: as broadcast, or restored (auto)"),
-    "engine": ("engine", ("stems", "signalsmith", "wsola", "rubberband"), "what stretches a kept pitch"),
+    "engine": ("engine", ("stems", "signalsmith", "wsola"), "what stretches a kept pitch"),
     "fill": ("missing", ("me", "ref", "silence"), "missing parts: the reference's music and effects, all, silence"),
     "ref-speed": ("ref-speed", ("auto", *RATES), "the reference's frame rate"),
     "dub-speed": ("dub-speed", ("auto", *RATES), "the dub's frame rate"),
@@ -75,6 +75,8 @@ def load() -> dict[str, str]:
     out = {}
     for name, (key, values, _) in CHOICES.items():
         v = raw.get(key)
+        if name == "engine" and v == "3":   # Rubber Band, no longer listed
+            v = "1"
         if name == "stem-cache" and raw.get("stem-cache") == "false":
             v = "0"
         if v is None:

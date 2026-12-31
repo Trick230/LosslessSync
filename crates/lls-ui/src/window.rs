@@ -791,7 +791,7 @@ impl Render for MainWindow {
         let names = |v: &[&'static str]| -> Vec<SharedString> { v.iter().map(|s| SharedString::from(*s)).collect() };
         let fills = names(&["Reference music and effects", "Reference audio, with dialogue", "Silence"]);
         let speeds = names(&["Automatic", "NTSC / film (23.976 fps)", "Film (24 fps)", "PAL (25 fps)"]);
-        let engines = names(&["Separate the voice (stems)", "Signalsmith", "WSOLA", "Rubber Band"]);
+        let engines = names(&["Separate the voice (stems)", "Signalsmith", "WSOLA"]);
         let bits = if o.format == 0 { names(&["16 bit", "24 bit"]) } else { names(&["16 bit", "24 bit", "32-bit float"]) };
         let rates = names(&["Same as the dub", "44.1 kHz", "48 kHz", "96 kHz"]);
         let row = || div().flex().flex_row().items_center().gap(px(8.));

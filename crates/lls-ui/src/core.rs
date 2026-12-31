@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 pub const PITCH: [&str; 2] = ["keep", "auto"]; // auto: restored, unless the broadcast already did it
 // engines by name (no silent fallback), so the window says what runs; index 0 is the default
-pub const ENGINE: [&str; 4] = ["stems", "signalsmith", "wsola", "rubberband"];
+pub const ENGINE: [&str; 3] = ["stems", "signalsmith", "wsola"];
 /// Frame rates of the speed choices as exact fractions; index 0 is 23.976 (the window's 0 is Automatic).
 pub const RATES: [(u64, u64); 3] = [(24000, 1001), (24, 1), (25, 1)];
 pub const BIT_DEPTH: [&str; 3] = ["16", "24", "32f"];
@@ -129,9 +129,10 @@ impl Options {
             if let Some(v) = int("pitch", PITCH.len() as i32) { o.pitch = v }
             if let Some(v) = int("format", FORMAT.len() as i32) { o.format = v }
         }
-        if let Some(v) = int("engine", ENGINE.len() as i32) {
-            // before `settings=4` the list was signalsmith, stems, ...: both now start on stems
-            o.engine = if version < 4 { [0, 0, 2, 3][v as usize] } else { v };
+        if let Some(v) = int("engine", ENGINE.len() as i32 + 1) {
+            // before `settings=4` the list was signalsmith, stems, ...: both now start on stems;
+            // 3 was Rubber Band, no longer listed: Signalsmith
+            o.engine = if version < 4 { [0, 0, 2, 1][v as usize] } else { [0, 1, 2, 1][v as usize] };
         }
         if let Some(v) = int("ref-speed", RATES.len() as i32 + 1) { o.ref_speed = v }
         if let Some(v) = int("dub-speed", RATES.len() as i32 + 1) { o.dub_speed = v }
@@ -1338,19 +1339,21 @@ mod tests {
         assert_eq!(Path::new(&o.out_file).extension().unwrap(), "flac");
         assert_eq!(o.pitch, 1);
         assert_eq!((o.ref_speed, o.dub_speed), (3, 3));
-        assert_eq!(o.engine, 3);
+        assert_eq!(o.engine, 1); // Rubber Band -> Signalsmith
         let o = Options::from_map(&map(&[("settings", "2"), ("format", "1"), ("speed", "9")]));
         assert_eq!((o.format, o.ref_speed, o.dub_speed), (1, 0, 0));
     }
 
     #[test]
     fn settings_below_4_remap_the_engine() {
-        for (old, new) in [(0, 0), (1, 0), (2, 2), (3, 3)] {
+        for (old, new) in [(0, 0), (1, 0), (2, 2), (3, 1)] {
             let o = Options::from_map(&map(&[("settings", "3"), ("engine", &old.to_string())]));
             assert_eq!(o.engine, new, "engine {old}");
         }
         let o = Options::from_map(&map(&[("settings", "4"), ("engine", "1"), ("pitch", "0"), ("format", "1")]));
         assert_eq!((o.engine, o.pitch, o.format), (1, 0, 1));
+        // Rubber Band, no longer listed
+        assert_eq!(Options::from_map(&map(&[("settings", "4"), ("engine", "3")])).engine, 1);
         // out of range: ignored
         assert_eq!(Options::from_map(&map(&[("settings", "4"), ("engine", "9")])).engine, 0);
     }
@@ -1393,7 +1396,7 @@ mod tests {
             out_dir: "o".into(),
             jobs: 4,
             pitch: 0,
-            engine: 3,
+            engine: 2,
             ref_speed: 1,
             dub_speed: 3,
             fill: 2,
