@@ -551,19 +551,10 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             # the enhance copy's pitch was shifted whole: not for a fill that keeps the voices
             apart = opt.fill == "ref" and fill_pitch != 1.0 and splits_voice(opt, info.channels)
             enh_got = enh_result(enh_ref, info, log) if regions and not apart else None
-            outer = outer_gaps(out_pieces, n_out, info.sr) if fill_pitch != 1.0 else []
-            own: list[tuple[int, int, np.ndarray]] = []
             if enh_got:
                 shutil.copyfile(enh_got[0], fill_wav)   # already decoded and pitch-shifted
-                if outer:
-                    plain = os.path.join(tmp, "fill_plain.wav")
-                    media.decode_to_wav(ref_path, ref_st, plain, info.channels, info.sr)
-                    own = own_pitch_parts(plain, outer)
-                    if not opt.keep_temp:
-                        os.remove(plain)
             else:
                 media.decode_to_wav(ref_path, ref_st, fill_wav, info.channels, info.sr)
-                own = own_pitch_parts(fill_wav, outer)
                 if fill_pitch != 1.0 and regions:
                     pitch_regions(fill_wav, regions, fill_pitch, tmp, opt.keep_temp,
                                   stretcher(tmp, opt, "fill_pitch", log) if apart else None)
@@ -571,16 +562,10 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             if opt.fill == "me":
                 # the dub's and the reference's vocals around cut lines go in the same job
                 cands, chunks = bridge.spans(out_pieces, n_out, info, fill_wav, opt)
-                n_lines = len(chunks)
-                for _, _, y in own:            # after a silence: no context bleeds across chunks
-                    chunks += [np.zeros((info.sr, info.channels), np.float32), y]
                 vocs: list[np.ndarray] = []
                 ev = read_info(enh_got[1]).memmap() if enh_got else None
                 ok = stems.remove_vocals(fill_wav, regions, tmp, opt, log, chunks, vocs, ev)
                 del ev
-                if ok:
-                    own = [(a, b, y - v) for (a, b, y), v in zip(own, vocs[n_lines + 1::2])]
-                    del chunks[n_lines:], vocs[n_lines:]
                 if not ok:
                     log("  --fill me: no gaps, or more than 2 channels (cannot separate): "
                         "gaps left silent")
@@ -593,11 +578,6 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                     for t, why in skips:
                         log(f"  gap at {fmt_t(t)}: the dub's line is not kept ({why})")
             if fill_wav:
-                for a, b in put_own_pitch(fill_wav, own):
-                    log(f"  fill {fmt_t(a / info.sr)}-{fmt_t(b / info.sr)}: no dub beyond the "
-                        f"pause, kept at the reference's own pitch")
-                    report.setdefault("fill_own_pitch", []).append([a / info.sr, b / info.sr])
-                own = []
                 apply_fill_match(fill_wav, matches, info.sr, opt.fade_ms)
                 for m in matches:
                     db = [20 * np.log10(m["gp"]), 20 * np.log10(m["gq"])]
@@ -993,91 +973,6 @@ def fill_regions(pieces: list[dict], n_out: int, sr: int, fade_ms: float,
         else:
             merged.append((a, b))
     return merged
-
-
-def outer_gaps(pieces: list[dict], n_out: int, sr: int) -> list[tuple[int, int]]:
-    """Frames of the gap before the first piece and of the one after the last, when they are
-    long enough to matter to own_pitch_parts."""
-    if not pieces:
-        return []
-    a = min(max(int(round(min(p["start"] for p in pieces) * sr)), 0), n_out)
-    b = min(int(round(max(p["end"] for p in pieces) * sr)), n_out)
-    return [(s, e) for s, e in ((0, a), (b, n_out)) if e - s >= OWN_MIN_S * sr]
-
-
-OWN_PAUSE_DB = 15.0          # a pause: this far under the level around it for FILL_SPLIT_S,
-OWN_SILENT_S = 0.03          # this much of it in real silence...
-OWN_EDGE_S = 0.5             # ...looked for from this far inside the piece next to the gap
-OWN_MIN_S = 0.5              # a shorter part is left as it is
-
-
-def pauses(seg: np.ndarray, sr: int) -> list[tuple[int, int]]:
-    """Frames of the stretches of 100 ms or more where the sound falls 15 dB under its median
-    level with 30 ms or more of silence (-60 dBFS): one sound ends, another starts. (A sound's
-    decay leaves only an instant of real silence; a rest in music seldom gets there.)"""
-    h = max(1, sr // 100)
-    n = len(seg) // h
-    if n == 0:
-        return []
-    m = seg[:n * h].mean(axis=1) if seg.ndim == 2 else seg[:n * h]
-    rms = np.sqrt((m.astype(np.float64).reshape(n, h) ** 2).mean(axis=1))
-    loud = rms[rms >= FILL_SILENCE]
-    if not len(loud):
-        return [(0, n * h)]
-    low = rms < max(FILL_SILENCE, float(np.median(loud)) * 10 ** (-OWN_PAUSE_DB / 20))
-    edges = np.flatnonzero(np.diff(np.r_[False, low, False]))
-    return [(int(i) * h, int(j) * h) for i, j in zip(edges[::2], edges[1::2])
-            if (j - i) * h >= FILL_SPLIT_S * sr
-            and (rms[i:j] < FILL_SILENCE).sum() * h >= OWN_SILENT_S * sr]
-
-
-def own_pitch_parts(ref_wav: str, outer: list[tuple[int, int]]
-                    ) -> list[tuple[int, int, np.ndarray]]:
-    """The parts of the outer gaps that need not follow the dub's pitch: from the pause
-    nearest to the dub outwards (a sound that runs on from the dub keeps its pitch, a logo or
-    credits after it would only sound off). The pause may lie partly or wholly under the dub's
-    edge. (first frame, end, the reference there); a gap without a pause gives none."""
-    info = read_info(ref_wav)
-    x = info.memmap()
-    sr = info.sr
-    edge, ramp = int(OWN_EDGE_S * sr), int(FILL_XFADE_S * sr / 2)
-    tol = sr // 100                        # the blocks the pauses are measured in
-    out = []
-    for a, b in outer:
-        head = a == 0
-        lo, hi = (0, min(b + edge, len(x))) if head else (max(0, a - edge), min(b, len(x)))
-        # only pauses that reach the gap: inside the piece the dub plays
-        runs = [(lo + i, lo + j) for i, j in pauses(np.asarray(x[lo:hi]), sr)]
-        runs = [r for r in runs if (r[0] <= b + tol if head else r[1] >= a - tol)]
-        if not runs:
-            continue
-        # the switch is over where the pause ends, before the next sound
-        s, e = (0, runs[-1][1]) if head else (max(lo, runs[0][1] - ramp), hi)
-        if e - s >= OWN_MIN_S * sr:
-            out.append((s, e, np.array(x[s:e], np.float32)))
-    return out
-
-
-def put_own_pitch(fill_wav: str, parts: list[tuple[int, int, np.ndarray]]
-                  ) -> list[tuple[int, int]]:
-    """Writes own_pitch_parts into fill_wav (in place), cross-faded with what is there at the
-    end of the pause. Returns their frame ranges."""
-    if not parts:
-        return []
-    info = read_info(fill_wav)
-    x = np.memmap(fill_wav, dtype="<f4", mode="r+", offset=info.offset,
-                  shape=(info.frames, info.channels))
-    for a, b, y in parts:
-        n = min(int(FILL_XFADE_S * info.sr / 2), b - a)
-        up = np.linspace(0, 1, n, dtype=np.float32)[:, None]
-        if a == 0:
-            x[a:b - n] = y[:b - a - n]
-            x[b - n:b] = up[::-1] * y[b - a - n:] + up * x[b - n:b]
-        else:
-            x[a:a + n] = up * y[:n] + (1 - up) * x[a:a + n]
-            x[a + n:b] = y[n:]
-    x.flush()
-    return [(a, b) for a, b, _ in parts]
 
 
 FILL_WINDOW_S = 3.0
