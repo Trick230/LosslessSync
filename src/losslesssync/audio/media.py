@@ -258,7 +258,7 @@ def loudness(path: str, stream: AudioStream, intervals: list[tuple[float, float]
     if not sel:
         return None
     # BS.1770 counts a mono track once; played on two speakers it is dual mono
-    dual = ":dual_mono=1" if stream.channels == 1 else ""
+    dual = ":dualmono=1" if stream.channels == 1 else ""
     # the filter goes in a file: one between() per piece can outgrow the command line
     fd, script = tempfile.mkstemp(suffix=".txt")
     with os.fdopen(fd, "w") as f:

@@ -6,7 +6,7 @@ import unittest
 
 import numpy as np
 
-from losslesssync.audio.media import MediaError, encode_args
+from losslesssync.audio.media import MediaError, audio_streams, encode_args, loudness
 from losslesssync.audio.render import render
 from losslesssync.audio.wavio import WavWriter, read_info
 from losslesssync.stretch import signalsmith
@@ -19,6 +19,16 @@ class WavIO(unittest.TestCase):
 
     def tearDown(self):
         self.dir.cleanup()
+
+    def test_loudness_mono_as_two_speakers(self):
+        x = 0.1 * np.random.default_rng(0).standard_normal((48000 * 3, 1)).astype(np.float32)
+        got = []
+        for ch in (1, 2):
+            w = WavWriter(self.path, len(x), ch, 48000)
+            w.write(np.repeat(x, ch, axis=1))
+            w.close()
+            got.append(loudness(self.path, audio_streams(self.path)[0], [(0.0, 3.0)])[0])
+        self.assertAlmostEqual(got[0], got[1], delta=0.11)
 
     def test_round_trip(self):
         x = np.random.default_rng(0).standard_normal((1000, 2)).astype(np.float32)
