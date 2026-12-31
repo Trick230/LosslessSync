@@ -62,8 +62,14 @@ class Helper:
                                   stderr=self.err, env=_env(opt), text=True)
 
     def send(self, line: str):
-        self.p.stdin.write(line + "\n")
-        self.p.stdin.flush()
+        try:
+            self.p.stdin.write(line + "\n")
+            self.p.stdin.flush()
+        except OSError as e:              # it already exited: say why
+            with contextlib.suppress(OSError):
+                self.p.stdin.close()
+            self.wait()
+            raise media.MediaError(f"helper exited early ({e}): {' '.join(self.cmd)}") from e
 
     def expect(self, line: str):
         """Waits for the helper to print this line (raises if it exits first)."""

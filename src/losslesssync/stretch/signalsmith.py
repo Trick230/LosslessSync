@@ -53,11 +53,11 @@ def stretch(in_wav: str, out_wav: str, k: float, chunk: int = 1 << 16,
             "interval_ms": INTERVAL_MS}
 
 
-def pitch_shift(in_wav: str, out_wav: str, ratio: float, started=None):
+def pitch_shift(in_wav: str, out_wav: str, ratio: float, started=None, stretcher=None):
     """in_wav (float WAV) with its pitch shifted by ratio, same length and timing: resampled
     (pitch and speed together), then stretched back to its length. Several dB closer to the
     plain resampling than Rubber Band's shift, which sounded distorted on music; that one only
-    when lls-dsp has no Signalsmith."""
+    when lls-dsp has no Signalsmith. stretcher(in, out, k): instead of stretch."""
     if not available():
         media.pitch_shift_wav(in_wav, out_wav, ratio, started=started)
         return
@@ -66,7 +66,11 @@ def pitch_shift(in_wav: str, out_wav: str, ratio: float, started=None):
     try:
         media.resample_speed(in_wav, fast, 1.0 / ratio, info.sr, started=started)
         # by the lengths, not ratio: lls-dsp writes exactly info.frames
-        stretch(fast, out_wav, info.frames / read_info(fast).frames, started=started)
+        k = info.frames / read_info(fast).frames
+        if stretcher:
+            stretcher(fast, out_wav, k)
+        else:
+            stretch(fast, out_wav, k, started=started)
     finally:
         with contextlib.suppress(OSError):
             os.remove(fast)

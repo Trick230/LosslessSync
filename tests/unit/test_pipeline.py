@@ -67,6 +67,63 @@ class PiecesOfATempoSource(unittest.TestCase):
         self.assertGreater(p["src"].frames, 8 * self.SR)
 
 
+class VoicesStretchedApart(unittest.TestCase):
+    SR = 48000
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.dir, self.said = d.name, []
+        self.opt = pipeline.Options(keep_engine="stems")
+        x = np.random.default_rng(2).normal(0, 0.1, (6 * self.SR, 2)).astype(np.float32)
+        self.wav, self.out = (os.path.join(self.dir, n) for n in ("in.wav", "out.wav"))
+        w = WavWriter(self.wav, len(x), 2, self.SR, 3)
+        w.write(x)
+        w.close()
+
+    def run_it(self, separate):
+        """The stretchers' calls, both replaced by plain resampling."""
+        calls = []
+
+        def plain(name):
+            def stretch(a, b, k, *tol):
+                calls.append((name, os.path.basename(a)))
+                pipeline.media.resample_speed(a, b, k, self.SR)
+            return stretch
+        with mock.patch.object(pipeline.stems, "separate_spans", separate), \
+                mock.patch.object(pipeline.stems, "tell_download"), \
+                mock.patch.object(pipeline.wsola, "stretch", plain("wsola")), \
+                mock.patch.object(pipeline.signalsmith, "stretch", plain("smith")):
+            pipeline.stretcher(self.dir, self.opt, "t", self.said.append)(self.wav, self.out, 1.04)
+        return calls
+
+    def test_each_part_to_its_stretcher(self):
+        def half(chunks, *a, then=None):
+            return then([np.asarray(c) * 0.25 for c in chunks])
+        self.assertEqual(self.run_it(half),
+                         [("wsola", "t_voc.wav"), ("smith", "t_rest.wav")])
+        whole = os.path.join(self.dir, "whole.wav")
+        pipeline.media.resample_speed(self.wav, whole, 1.04, self.SR)
+        a, b = (np.array(read_info(p).memmap()) for p in (whole, self.out))
+        self.assertEqual(len(b), round(6 * self.SR * 1.04))
+        n = min(len(a), len(b))
+        self.assertLess(np.abs(a[:n] - b[:n]).max(), 1e-3)          # the two add back, in time
+        self.assertEqual(sorted(os.listdir(self.dir)), ["in.wav", "out.wav", "whole.wav"])
+
+    def test_failed_separation_stretches_the_whole(self):
+        def fail(*a, then=None):
+            raise RuntimeError("no GPU")
+        self.assertEqual(self.run_it(fail), [("smith", "in.wav")])
+        self.assertIn("no GPU", self.said[0])
+
+    def test_only_with_the_stems_engine(self):
+        with mock.patch.object(pipeline.signalsmith, "available", return_value=True):
+            self.assertTrue(pipeline.splits_voice(self.opt, 2))
+            self.assertFalse(pipeline.splits_voice(self.opt, 6))
+            self.opt.keep_engine = "signalsmith"
+            self.assertFalse(pipeline.splits_voice(self.opt, 2))
+
+
 class FillMatch(unittest.TestCase):
     SR = 48000
 

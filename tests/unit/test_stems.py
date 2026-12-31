@@ -54,6 +54,16 @@ class SeparateSpans(unittest.TestCase):
             stems.tell_download(self.opt, said.append)
         self.assertEqual(len(said), 1)
 
+    def test_dead_helper_says_why(self):
+        """Its pipe raised a plain OSError, which no fallback caught."""
+        with mock.patch.object(stems, "_cmd", return_value=[
+                sys.executable, "-c", "import sys; sys.exit('no soundfile')"]):
+            job = stems.Helper(self.opt, self.dir.name, "h")
+        job.p.wait()
+        with self.assertRaisesRegex(RuntimeError, "no soundfile"):
+            job.send("1.04")
+        job.kill()
+
     def test_split(self):
         for pad in (False, True):
             chunks = []

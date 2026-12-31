@@ -7,6 +7,7 @@ import os
 import shutil
 import tempfile
 import time
+import types
 from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import wait as futures_wait
 from dataclasses import dataclass
@@ -34,7 +35,7 @@ class Options:
     ref_langs: tuple[str, ...] = ("eng", "jpn")
     speed: str = "auto"          # auto | pal | pal24 | ntsc | 1 | <float> | <a/b>
     pitch: str = "auto"          # auto | resample | tempo | keep
-    keep_engine: str = "auto"    # pitch=keep: auto (signalsmith if lls-dsp has it, else
+    keep_engine: str = "auto"    # what stretches: auto (signalsmith if lls-dsp has it, else
                                  # wsola) | signalsmith | wsola | rubberband | stems
     wsola_tol_ms: float = 5.0    # WSOLA search tolerance (bounds the timing error)...
     wsola_max_ms: float = 10.0
@@ -186,6 +187,12 @@ def uses_stems(out_path, opt: Options) -> bool:
     """Whether a sync separates the source (so the separation can start right away)."""
     return bool(out_path and not opt.analyze_only and opt.pitch == "keep"
                 and opt.keep_engine == "stems")
+
+
+def splits_voice(opt: Options, channels: int) -> bool:
+    """Whether whatever is stretched gets its voices and the rest stretched apart, in every
+    pitch mode and in the fill too."""
+    return opt.keep_engine == "stems" and channels <= 2 and signalsmith.available()
 
 
 def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
@@ -364,7 +371,16 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         enh_dub = stems.EnhanceDub(inter_wav, tmp, opt)
         enh.append(enh_dub)
     early = None
-    if (out_path and not opt.analyze_only and stretches
+    if out_path and not opt.analyze_only and restretch and splits_voice(opt, src_st.channels):
+        # with --pitch keep it started before the analysis; here only now is it known to stretch
+        stems.tell_download(opt, log)
+        try:
+            split = stems.start_split(src_path, src_st, tmp, opt, log)
+            if enh is not None:
+                enh.append(types.SimpleNamespace(close=split[0].kill))
+        except (RuntimeError, OSError) as e:
+            log(f"  warning: the voices are not separated ({e})")
+    if (out_path and not opt.analyze_only and stretches and not split
             and (restretch or opt.keep_engine in ("auto", "signalsmith"))
             and signalsmith.available() and bg is not None):
         # k is final here and the stretch needs nothing else: lls-dsp runs beside the cut
@@ -491,16 +507,24 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             rest16 = voc_keep = None
             mask = read_info(inter_wav).mask
             if stretches:
-                try:
-                    inter_wav, rest16, voc_keep = keep_pitch(
-                        src_path, src_st, k, inter16, pieces, tmp, log, report, opt, split, early,
-                        "signalsmith" if restretch else None)
-                except RuntimeError as e:
-                    if not restretch:
-                        raise
-                    # too short or quiet to line up, or lls-dsp failed: the stretch the
-                    # analysis used is complete and already in place
-                    log(f"  warning: Signalsmith stretch not used ({e}); keeping Rubber Band's")
+                kinds = ([None] if not restretch else
+                         ["stems", "signalsmith"] if split else ["signalsmith"])
+                for kind in kinds:
+                    try:
+                        inter_wav, rest16, voc_keep = keep_pitch(
+                            src_path, src_st, k, inter16, pieces, tmp, log, report, opt, split,
+                            early, kind)
+                        break
+                    except (RuntimeError, OSError) as e:
+                        if not restretch:
+                            raise
+                        # too short or quiet to line up, or a tool failed: the stretch the
+                        # analysis used is complete and already in place
+                        log(f"  warning: {kind} stretch not used ({e}); " + (
+                            "stretching the whole mix" if kind == "stems" else
+                            "keeping Rubber Band's"))
+                        if kind == "stems" and split:
+                            split[0].kill()
             info = read_info(inter_wav)
             info.mask = info.mask or mask     # lls-dsp writes no channel layout
         except BaseException:
@@ -524,7 +548,9 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 log(f"  fill: the reference's pitch shifted x{fill_pitch:.5f} "
                     f"({(fill_pitch - 1) * 100:+.2f}%) to match the synced track")
                 report["fill_pitch"] = fill_pitch
-            enh_got = enh_result(enh_ref, info, log) if regions else None
+            # the enhance copy's pitch was shifted whole: not for a fill that keeps the voices
+            apart = opt.fill == "ref" and fill_pitch != 1.0 and splits_voice(opt, info.channels)
+            enh_got = enh_result(enh_ref, info, log) if regions and not apart else None
             outer = outer_gaps(out_pieces, n_out, info.sr) if fill_pitch != 1.0 else []
             own: list[tuple[int, int, np.ndarray]] = []
             if enh_got:
@@ -539,7 +565,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 media.decode_to_wav(ref_path, ref_st, fill_wav, info.channels, info.sr)
                 own = own_pitch_parts(fill_wav, outer)
                 if fill_pitch != 1.0 and regions:
-                    pitch_regions(fill_wav, regions, fill_pitch, tmp, opt.keep_temp)
+                    pitch_regions(fill_wav, regions, fill_pitch, tmp, opt.keep_temp,
+                                  stretcher(tmp, opt, "fill_pitch", log) if apart else None)
             matches = fill_match(out_pieces, n_out, info, fill_wav, gain, opt.fade_ms)
             if opt.fill == "me":
                 # the dub's and the reference's vocals around cut lines go in the same job
@@ -633,17 +660,23 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             out16 = media.decode_mono(out_wav, out_st, ANA_SR)
             ref_rest16 = None
             if opt.verify_deep and rest16 is not None:
-                got = ref_sep.result() if ref_sep else None
-                if got:
-                    log("  the reference's vocals were separated while the source was stretched")
-                    raw, voc = got
-                else:
-                    log("separating the reference's vocals for verify...")
-                    raw, voc = stems.separate_vocals(ref_path, ref_st, tmp, opt, "ref_sep")
-                ref_rest16 = (media.decode_mono(raw, media.audio_streams(raw)[0], ANA_SR)
-                              - media.decode_mono(voc, media.audio_streams(voc)[0], ANA_SR))
+                try:
+                    got = ref_sep.result() if ref_sep else None
+                    if got:
+                        log("  the reference's vocals were separated while the source was "
+                            "stretched")
+                        raw, voc = got
+                    else:
+                        log("separating the reference's vocals for verify...")
+                        raw, voc = stems.separate_vocals(ref_path, ref_st, tmp, opt, "ref_sep")
+                    ref_rest16 = (media.decode_mono(raw, media.audio_streams(raw)[0], ANA_SR)
+                                  - media.decode_mono(voc, media.audio_streams(voc)[0], ANA_SR))
+                except (RuntimeError, OSError) as e:
+                    if opt.pitch == "keep":
+                        raise
+                    log(f"  warning: --verify-deep skipped ({e})")
             elif opt.verify_deep:
-                log("  --verify-deep needs --pitch keep with --keep-engine stems: skipped")
+                log("  --verify-deep needs the source stretched with --keep-engine stems: skipped")
             report["verify"] = verify(ref16, out16, out_pieces, rest16=rest16,
                                       ref_rest16=ref_rest16)
             del rest16, ref_rest16
@@ -711,10 +744,65 @@ def _peak_dbfs(info) -> float:
     return 20 * float(np.log10(peak)) if peak > 0 else -200.0
 
 
+def stretcher(tmp, opt, name, log):
+    """stretch(in, out, k) with the voices through WSOLA and the rest through Signalsmith;
+    the whole mix through Signalsmith when that fails."""
+    def stretch(in_wav, out_wav, k):
+        try:
+            stretch_apart(in_wav, out_wav, k, tmp, opt, name, log)
+        except (RuntimeError, OSError) as e:
+            log(f"  warning: {name}: voices not stretched apart ({e}); stretching the whole mix")
+            signalsmith.stretch(in_wav, out_wav, k)
+    return stretch
+
+
+def stretch_apart(in_wav, out_wav, k, tmp, opt, name, log):
+    """in_wav stretched by k into out_wav, its voices with WSOLA and the rest with
+    Signalsmith; the voices exactly in time, the rest within Signalsmith's ~1.5 ms."""
+    info = read_info(in_wav)
+    voc, voc_k, voc_r, rest, rest_k = (os.path.join(tmp, f"{name}_{s}.wav")
+                                       for s in ("voc", "voc_k", "voc_r", "rest", "rest_k"))
+
+    def write(views):
+        v, x = views[0], info.memmap()
+        for path, f in ((voc, lambda a, b: v[a:b]), (rest, lambda a, b: x[a:b] - v[a:b])):
+            w = wavio.WavWriter(path, info.frames, info.channels, info.sr, info.mask)
+            for a in range(0, info.frames, 1 << 20):
+                w.write(f(a, min(info.frames, a + (1 << 20))))
+            w.close()
+
+    stems.tell_download(opt, log)
+    try:
+        x = info.memmap()
+        stems.separate_spans([x], info.sr, info.mask, tmp, opt, name + "_apart", then=write)
+        del x
+        wsola.stretch(voc, voc_k, k, opt.wsola_tol_ms, opt.wsola_max_ms)
+        signalsmith.stretch(rest, rest_k, k)
+        # WSOLA runs up to its tolerance early (k > 1) or late on voices: measured against
+        # the same voices resampled, which are exactly in time
+        media.resample_speed(voc, voc_r, k, info.sr)
+        a16, b16 = (media.decode_mono(p, media.audio_streams(p)[0], ANA_SR) for p in (voc_r, voc_k))
+        lim = (opt.wsola_max_ms + 5) / 1000
+        end = min(len(a16), len(b16)) / ANA_SR - 3.1
+        got = [m[0] for m in (segments.fine_measure(a16, b16, t, 0.0, 3.0, max_lag=lim)
+                              for t in np.arange(0.1, end, min(1.0, max(end / 10, 0.1))))
+               if m is not None and abs(m[0]) < lim]
+        lat = float(np.median(got)) if len(got) >= 3 else 0.0
+        stems.mix(rest_k, [(voc_k, int(round(lat * info.sr)))], out_wav, int(round(info.frames * k)))
+        log(f"  {name}: voices WSOLA (moved {lat * 1000:+.1f} ms, {len(got)} windows), "
+            f"rest Signalsmith")
+    finally:
+        if not opt.keep_temp:
+            for p in (voc, voc_k, voc_r, rest, rest_k):
+                with contextlib.suppress(OSError):
+                    os.remove(p)
+
+
 def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[dict]:
     """Render pieces for the parts at their own speed (respeed.find), each from its own WAV
     of the source corrected by k in the main mode, then resampled by speed. A stretch is
-    Signalsmith's (Rubber Band's if chosen, or without it), its latency measured against
+    Signalsmith's (Rubber Band's if chosen, or without it; with the stems engine the voices
+    are WSOLA's), its latency measured against
     the piece in the main mode, what the analysis saw. In the tempo mode that piece is a
     finished stretch too, used when Signalsmith fails or cannot be measured."""
     out = []
@@ -732,7 +820,10 @@ def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[
             raw = os.path.join(tmp, f"piece{i}_raw.wav")
             media.make_piece(src_path, src_st, n0, n1, 1.0, c, "resample", raw)
             try:
-                signalsmith.stretch(raw, wav, k)
+                if splits_voice(opt, src_st.channels):
+                    stretcher(tmp, opt, f"piece{i}", log)(raw, wav, k)
+                else:
+                    signalsmith.stretch(raw, wav, k)
             except RuntimeError as e:
                 if not tempo:
                     raise
@@ -830,7 +921,7 @@ def stretch_latency(inter16, x16, step=5.0):
 
 
 def pitch_regions(wav: str, regions: list[tuple[int, int]], ratio: float, tmp: str,
-                  keep_temp: bool, pad_s: float = 1.0):
+                  keep_temp: bool, stretch=None, pad_s: float = 1.0):
     """Shifts the pitch of wav (in place) over regions only, each cut out with pad_s around
     it (the shifter's warm-up and the seams between regions land in the padding)."""
     info = read_info(wav)
@@ -843,7 +934,7 @@ def pitch_regions(wav: str, regions: list[tuple[int, int]], ratio: float, tmp: s
     for a, b in spans:
         w.write(x[a:b])
     w.close()
-    signalsmith.pitch_shift(raw, shifted, ratio)
+    signalsmith.pitch_shift(raw, shifted, ratio, stretcher=stretch)
     y = read_info(shifted).memmap()
     pos = 0
     for (a, b), (sa, sb) in zip(regions, spans):

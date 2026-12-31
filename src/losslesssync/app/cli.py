@@ -164,7 +164,7 @@ def use_saved(args, out_ext: str) -> None:
         args.bit_depth = None
     said = [f"{k.replace('_', '-')} {v}" for k, v in args.saved.items()
             if getattr(args, k, None) == v and v != PLAIN.get(k)
-            and (args.pitch == "keep" or k not in ("keep_engine", "verify_deep"))]
+            and (args.pitch != "resample" or k not in ("keep_engine", "verify_deep"))]
     if said:
         print(f"saved options ({CMD} config): {', '.join(said)}")
 
@@ -380,11 +380,13 @@ def add_common(s):
                    help="auto | pal (25 from 23.976) | pal24 | ntsc | 1 | ratio like 1001/960")
     g.add_argument("--keep-engine", default="auto",
                    choices=["auto", "signalsmith", "wsola", "rubberband", "stems"],
-                   help="stretcher for --pitch keep: signalsmith (Signalsmith Stretch on the "
+                   help="stretcher when the pitch is kept: signalsmith (Signalsmith Stretch on the "
                         "whole mix, through lls-dsp), wsola (no phase-vocoder smearing, "
                         "timing error bounded by --wsola-tol-ms), rubberband (R3), or stems "
                         "(vocals separated and stretched with WSOLA, the rest with Signalsmith "
-                        "Stretch; needs the helper Python and a GPU). auto (default): "
+                        "Stretch, also for parts at another speed, --pitch auto on a "
+                        "pitch-corrected source and --fill ref; needs the helper Python and a "
+                        "GPU). auto (default): "
                         "signalsmith when lls-dsp has it, else wsola")
     g.add_argument("--verify-deep", action=argparse.BooleanOptionalAction, default=False,
                    help="stems: also separate the reference's vocals, so verify measures "
