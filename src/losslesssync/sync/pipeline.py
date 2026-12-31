@@ -355,15 +355,18 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             k *= 1 + slope
             continue
         break
+    # a stretched source is analysed on Rubber Band's stretch, which keeps cuts and mutes sharp,
+    # and rendered from Signalsmith's, which sounds cleaner
+    restretch = mode == "tempo" and abs(k - 1) > 1e-4 and signalsmith.available()
+    stretches = restretch or (opt.pitch == "keep" and abs(k - 1) > 1e-4)
     enh_dub = None
-    if enh_ref and not split and stems.EnhanceDub.possible() and not (
-            opt.pitch == "keep" and abs(k - 1) > 1e-4):      # that one renders a stretch
+    if enh_ref and not split and stems.EnhanceDub.possible() and not stretches:
         enh_dub = stems.EnhanceDub(inter_wav, tmp, opt)
         enh.append(enh_dub)
     early = None
-    if (out_path and not opt.analyze_only and opt.pitch == "keep" and abs(k - 1) > 1e-4
-            and opt.keep_engine in ("auto", "signalsmith") and signalsmith.available()
-            and bg is not None):
+    if (out_path and not opt.analyze_only and stretches
+            and (restretch or opt.keep_engine in ("auto", "signalsmith"))
+            and signalsmith.available() and bg is not None):
         # k is final here and the stretch needs nothing else: lls-dsp runs beside the cut
         # points instead of after them
         log("time-stretching source keeping its pitch (Signalsmith Stretch, in the background)...")
@@ -486,10 +489,20 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         pool.shutdown(wait=False)
         try:
             rest16 = voc_keep = None
-            if opt.pitch == "keep" and abs(k - 1) > 1e-4:
-                inter_wav, rest16, voc_keep = keep_pitch(src_path, src_st, k, inter16, pieces,
-                                                         tmp, log, report, opt, split, early)
+            mask = read_info(inter_wav).mask
+            if stretches:
+                try:
+                    inter_wav, rest16, voc_keep = keep_pitch(
+                        src_path, src_st, k, inter16, pieces, tmp, log, report, opt, split, early,
+                        "signalsmith" if restretch else None)
+                except RuntimeError as e:
+                    if not restretch:
+                        raise
+                    # too short or quiet to line up, or lls-dsp failed: the stretch the
+                    # analysis used is complete and already in place
+                    log(f"  warning: Signalsmith stretch not used ({e}); keeping Rubber Band's")
             info = read_info(inter_wav)
+            info.mask = info.mask or mask     # lls-dsp writes no channel layout
         except BaseException:
             if ref_loud:                  # do not leave its ffmpeg running behind the error
                 futures_wait([ref_loud])
@@ -700,10 +713,14 @@ def _peak_dbfs(info) -> float:
 
 def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[dict]:
     """Render pieces for the parts at their own speed (respeed.find), each from its own WAV
-    of the source corrected by k in the main mode, then resampled by speed (in keep mode
-    with Rubber Band, its latency measured against the resampled piece)."""
+    of the source corrected by k in the main mode, then resampled by speed. A stretch is
+    Signalsmith's (Rubber Band's if chosen, or without it), its latency measured against
+    the piece in the main mode, what the analysis saw. In the tempo mode that piece is a
+    finished stretch too, used when Signalsmith fails or cannot be measured."""
     out = []
     keep = opt.pitch == "keep" and abs(k - 1) > 1e-4
+    tempo = mode == "tempo" and abs(k - 1) > 1e-4
+    smith = (tempo or (keep and opt.keep_engine != "rubberband")) and signalsmith.available()
     sr = src_st.sample_rate
     for i, x in enumerate(extra):
         c = x["speed"]
@@ -711,14 +728,27 @@ def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[
         ib = x["src_start"] + (x["ref_end"] - x["ref_start"]) / c + 1.0
         n0, n1 = max(0, int(np.floor(ia / k * sr))), int(np.ceil(ib / k * sr))
         wav = os.path.join(tmp, f"piece{i}.wav")
-        media.make_piece(src_path, src_st, n0, n1, k, c, "keep" if keep else mode, wav)
+        if smith:
+            raw = os.path.join(tmp, f"piece{i}_raw.wav")
+            media.make_piece(src_path, src_st, n0, n1, 1.0, c, "resample", raw)
+            try:
+                signalsmith.stretch(raw, wav, k)
+            except RuntimeError as e:
+                if not tempo:
+                    raise
+                log(f"  warning: piece {i}: {e}; using Rubber Band's stretch")
+                smith = False
+            if not opt.keep_temp:
+                os.remove(raw)
+        if not smith:
+            media.make_piece(src_path, src_st, n0, n1, k, c, "keep" if keep else mode, wav)
         pi = read_info(wav)
         if pi.sr != info.sr or pi.channels != info.channels:
             raise media.MediaError(f"piece {i}: layout {pi.channels}ch/{pi.sr} Hz differs")
         lat = 0.0
-        if keep:
+        if keep or smith:
             res_wav = os.path.join(tmp, f"piece{i}_res.wav")
-            media.make_piece(src_path, src_st, n0, n1, k, c, "resample", res_wav)
+            media.make_piece(src_path, src_st, n0, n1, k, c, mode, res_wav)
             a16 = media.decode_mono(res_wav, media.audio_streams(res_wav)[0], ANA_SR)
             b16 = media.decode_mono(wav, media.audio_streams(wav)[0], ANA_SR)
             ts = np.arange(1.0, min(len(a16), len(b16)) / ANA_SR - 4.0, 1.0)
@@ -726,6 +756,9 @@ def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[
                                   for t in ts) if r is not None]
             if len(got) >= 3:
                 lat = float(np.median(got))
+            elif tempo:
+                log(f"  piece {i}: too short to line up Signalsmith's stretch, using Rubber Band's")
+                wav, pi = res_wav, read_info(res_wav)
             else:
                 log(f"  piece {i}: stretch latency not measurable, taken as 0")
         # its sample 0 is the corrected source at n0 / sr * k; ref = offset + that * c
@@ -1129,15 +1162,15 @@ def signalsmith_keep(src_path, src_st, k, tmp, opt):
 
 
 def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, split=None,
-               early=None):
+               early=None, engine_kind=None):
     """Stretch the source to the film timing keeping its pitch (opt.keep_engine) and
-    shift the pieces by the stretcher's latency, measured against the resampled source.
+    shift the pieces by the stretcher's latency, measured against inter16.
     Returns the stretched WAV and, with stems, the analysis copy of everything but the
     vocals in its timing (for verify), else None. early: signalsmith_keep already running
-    (started once k was final)."""
+    (started once k was final). engine_kind: instead of opt.keep_engine."""
     rest16 = voc_out = None
     keep_wav = os.path.join(tmp, "keep.wav")
-    kind = opt.keep_engine
+    kind = engine_kind or opt.keep_engine
     if kind == "auto":
         kind = "signalsmith" if signalsmith.available() else "wsola"
     if early is not None:
@@ -1210,7 +1243,8 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
     report["keep_pitch"] = {**engine, "latency_ms": lat * 1000,
                             "windows": len(off), "median_dev_ms": float(np.median(dev)),
                             "p95_dev_ms": float(np.percentile(dev, 95)), "drift_ppm": slope * 1e6}
-    report["stretch_mode"] = "keep"
+    if opt.pitch == "keep":
+        report["stretch_mode"] = "keep"
     for p in pieces:
         p["offset"] += lat
     return keep_wav, rest16, voc_out

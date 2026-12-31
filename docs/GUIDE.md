@@ -178,7 +178,7 @@ when `lls setup --stems` was not run. A switch at the top picks one episode or a
 rows of the files: Reference and Dub (a path box you can type or paste into, and Browse...) and
 Output (the format, FLAC or WAV, and the path box, empty = next to the dub). Then the options:
 Pitch, Restore or Keep; the engine beside it, shown only when the pitch is kept (voice separation
-(stems, the default), Signalsmith, WSOLA or Rubber Band); the missing parts: the reference's music
+(stems, the default), Signalsmith or WSOLA); the missing parts: the reference's music
 and effects (the default), the reference's audio with dialogue, or silence; loudness matching;
 and enhancing the dub's sound (`--enhance`).
 **Advanced** opens the rest; while it is closed, what is changed there is listed beside it. It has
@@ -332,9 +332,10 @@ for nothing, so it does not redo finished episodes either.
    at relative speeds from x0.75 to x1.34 against the source the neighbours leave unused;
    a match gets its own speed (refined with GCC-PHAT) and its own sped-up copy of the source.
 9. **Render.** Pieces are copied from the speed-corrected source at their offsets, with fades
-   at gaps. The result is then measured against the reference and encoded. With
-   `--pitch keep` and Signalsmith, the time-stretch starts in the background as soon as the
-   speed is final, so it runs while the cut points are placed.
+   at gaps. The result is then measured against the reference and encoded. A
+   source whose pitch was already corrected is analysed on Rubber Band's stretch and rendered
+   from Signalsmith's. With Signalsmith the time-stretch starts in the background as soon as
+   the speed is final, so it runs while the cut points are placed.
 
 ## Output and report
 

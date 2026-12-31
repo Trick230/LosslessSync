@@ -2,7 +2,7 @@
 
 usage: python tools/check.py CASE_DIR  (expects truth.json, report.json, ideal.wav, out.flac)
 exit code 0 when cut points are within 3 ms and timing error is under 0.1 ms
-(tempo variant: time-stretching is not sample-exact, so 150 ms / median 0.5 ms / max 5 ms).
+(tempo variant: time-stretching is not sample-exact, so 150 ms / median 0.5 ms / p95 3 ms / max 8 ms).
 """
 from __future__ import annotations
 
@@ -54,7 +54,10 @@ def main():
     e = np.array(errs)
     print(f"timing vs ideal: {len(e)} windows, median {np.median(e):.4f} ms, max {e.max():.4f} ms")
     if tempo:
-        ok &= len(e) > 0 and np.median(e) < 0.5 and e.max() < 5.0
+        # the source was stretched by Rubber Band and is rendered by Signalsmith, whose
+        # jitters do not cancel, so a lone window may stray further
+        ok &= len(e) > 0 and np.median(e) < 0.5 and e.max() < 8.0
+        ok &= len(e) > 0 and np.percentile(e, 95) < 3.0
     else:
         ok &= len(e) > 0 and e.max() < 0.1
     print("PASS" if ok else "FAIL")

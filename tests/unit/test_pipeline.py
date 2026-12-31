@@ -1,6 +1,7 @@
 """Loudness, fill matching and --enhance."""
 import json
 import os
+import shutil
 import tempfile
 import threading
 import unittest
@@ -34,6 +35,36 @@ class Loudness(unittest.TestCase):
             pipeline.match_loudness(loud, "x.wav", info, [], [], "flac", lambda m: None, report)
         self.assertIs(report["loudness"]["capped"], True)
         json.dumps(report)
+
+
+class PiecesOfATempoSource(unittest.TestCase):
+    """A part at its own speed, in a source whose pitch was already corrected."""
+    SR = 48000
+
+    def piece(self, dur, **patch):
+        d = tempfile.mkdtemp()
+        src = os.path.join(d, "s.wav")
+        rng = np.random.default_rng(1)
+        x = np.repeat(rng.normal(0, 0.1, (int((dur + 4) * self.SR), 1)), 2, 1).astype(np.float32)
+        w = WavWriter(src, len(x), 2, self.SR, 3)
+        w.write(x)
+        w.close()
+        opt = mock.Mock(pitch="auto", keep_engine="auto", keep_temp=False)
+        extra = [{"speed": 1.08, "src_start": 1.5, "src_offset": 0.0, "offset": 0.0,
+                  "ref_start": 10.0, "ref_end": 10.0 + dur}]
+        with mock.patch.object(pipeline.signalsmith, "available", return_value=True), \
+                mock.patch.object(pipeline.signalsmith, "stretch", **patch):
+            return pipeline.extra_pieces(src, pipeline.media.audio_streams(src)[0], 25 / 24, extra,
+                                         "tempo", opt, d, read_info(src), lambda m: None)[0]
+
+    def test_too_short_to_measure_uses_the_analysis_stretch(self):
+        p = self.piece(3.0, side_effect=lambda a, b, k: shutil.copy(a, b))
+        self.assertTrue(p["src"].path.endswith("_res.wav"))
+
+    def test_failed_signalsmith_uses_rubber_band(self):
+        p = self.piece(8.0, side_effect=RuntimeError("no"))
+        self.assertTrue(p["src"].path.endswith("piece0.wav"))
+        self.assertGreater(p["src"].frames, 8 * self.SR)
 
 
 class FillMatch(unittest.TestCase):
