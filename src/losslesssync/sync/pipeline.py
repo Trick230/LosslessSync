@@ -36,7 +36,7 @@ class Options:
     speed: str = "auto"          # auto | pal | pal24 | ntsc | 1 | <float> | <a/b>
     pitch: str = "auto"          # auto | resample | tempo | keep
     keep_engine: str = "auto"    # what stretches: auto (signalsmith if lls-dsp has it, else
-                                 # wsola) | signalsmith | wsola | rubberband | stems
+                                 # wsola) | signalsmith | wsola | stems
     wsola_tol_ms: float = 5.0    # WSOLA search tolerance (bounds the timing error)...
     wsola_max_ms: float = 10.0
     ext_python: str = ""          # Python with audio-separator and python-stretch (stems)
@@ -825,14 +825,14 @@ def stretch_apart(in_wav, out_wav, k, tmp, opt, name, log):
 def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[dict]:
     """Render pieces for the parts at their own speed (respeed.find), each from its own WAV
     of the source corrected by k in the main mode, then resampled by speed. A stretch is
-    Signalsmith's (Rubber Band's if chosen, or without it; with the stems engine the voices
+    Signalsmith's (Rubber Band's without it; with the stems engine the voices
     are WSOLA's), its latency measured against
     the piece in the main mode, what the analysis saw. In the tempo mode that piece is a
     finished stretch too, used when Signalsmith fails or cannot be measured."""
     out = []
     keep = opt.pitch == "keep" and abs(k - 1) > 1e-4
     tempo = mode == "tempo" and abs(k - 1) > 1e-4
-    smith = (tempo or (keep and opt.keep_engine != "rubberband")) and signalsmith.available()
+    smith = (tempo or keep) and signalsmith.available()
     sr = src_st.sample_rate
     for i, x in enumerate(extra):
         c = x["speed"]
@@ -1336,7 +1336,7 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
     elif kind == "signalsmith":
         log("time-stretching source keeping its pitch (Signalsmith Stretch)...")
         engine, keep16 = signalsmith_keep(src_path, src_st, k, tmp, opt)
-    elif kind == "wsola":
+    else:
         log(f"time-stretching source keeping its pitch (WSOLA, +-{opt.wsola_tol_ms:g} ms, "
             f"up to +-{opt.wsola_max_ms:g} ms)...")
         raw_wav = os.path.join(tmp, "raw.wav")
@@ -1345,10 +1345,6 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
         if not opt.keep_temp:
             os.remove(raw_wav)
         keep16 = media.decode_mono(keep_wav, media.audio_streams(keep_wav)[0], ANA_SR)
-    else:
-        log("time-stretching source keeping its pitch (Rubber Band R3)...")
-        engine = {"engine": "rubberband R3"}
-        keep16 = media.make_intermediate(src_path, src_st, k, "keep", keep_wav, ANA_SR)
     lat, t, off = stretch_latency(inter16, keep16)
     dev = np.abs(off - lat) * 1000
     slope = float(np.polyfit(t, off, 1)[0]) if len(t) > 2 else 0.0

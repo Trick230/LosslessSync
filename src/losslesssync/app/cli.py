@@ -379,10 +379,10 @@ def add_common(s):
     g.add_argument("--speed", default="auto",
                    help="auto | pal (25 from 23.976) | pal24 | ntsc | 1 | ratio like 1001/960")
     g.add_argument("--keep-engine", default="auto",
-                   choices=["auto", "signalsmith", "wsola", "rubberband", "stems"],
+                   choices=["auto", "signalsmith", "wsola", "stems"],
                    help="stretcher when the pitch is kept: signalsmith (Signalsmith Stretch on the "
                         "whole mix, through lls-dsp), wsola (no phase-vocoder smearing, "
-                        "timing error bounded by --wsola-tol-ms), rubberband (R3), or stems "
+                        "timing error bounded by --wsola-tol-ms), or stems "
                         "(vocals separated and stretched with WSOLA, the rest with Signalsmith "
                         "Stretch, also for parts at another speed, --pitch auto on a "
                         "pitch-corrected source and --fill ref; needs the helper Python and a "
