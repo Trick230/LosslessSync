@@ -6,6 +6,7 @@ pipeline step by step, the report and the test suite.
 - [Setup details](#setup-details)
 - [Servers and clouds](#servers-and-clouds)
 - [Command line](#command-line)
+- [Graphical interface](#graphical-interface)
 - [Batch mode](#batch-mode)
 - [Options](#options)
 - [How it works](#how-it-works)
@@ -25,7 +26,7 @@ Intel; its ffmpeg is built by this repository's CI).
 
 - Optional, `lls setup --stems`: a second Python (3.11) with torch for this machine's GPU,
   `audio-separator` and `python-stretch` in `.lls/<platform>/venv-sep`, plus the separation
-  model in `.lls/models` (3-5 GB), for `--keep-engine stems`. The torch build follows the GPU:
+  model in `.lls/models` (3-5 GB), for `--keep-engine stems`, `--fill me`, `--enhance` and `--verify-deep`. The torch build follows the GPU:
   NVIDIA (CUDA), AMD (ROCm: Linux, or AMD's Windows wheels for Radeon RX 6000/7000/9000 and
   Ryzen AI iGPUs), Intel Arc and Core Ultra iGPUs (XPU), Apple Silicon's GPU (MPS; macOS 14
   or later). Intel Macs cannot separate here (there is no torch for them). Without one of these the
@@ -158,6 +159,28 @@ The same on Windows (`lls`, from the folder), Linux and macOS (`./lls`), and all
 | `lls worker DIR` | separates the voices for other machines ([The GPU on another machine](#the-gpu-on-another-machine)) |
 | `lls rclone ...` | any rclone command; `lls rclone config` adds a storage ([Files in a storage](#files-in-a-storage)) |
 
+What one episode prints:
+
+```console
+$ lls sync --ref episode.mkv --src tv.ts -o dub.flac
+  reference: flac 6ch 48000 Hz lang=eng dur=7.0 min
+  source   : mp2 2ch 48000 Hz lang=por dur=7.7 min
+  speed refined to x1.0427083 (exact ratio)
+  pitch: speed-up with pitch shift -> resample
+  speed x1.0427083 (1001/960), mode resample, coverage 94.3%
+  #  ref start    ref end      src start    src end      offset(ms)  method
+  0  0:00:00.000  0:02:30.000  0:00:07.682  0:02:31.538   -8010.467  phat
+  1  0:02:30.000  0:04:10.001  0:03:43.466  0:05:19.372  -83010.442  phat
+  2  0:04:14.001  0:06:39.999  0:05:19.372  0:07:39.389  -79010.445  phat
+  gap 0:04:10.001 - 0:04:14.001 (4.00 s, no source)
+  76/76 windows measured: median 0.027 ms, p95 0.029 ms, 100.0% within 1 ms
+  encoding flac -> dub.flac
+done in 18 s
+```
+
+Abridged output on the synthetic PAL test case: a 25 fps broadcast with an ad break and a cut
+scene, found and synced automatically.
+
 **Saved options** are the window's own (`.lls/ui-settings.txt`): `sync` and `batch` start from them and
 say so, and an option on the command line wins. Without the file both start the same: the defaults of
 the [Options](#options) table. Close the window before changing them here: it saves its own over them.
@@ -282,7 +305,7 @@ for nothing, so it does not redo finished episodes either.
 | `--src-track` | auto | Source audio track, the same way |
 | `--speed` | `auto` | `auto`, `pal`, `1`, or a ratio such as `1001/960`: a starting point refined from the audio; detection takes over when the audio does not follow it |
 | `--pitch` | `auto` | `auto`, `resample`, `tempo` or `keep` (cut on the resampled source, render it time-stretched so the original PAL pitch is kept on the film timing) |
-| `--keep-engine` | `stems` after `lls setup --stems`, else `signalsmith` | stretcher when the pitch is kept (`auto`: `signalsmith` when lls-dsp has it, else `wsola`): `signalsmith` (Signalsmith Stretch on the whole mix, through lls-dsp; the least added roughness in `tools/ground_truth.py`), `wsola` (built in; no phase-vocoder smearing, timing error bounded by `--wsola-max-ms`) `rubberband` (R3), or `stems`: the vocals are separated (RoFormer, GPU) and stretched with WSOLA, the rest with Signalsmith Stretch, then summed; the two always add back to the source. `stems` also applies to parts at another speed, to `--pitch auto` on a source whose pitch was already corrected and to `--fill ref` when the reference's pitch has to be shifted; there, if the separation fails, the whole mix goes through Signalsmith |
+| `--keep-engine` | `stems` after `lls setup --stems`, else `signalsmith` | stretcher when the pitch is kept (`auto`: `signalsmith` when lls-dsp has it, else `wsola`): `signalsmith` (Signalsmith Stretch on the whole mix, through lls-dsp; the least added roughness in `tools/ground_truth.py`), `wsola` (built in; no phase-vocoder smearing, timing error bounded by `--wsola-max-ms`), or `stems`: the vocals are separated (RoFormer, GPU) and stretched with WSOLA, the rest with Signalsmith Stretch, then summed; the two always add back to the source. `stems` also applies to parts at another speed, to `--pitch auto` on a source whose pitch was already corrected and to `--fill ref` when the reference's pitch has to be shifted; there, if the separation fails, the whole mix goes through Signalsmith |
 | `--ext-python` | `$LOSSLESSSYNC_EXT_PYTHON`, else `.lls/<platform>/venv-sep`, else this Python | Python with `audio-separator` and `python-stretch`, for `stems` |
 | `--sep-model` | `melband_roformer_inst_v1e_plus.ckpt` | Separation model for `stems`: one that returns the vocals, or the music and effects |
 | `--vocal-engine` | `wsola` | `stems`: stretcher for the vocals, `wsola` or `psola` (`lls-dsp psola`: repeats or drops whole pitch periods; lower latency, but a worse p95 sync error on the test episode) |
@@ -294,7 +317,9 @@ for nothing, so it does not redo finished episodes either.
 | `--wsola-max-ms` | `10` | WSOLA widens its search up to this only for a clearly better splice (fewer artefacts; set it equal to `--wsola-tol-ms` for a hard bound) |
 | `--no-match-loudness` | off | Keep the source's level. By default one constant gain gives the synced track the reference's integrated loudness (EBU R128, measured over the synced parts only); no compression or limiting, and capped so the peaks stay below -0.1 dBFS (-1 dBFS for lossy codecs) |
 | `--verify-deep` | off | `stems`: also separate the reference's vocals, so the check after rendering can measure windows where both dialogues hide the shared sound (S01E01: 184 instead of 171 of 251 windows); about a minute more on the GPU, nothing extra with `--enhance` on a mono or stereo source |
-| `--fill` | `me` after `lls setup --stems`, else `silence` | What fills gaps: `silence`, `ref` (the reference), or `me` (the reference with its vocals separated out around the gaps; needs the separation model, falls back to silence). The fill cross-fades under the pieces' edge fades |
+| `--enhance` | off | Bring a TV dub's sound closer to the reference's: an EQ against the TV chain, the highs it cut, and its compression undone on the music and effects; the voices keep their timbre. Separates both tracks (about a minute of GPU per episode), each part shrinking to nothing where the reference does not support it |
+| `--separate-at` | | Separate the voices on another machine ([The GPU on another machine](#the-gpu-on-another-machine)) |
+| `--fill` | `me` after `lls setup --stems`, else `silence` | What fills gaps: `silence`, `ref` (the reference), or `me` (the reference with its vocals separated out around the gaps; needs the separation model, falls back to silence). When the dub keeps its own pitch the fill is shifted to it, except at the start or the end past a pause, where nothing of the dub is near: there it keeps the reference's own. The fill cross-fades under the pieces' edge fades |
 | `--fade-ms` | `300` | Fade at the edges of gaps |
 | `--fade-opening` | off | Also fade into the opening titles |
 | `--bit-depth` | `24` | `16`, `24` or `32f` for FLAC and WAV (16 gets triangular dither; `32f`, float, is WAV only and refused for FLAC) |
@@ -327,14 +352,17 @@ for nothing, so it does not redo finished episodes either.
    changes. Where the source runs on across a cut, the edit is located in the source itself.
 7. **Songs with other voices.** A title or credits song sung again over the same backing has
    no short chunk in common, so holes of 40 s or more are matched as one piece, by the onsets
-   of the backing. Another song, or one whose bar is in doubt, stays a gap.
+   of the backing. A match runs on to the quiet both tracks share, so the song keeps its end.
+   Another song, or one whose bar is in doubt, stays a gap.
 8. **Parts at another speed.** Holes of 4 s or more left in the reference are searched again
    at relative speeds from x0.75 to x1.34 against the source the neighbours leave unused;
    a match gets its own speed (refined with GCC-PHAT) and its own sped-up copy of the source.
 9. **Render.** Pieces are copied from the speed-corrected source at their offsets, with fades
    at gaps. The result is then measured against the reference and encoded. A
    source whose pitch was already corrected is analysed on Rubber Band's stretch and rendered
-   from Signalsmith's. With Signalsmith the time-stretch starts in the background as soon as
+   from Signalsmith's. With the `stems` engine every stretch, here and in step 8, is WSOLA for
+   the voices and Signalsmith for the rest. Rubber Band's own render is only the fallback when
+   `lls-dsp` is missing or fails. With Signalsmith the time-stretch starts in the background as soon as
    the speed is final, so it runs while the cut points are placed.
 
 ## Output and report
@@ -359,6 +387,7 @@ What it asks you to listen to, which also makes a batch episode `REVIEW`:
 - **not measured**: 30 s or more with no shared sound to check by (60 s when the same segment
   is in place before and after it)
 - **no dub**: gaps of 5 s or more, when less than 95% of the reference is covered
+- the end of a song that runs on for 3 s or more with nothing to measure it by
 - dropouts of 100 ms or more (all of them when they add up to 0.5 s), a p95 error above 15 ms, or
   no window measured at all
 
@@ -402,7 +431,6 @@ lls py tools/check.py test_out/pal
 stretchers (`wsola[:tol[:frame_ms[:key=value...]]]`, `rubberband`, `signalsmith`, `atempo`): four
 excerpts are stretched and stretched back, and the round trip is compared with the
 original on a log-mel spectrogram, forgiving +-10 ms of displacement. Lower is better.
-
 
 `tools/ground_truth.py SOURCE [--engines ...] [--broadcast E1,E2,...] [--vocals VOC]` scores
 them against a real ground truth instead: excerpts of a film-timing recording are sped up
