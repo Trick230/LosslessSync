@@ -429,15 +429,18 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     segs, ends = gaps.play_ends(segs, ref16, inter16)
     log("looking for parts at another speed...")
     extra = respeed.find(segs, ref16, inter16, ref_dur, log, stretched=mode != "resample")
-    segs, late = gaps.play_through(segs, ref16, inter16, [(x["ref_start"], x["ref_end"]) for x in extra])
+    taken = [(x["ref_start"], x["ref_end"]) for x in extra]
+    segs, stalled, holes = gaps.close_stalls(segs, ref16, inter16, taken)
+    for t0, t1, _ in stalled:
+        log(f"  {fmt_t(t0)} - {fmt_t(t1)}: the signal stopped in there: the sound on both sides of the stop is kept")
+    segs, late = gaps.play_through(segs, ref16, inter16, taken)
     through = sorted(through + late)
     for t0, t1 in sorted([(a, b) for a, b, _ in through] + ends):
         log(f"  {fmt_t(t0)} - {fmt_t(t1)}: nothing shared, but the source runs on: its own sound is kept")
-    segs, seen = picture.close_cuts(segs, ref_path, src_path, inter16, k,
-                                    [(x["ref_start"], x["ref_end"]) for x in extra])
+    segs, seen = picture.close_cuts(segs, ref_path, src_path, inter16, k, taken)
     for t0, t1, _ in seen:
         log(f"  {fmt_t(t0)} - {fmt_t(t1)}: nothing shared, but the picture shows the cut: the source's sound is kept")
-    through = sorted(through + seen)
+    through = sorted(through + seen + stalled)
     if extra and enh_dub:                 # they carry the full mix: enhance separates the track
         enh_dub.close()
         enh_dub = None
@@ -450,21 +453,29 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     segs, played = gaps.play_out(segs, inter16, ref_dur, [x["ref_start"] for x in extra])
     for t in played:
         log(f"  {fmt_t(t)}: no gap, the sound plays on to its end")
+    # only the music and effects may stand in for them: the original voices are worse than a stop
+    segs, stops = gaps.cut_stalls(segs, ref16, inter16) if opt.fill == "me" else (segs, [])
+    muted = [m for m in muted if not any(a < m[1] and m[0] < b for a, b in stops)]
     # pieces, dropouts and the opening after respeed: an edge next to such a part may move
     pieces = [{"start": s.ref_start, "end": s.ref_end, "offset": s.offset} for s in segs]
     drops = sorted(gaps.dropout_gaps(segs, ref16))
     for i in drops:
         pieces[i]["fade_out_ms"] = opt.dropout_fade_ms
         pieces[i + 1]["fade_in_ms"] = opt.dropout_fade_ms
+    for p, q in zip(pieces, pieces[1:]):
+        if (p["end"], q["start"]) in stops + holes:
+            p["fade_out_ms"] = q["fade_in_ms"] = opt.dropout_fade_ms
     dropouts = [{"start": segs[i].ref_end, "end": segs[i + 1].ref_start, "kind": "lost"}
                 for i in drops]
     dropouts += [{"start": a, "end": b, "kind": "muted"}
                  for a, b in muted]
+    dropouts += [{"start": a, "end": b, "kind": "filled"}
+                 for a, b in stops]
     dropouts.sort(key=lambda d: d["start"])
     if dropouts:
         log(f"  {len(dropouts)} signal dropout(s) in the recording:")
         for d in dropouts:
-            what = "audio lost" if d["kind"] == "lost" else "muted"
+            what = {"lost": "audio lost", "filled": "stopped, filled"}.get(d["kind"], "muted")
             log(f"    {fmt_t(d['start'])} - {fmt_t(d['end'])}  "
                 f"({(d['end'] - d['start']) * 1000:.0f} ms, {what})")
     if opening is not None:

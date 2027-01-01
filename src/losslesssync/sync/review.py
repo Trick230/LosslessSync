@@ -30,6 +30,7 @@ SHORT_PHAT = 14.0      # its peak-to-noise ...
 SHORT_HERE = 6.0       # ... where nothing plays in place, nor is the reference like itself there
 SHORT_COHERENT = 0.4   # part of the windows found in place, for the search to mean anything
 HALF_WIN_S = 3.0       # verify's windows are 6 s: half of one
+STOP_S = 1.5           # a hole this short between pieces of one offset: a stop of the signal, cut out
 SPLICE_S = 0.05        # touching pieces this close in offset are one, with a slip of the dub spliced in
 
 
@@ -38,12 +39,13 @@ DIFFERS = {"missing": "sound of the dub is missing", "foreign": "sound that is n
 
 def joined(pieces: list[dict]) -> list[dict]:
     """The pieces with the splices of slips undone: checked across them, as a slip is shorter than
-    a window and would hide its own error."""
+    a window and would hide its own error. Likewise a piece with the stops of the signal cut out of it."""
     out: list[dict] = []
     last = None
     for p in pieces:
-        if (last is not None and "speed" not in p and "speed" not in last and abs(p["start"] - last["end"]) < 1e-3
-                and abs(p["offset"] - last["offset"]) <= SPLICE_S):
+        if (last is not None and "speed" not in p and "speed" not in last
+                and (abs(p["start"] - last["end"]) < 1e-3 and abs(p["offset"] - last["offset"]) <= SPLICE_S
+                     or 0 < p["start"] - last["end"] <= STOP_S and abs(p["offset"] - last["offset"]) < 1e-4)):
             out[-1]["end"] = p["end"]
         else:
             out.append(dict(p))
@@ -274,8 +276,8 @@ def review(report: dict) -> list[dict]:
 
 
 def dropouts(report: dict) -> list[dict]:
-    """The report's dropouts that are worth a listen."""
-    ds = report.get("dropouts") or []
+    """The report's dropouts that are worth a listen (not those filled from the reference)."""
+    ds = [d for d in report.get("dropouts") or [] if d.get("kind") != "filled"]
     many = sum(d["end"] - d["start"] for d in ds) >= DROPOUTS_S
     return [d for d in ds if many or d["end"] - d["start"] >= DROPOUT_S]
 

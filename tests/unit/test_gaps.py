@@ -254,7 +254,7 @@ class PlayThrough(unittest.TestCase):
     """A hole of 10 s where nothing matches, and the source beside it."""
     def setUp(self):
         rng = np.random.default_rng(0)
-        beat = np.repeat(rng.uniform(0.02, 1, 60 * 10), ANA_SR // 10)
+        beat = np.repeat(rng.uniform(0.1, 1, 60 * 10), ANA_SR // 10)
         self.ref, self.src = (rng.standard_normal((2, 60 * ANA_SR)) * 0.1 * beat).astype(np.float32)
 
     def run_through(self, *segs):
@@ -281,6 +281,54 @@ class PlayThrough(unittest.TestCase):
                 for a, b, o in ((1, 20, 0.0), (30, 50, 0.2))]
         for taken, n in ((None, 0), ([(20.5, 29.0)], 0), ([(40.0, 45.0)], 1)):
             self.assertEqual(len(gaps.play_through(segs, self.ref, self.src, taken)[1]), n)
+
+    def stop(self, *spans):
+        for a, b in spans:
+            tone = np.sin(np.arange(round((b - a) * ANA_SR) + 800))
+            self.src[int(a * ANA_SR) - 400:int(b * ANA_SR) + 400] = 0.1 * tone
+            self.src[int(a * ANA_SR):int(b * ANA_SR)] = 0
+
+    def test_stall_between_two_offsets(self):
+        segs = [Segment([], offset=o, ref_start=a, ref_end=b, method="phat")
+                for a, b, o in ((1, 20, 0.0), (40, 50, -0.4))]
+        self.assertEqual(gaps.close_stalls(segs, self.ref, self.src)[1], [])      # no stop in there
+        self.stop((27, 27.4))
+        (a, b), closed, left = gaps.close_stalls(segs, self.ref, self.src)
+        self.assertEqual((a.ref_end, left), (b.ref_start, []))
+        self.assertEqual(gaps.close_stalls(segs, self.ref, self.src, [(22, 30)])[1], [])
+        self.assertAlmostEqual(a.ref_end, 27.0, delta=0.005)
+        self.assertAlmostEqual(b.ref_start, 27.0, delta=0.01)
+        self.assertEqual(closed, [(20, 40, -0.4)])
+        self.stop((34, 34.4))                                                     # either may be the one
+        self.assertEqual(gaps.close_stalls(segs, self.ref, self.src)[1], [])
+
+    def test_stall_too_short_for_the_jump(self):
+        self.stop((27, 27.2))
+        segs = [Segment([], offset=o, ref_start=a, ref_end=b, method="phat")
+                for a, b, o in ((1, 20, 0.0), (40, 50, -0.4))]
+        self.assertEqual(gaps.close_stalls(segs, self.ref, self.src)[1], [])
+
+    def test_edge_inside_the_stall(self):
+        self.stop((27, 27.4))
+        segs = [Segment([], offset=o, ref_start=a, ref_end=b, method="phat")
+                for a, b, o in ((1, 27.15, 0.0), (40, 50, -0.4))]
+        self.assertAlmostEqual(gaps.close_stalls(segs, self.ref, self.src)[0][1].ref_start, 27.0, delta=0.01)
+
+    def test_fade_to_digital_silence_is_no_stall(self):
+        self.stop((27, 27.4))
+        n = int(0.08 * ANA_SR)
+        self.src[27 * ANA_SR - n:27 * ANA_SR] *= np.linspace(1, 0, n) ** 2
+        seg = Segment([], offset=0.0, ref_start=1, ref_end=50, method="phat")
+        self.assertEqual(gaps.cut_stalls([seg], self.ref, self.src)[1], [])
+
+    def test_stall_in_a_segment_is_cut_out(self):
+        self.stop((27, 27.4), (30, 30.05))
+        seg = Segment([], offset=0.0, ref_start=1, ref_end=50, method="phat")
+        out, cut = gaps.cut_stalls([seg], self.ref, self.src)
+        self.assertEqual(len(out), 2)
+        self.assertTrue(np.allclose(cut, [(27, 27.4)], atol=0.005))
+        self.ref[26 * ANA_SR:28 * ANA_SR] = 0                                     # a pause of the programme
+        self.assertEqual(gaps.cut_stalls([seg], self.ref, self.src), ([seg], []))
 
     def test_stray_piece_goes(self):
         for segs in (((1, 19, 0.0, "phat"), (19.09, 20, 0.09, "flux"), (30, 50, 0.0, "phat")),

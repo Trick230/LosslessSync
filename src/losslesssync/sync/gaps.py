@@ -541,6 +541,96 @@ def play_through(segs: list[Segment], ref16, src16, taken=None
     return out, closed
 
 
+STALL_DB = -48.0          # the signal stops: under this, ...
+STALL_STEP_DB = 18.0      # ... from a sound this much louder, and back to one, at once ...
+STALL_FLOOR_DB = -55.0    # ... (louder than this: digital silence would make any fade a hard edge)
+STALL_MIN_S = 0.1         # a shorter stop may be a pause between two sounds of a clean recording
+STALL_JUMP_S = 0.06       # the source that stops have in excess is as long as they are, to this
+STALL_SPAN_S = 3.0        # stops further apart are not one fault: which of them moved the offset is open
+STALL_MAX_S = 1.5         # longest change of offset looked at
+
+
+def _stalls(src16, s0: float, s1: float) -> list[tuple[float, float]]:
+    """Spans of the source, in [s0, s1], where the signal stops dead and comes back: a hard edge on both sides,
+    which the pauses and fades of a programme do not have."""
+    hop = 32
+    pad = 20
+    s0, s1 = max(s0, pad * hop / ANA_SR), min(s1, len(src16) / ANA_SR - pad * hop / ANA_SR)
+    e = _energy_db(src16, s0 - pad * hop / ANA_SR, s1 + (pad - 1) * hop / ANA_SR, hop, hop)
+    if e is None or not len(e):
+        return []
+    d = np.diff(np.concatenate([[False], e < STALL_DB, [False]]).astype(np.int8))
+    runs: list[list[int]] = []
+    for a, b in zip(np.nonzero(d == 1)[0], np.nonzero(d == -1)[0]):
+        if runs and a - runs[-1][1] <= 1:
+            runs[-1][1] = int(b)
+        else:
+            runs.append([int(a), int(b)])
+    out = []
+    for a, b in runs:
+        if (b - a) * hop / ANA_SR < STALL_MIN_S or a < 8 or b + 8 > len(e):
+            continue
+        if (min(np.median(e[a - 8:a - 1]), np.median(e[b + 1:b + 8])) - max(np.median(e[a:b]), STALL_FLOOR_DB)
+                >= STALL_STEP_DB):
+            t = s0 - pad * hop / ANA_SR
+            out.append((t + a * hop / ANA_SR, t + b * hop / ANA_SR))
+    return out
+
+
+def close_stalls(segs: list[Segment], ref16, src16, taken=()
+                 ) -> tuple[list[Segment], list[tuple[float, float, float]], list[tuple[float, float]]]:
+    """(segments, holes closed: start, end, change of offset; what is left of them).
+    A recording whose signal stopped while it ran on holds more sound than the reference, by the length
+    of the stop: both sides of the hole are its own sound up to there.
+    `taken`: spans of the reference that hold another speed."""
+    out, closed, left = list(segs), [], []
+    for i, (a, b) in enumerate(zip(segs, segs[1:])):
+        jump = b.offset - a.offset
+        if (b.ref_start - a.ref_end < THROUGH_MIN_S or not STALL_MIN_S <= -jump <= STALL_MAX_S
+                or "coarse" in (a.method, b.method)
+                or any(x < b.ref_start and y > a.ref_end for x, y in taken)):
+            continue
+        s0, s1 = a.ref_end - a.offset, b.ref_start - b.offset
+        stops = [(x, y) for x, y in _stalls(src16, s0 - 0.1 + jump, s1 + 0.1 - jump)     # an edge may lie in one
+                 if y > s0 - 0.1 and x < s1 + 0.1]
+        if (not stops or sum(y - x for x, y in stops) < -jump - STALL_JUMP_S
+                or stops[-1][1] - stops[0][0] > STALL_SPAN_S):
+            continue
+        t0, t1 = stops[0][0] + a.offset, stops[-1][1] + b.offset
+        if t1 - t0 < STALL_JUMP_S:             # the stop is as long as what is in excess: nothing to fill
+            t0 = t1 = 0.5 * (t0 + t1)
+        if t0 - a.ref_start < STALL_MIN_S or b.ref_end - t1 < STALL_MIN_S or any(
+                y - x >= DEAD_S and _signal_lost(src16, ref16, x - s.offset, x, y - x)
+                for s, x, y in ((a, a.ref_end, t0), (b, t1, b.ref_start))):
+            continue
+        out[i] = replace(out[i], ref_end=t0)
+        out[i + 1] = replace(b, ref_start=t1)
+        closed.append((a.ref_end, b.ref_start, jump))
+        if t1 > t0:
+            left.append((t0, t1))
+    return out, closed, left
+
+
+def cut_stalls(segs: list[Segment], ref16, src16, active_db: float = -45.0
+               ) -> tuple[list[Segment], list[tuple[float, float]]]:
+    """(segments, spans cut out of them on the reference): where the signal stops and the timing holds, while the
+    reference plays. The reference fills them like any other gap."""
+    out, cut = [], []
+    for s in segs:
+        # (a song sung again is checked whole)
+        for x, y in _stalls(src16, s.ref_start - s.offset, s.ref_end - s.offset) if s.method != "tune" else []:
+            r0, r1 = x + s.offset, y + s.offset
+            e = _energy_db(ref16, r0, r1, 160, 160)
+            if (r0 - s.ref_start < 0.25 or s.ref_end - r1 < 0.25
+                    or e is None or not len(e) or np.median(e) <= active_db):
+                continue
+            out.append(replace(s, ref_end=r0))
+            s = replace(s, ref_start=r1)
+            cut.append((r0, r1))
+        out.append(s)
+    return out, cut
+
+
 def dropout_gaps(segs: list[Segment], ref16, max_len: float = DROPOUT_MAX_JUMP + 0.05,
                  active_db: float = -45.0) -> set[int]:
     """Indices i whose gap to segs[i + 1] is a signal dropout rather than an edit: the
