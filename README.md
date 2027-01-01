@@ -151,6 +151,11 @@ Building the kernels or the window yourself: [Setup details](docs/GUIDE.md#setup
 Mel-Band RoFormer separation model, NumPy, SciPy, [uv](https://github.com/astral-sh/uv),
 [GPUI](https://gpui.rs) and [xwin](https://github.com/Jake-Shadle/xwin).
 
+The voices are stretched by this project's own implementation of WSOLA, the method of
+W. Verhelst and M. Roelands, [*An overlap-add technique based on waveform similarity (WSOLA)
+for high quality time-scale modification of speech*](https://doi.org/10.1109/ICASSP.1993.319366)
+(ICASSP 1993).
+
 ## License
 
 Released under the [MIT License](LICENSE).
