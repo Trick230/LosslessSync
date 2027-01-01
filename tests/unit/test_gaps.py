@@ -300,7 +300,36 @@ class PlayThrough(unittest.TestCase):
         self.assertAlmostEqual(b.ref_start, 27.0, delta=0.01)
         self.assertEqual(closed, [(20, 40, -0.4)])
         self.stop((34, 34.4))                                                     # either may be the one
+        _, closed, [(t0, t1)] = gaps.close_stalls(segs, self.ref, self.src)
+        self.assertEqual(closed, [(20, 40, -0.4)])
+        self.assertAlmostEqual(t0, 27.0, delta=0.01)
+        self.assertAlmostEqual(t1, 34.0, delta=0.01)
+        self.stop((38, 38.4))                                                     # too far apart to be one fault
         self.assertEqual(gaps.close_stalls(segs, self.ref, self.src)[1], [])
+
+    def test_stop_sets_the_offset_back(self):
+        """Lost audio moves the offset forward only, so a step back needs a stop as long as it between the runs."""
+        runs = [[(t0 + i / 4, o, 9.0, "phat") for i in range(n)] for t0, n, o in ((15, 80, 10.0), (38, 20, 9.65),
+                                                                                  (44, 60, 9.7))]
+        seg = Segment([Anchor(16.0, 6.0, 1.0, 10.0)], fine=runs[0][:8], offset=10.0)
+
+        def kept():
+            with mock.patch.object(gaps, "track_offsets", return_value=sum(runs, [])):
+                out = gaps.split_on_dropouts([seg], self.ref, self.src, None, None, 10.0, 6.0, 60.0)
+            return [round(float(np.median([o[1] for o in s.fine])), 3) for s in out]
+        ref, src = self.ref.copy(), self.src.copy()
+        self.assertEqual(kept(), [10.0])
+        self.stop((24.6, 24.8))                         # too short for the step
+        self.assertEqual(kept(), [10.0])
+        self.stop((24.6, 25.0))
+        self.assertEqual(kept(), [10.0, 9.65, 9.7])
+        self.ref[int(34.5 * ANA_SR):int(35.1 * ANA_SR)] = 0        # a pause of the programme
+        self.assertEqual(kept(), [10.0])
+        self.ref[:], self.src[:] = ref, src
+        self.stop((24.3, 24.5), (27.6, 27.8))
+        self.assertEqual(kept(), [10.0, 9.65, 9.7])
+        with mock.patch.object(gaps, "STALL_SPAN_S", 3.0):             # too far apart to be one fault
+            self.assertEqual(kept(), [10.0])
 
     def test_stall_too_short_for_the_jump(self):
         self.stop((27, 27.2))

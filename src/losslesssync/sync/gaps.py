@@ -122,15 +122,26 @@ def offset_runs(obs: list[tuple], tol: float = 0.004, min_n: int = 4) -> list[li
 
 
 def _monotonic_runs(runs: list[list[tuple]], max_jump: float,
-                    tol: float = 0.004) -> list[list[tuple]]:
+                    tol: float = 0.004, ref16=None, src16=None) -> list[list[tuple]]:
     """Keep the runs that a recording with dropouts can produce: lost audio only ever moves
     the offset forward (by at most max_jump), so a run that steps back, or one that sits
     between two runs at the same offset, is a false match (repeated music, weak passage).
+    Only a stop of the signal, where the reference plays, sets the offset back, by its length at most.
     The shorter run of each offending pair is dropped; equal neighbours are merged."""
     runs = [list(r) for r in runs]
 
     def level(r):
         return float(np.median([o[1] for o in r]))
+
+    def stopped(a, b):
+        back = level(a) - level(b)
+        if src16 is None or not STALL_MIN_S <= back <= STALL_MAX_S:
+            return False
+        # both on the source, half a window out: the windows at a run's end may reach into the stop
+        stops = [(x, y) for x, y in _stalls(src16, a[-1][0] - a[-1][1] - 0.75, b[0][0] - b[0][1] + 0.75)
+                 if _plays(ref16, x + level(a), y + level(a))]
+        return (bool(stops) and stops[-1][1] - stops[0][0] <= STALL_SPAN_S
+                and sum(y - x for x, y in stops) >= back - STALL_JUMP_S)
 
     while True:
         merged: list[list[tuple]] = []
@@ -141,7 +152,8 @@ def _monotonic_runs(runs: list[list[tuple]], max_jump: float,
                 merged.append(r)
         runs = merged
         bad = next((i for i in range(len(runs) - 1)
-                    if not 0.0 < level(runs[i + 1]) - level(runs[i]) <= max_jump), None)
+                    if not 0.0 < level(runs[i + 1]) - level(runs[i]) <= max_jump
+                    and not stopped(runs[i], runs[i + 1])), None)
         if bad is None:
             return runs
         if bad > 0 and abs(level(runs[bad + 1]) - level(runs[bad - 1])) < tol:
@@ -293,7 +305,7 @@ def split_on_dropouts(segs: list[Segment], ref16, src16, Rb, Sb, k: float, chunk
         runs, slipped = _take_slips(runs)
         if slips is not None:
             slips += slipped
-        runs = _monotonic_runs(runs, max_jump)
+        runs = _monotonic_runs(runs, max_jump, ref16=ref16, src16=src16)
         if not runs:
             found.append(s)
             continue
@@ -546,7 +558,7 @@ STALL_STEP_DB = 18.0      # ... from a sound this much louder, and back to one, 
 STALL_FLOOR_DB = -55.0    # ... (louder than this: digital silence would make any fade a hard edge)
 STALL_MIN_S = 0.1         # a shorter stop may be a pause between two sounds of a clean recording
 STALL_JUMP_S = 0.06       # the source that stops have in excess is as long as they are, to this
-STALL_SPAN_S = 3.0        # stops further apart are not one fault: which of them moved the offset is open
+STALL_SPAN_S = 10.0       # stops further apart are not one fault; bad stretches hold two, 6 s apart
 STALL_MAX_S = 1.5         # longest change of offset looked at
 
 
@@ -575,6 +587,11 @@ def _stalls(src16, s0: float, s1: float) -> list[tuple[float, float]]:
             t = s0 - pad * hop / ANA_SR
             out.append((t + a * hop / ANA_SR, t + b * hop / ANA_SR))
     return out
+
+
+def _plays(ref16, r0: float, r1: float, active_db: float = -45.0) -> bool:
+    e = _energy_db(ref16, r0, r1, 160, 160)
+    return e is not None and len(e) > 0 and bool(np.median(e) > active_db)
 
 
 def close_stalls(segs: list[Segment], ref16, src16, taken=()
@@ -611,8 +628,7 @@ def close_stalls(segs: list[Segment], ref16, src16, taken=()
     return out, closed, left
 
 
-def cut_stalls(segs: list[Segment], ref16, src16, active_db: float = -45.0
-               ) -> tuple[list[Segment], list[tuple[float, float]]]:
+def cut_stalls(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tuple[float, float]]]:
     """(segments, spans cut out of them on the reference): where the signal stops and the timing holds, while the
     reference plays. The reference fills them like any other gap."""
     out, cut = [], []
@@ -620,9 +636,7 @@ def cut_stalls(segs: list[Segment], ref16, src16, active_db: float = -45.0
         # (a song sung again is checked whole)
         for x, y in _stalls(src16, s.ref_start - s.offset, s.ref_end - s.offset) if s.method != "tune" else []:
             r0, r1 = x + s.offset, y + s.offset
-            e = _energy_db(ref16, r0, r1, 160, 160)
-            if (r0 - s.ref_start < 0.25 or s.ref_end - r1 < 0.25
-                    or e is None or not len(e) or np.median(e) <= active_db):
+            if r0 - s.ref_start < 0.25 or s.ref_end - r1 < 0.25 or not _plays(ref16, r0, r1):
                 continue
             out.append(replace(s, ref_end=r0))
             s = replace(s, ref_start=r1)
