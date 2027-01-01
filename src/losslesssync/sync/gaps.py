@@ -331,6 +331,63 @@ def split_on_dropouts(segs: list[Segment], ref16, src16, Rb, Sb, k: float, chunk
     return sorted(keep, key=lambda s: s.core(k, chunk_s)[0])
 
 
+PLAY_OUT_JUMP_S = 0.3   # shorter holes pass in the cross-fade of the two sides
+PLAY_OUT_S = 8.0        # how far past the hole the sound may play on, out of step by its length
+PLAY_OUT_DB = 25.0      # over: this far under its level at the hole ...
+PLAY_OUT_QUIET_S = 0.2  # ... for this long
+PLAY_OUT_MIN_S = 2.0    # it sounds this long past the hole, longer than any hole ...
+PLAY_OUT_RISE_DB = 6.0  # ... and only dies away: speech and a tune rise again after each dip
+
+
+def play_out(segs: list[Segment], src16, ref_dur: float,
+             taken: list[float] | None = None) -> tuple[list[Segment], list[float]]:
+    """(segments, where a hole was closed). The source runs on across a hole and is over a few
+    seconds later, dying away, as when a broadcast shortens the last note of a song: a hole there
+    would interrupt the note, and after it there is nothing left to keep in step. So the first
+    side plays on until the source falls quiet, in place of the second. taken: reference times
+    where parts that are not in segs start."""
+    out, closed = list(segs), []
+    i = 0
+    while i + 1 < len(out):
+        a, b = out[i], out[i + 1]
+        s0 = a.ref_end - a.offset
+        i += 1
+        if not (PLAY_OUT_JUMP_S <= b.ref_start - a.ref_end <= DROPOUT_MAX_JUMP + 0.05
+                and abs(b.ref_start - b.offset - s0) < 0.05
+                and b.ref_end - b.ref_start <= PLAY_OUT_S):
+            continue
+        hop = ANA_SR // 50
+        before = _energy_db(src16, s0 - 1.0, s0, hop, hop)
+        if before is None or not len(before):
+            continue
+        m = round(PLAY_OUT_S * ANA_SR)
+        x = src16[round(s0 * ANA_SR):][:m + hop]      # the recording may end with the song
+        after = _energy_db(np.pad(x, (0, m + hop - len(x))), 0.0, PLAY_OUT_S, hop, hop)
+        n = round(PLAY_OUT_QUIET_S * ANA_SR / hop)
+        low = after < np.median(before) - PLAY_OUT_DB
+        quiet = np.convolve(low, np.ones(n), "valid") > n - 0.5
+        if not quiet.any():
+            continue
+        q = int(quiet.argmax())
+        w = ANA_SR // 10
+        level = _energy_db(src16, s0 - 0.5, s0 + q * hop / ANA_SR - 0.1, w, w)
+        if (q * hop < PLAY_OUT_MIN_S * ANA_SR or level is None
+                or (level - np.minimum.accumulate(level)).max() > PLAY_OUT_RISE_DB):
+            continue
+        s1 = max(s0 + q * hop / ANA_SR, b.ref_end - b.offset)
+        nxt = out[i + 1] if i + 1 < len(out) else None
+        room = min([t for t in taken or [] if t > a.ref_end]
+                   + [nxt.ref_start if nxt else ref_dur])
+        # all there is to hear of the second side is played, and nothing of what follows
+        if (not low[q:int((b.ref_end - b.offset - s0) * ANA_SR / hop)].all() or s1 + a.offset > room
+                or nxt and s1 > nxt.ref_start - nxt.offset):
+            continue
+        closed.append(a.ref_end)
+        i -= 1
+        out[i:i + 2] = [replace(a, ref_end=s1 + a.offset)]
+    return out, closed
+
+
 def dropout_gaps(segs: list[Segment], ref16, max_len: float = DROPOUT_MAX_JUMP + 0.05,
                  active_db: float = -45.0) -> set[int]:
     """Indices i whose gap to segs[i + 1] is a signal dropout rather than an edit: the

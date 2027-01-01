@@ -202,3 +202,48 @@ class SlipRuns(unittest.TestCase):
         self.assertEqual(self.take((30, 0), (40, 8)), ([0, 8], []))
         self.assertEqual(self.take((3, 6), (86, 0), (5, 6), (29, 0), (6, 6), (127, 0))[1], [])     # Dragon 4
         self.assertEqual(self.take(), ([], []))
+
+
+class PlayOut(unittest.TestCase):
+    def run_on(self, song_end=27.0, tail=4.0, gap=0.95, dip=None, last=None, n=60.0, taken=None,
+               drop=None):
+        """The pieces left of a 20 s song with a hole at 20 s, the song sounding until song_end
+        in the source (offset 0 before the hole)."""
+        x = np.random.default_rng(0).standard_normal(int(n * ANA_SR)).astype(np.float32) * 0.1
+        x[int(song_end * ANA_SR):int((song_end + 1) * ANA_SR)] = 0
+        if drop:
+            x[int(drop * ANA_SR):] *= 0.04
+        if dip:
+            x[int(dip * ANA_SR):int((dip + 0.3) * ANA_SR)] = 0
+        segs = [Segment([], offset=0.0, ref_start=0.0, ref_end=20.0),
+                Segment([], offset=gap, ref_start=20.0 + gap, ref_end=20.0 + gap + tail)]
+        if last:
+            segs.append(Segment([], offset=last - 28.0, ref_start=last, ref_end=last + 20))
+        out, closed = gaps.play_out(segs, x, 60.0, taken)
+        self.assertEqual(len(closed), len(segs) - len(out))
+        return [(round(s.ref_start, 2), round(s.ref_end, 2)) for s in out]
+
+    def test_last_note_is_not_interrupted(self):
+        self.assertEqual(self.run_on(), [(0, 27)])
+        self.assertEqual(self.run_on(last=30.0), [(0, 27), (30, 50)])
+        self.assertEqual(self.run_on(song_end=25.0, n=25.0), [(0, 25)])     # the recording ends there
+        self.assertEqual(self.run_on(song_end=24.0, tail=4.5), [(0, 24.5)])   # the tail ends in its quiet
+
+    def test_left_alone(self):
+        two = [(0, 20), (20.95, 24.95)]
+        self.assertEqual(self.run_on(song_end=40.0), two)           # never over
+        self.assertEqual(self.run_on(dip=22.0), two)                # a pause, then more
+        self.assertEqual(self.run_on(drop=20.0), two)               # a quiet line after a loud moment
+        self.assertEqual(self.run_on(song_end=21.0), two)           # over at once
+        self.assertEqual(self.run_on(last=26.0), two + [(26, 46)])  # no room before the next part
+        self.assertEqual(self.run_on(taken=[26.0]), two)
+        self.assertEqual(self.run_on(tail=20.0), [(0, 20), (20.95, 40.95)])     # the episode goes on
+        self.assertEqual(self.run_on(gap=0.1), [(0, 20), (20.1, 24.1)])
+
+    def test_speech_is_not_a_dying_note(self):
+        x = np.random.default_rng(0).standard_normal(60 * ANA_SR).astype(np.float32) * 0.1
+        x *= np.where(np.arange(len(x)) / ANA_SR % 0.5 < 0.35, 1.0, 0.2)
+        x[26 * ANA_SR:] = 0
+        segs = [Segment([], offset=0.0, ref_start=0.0, ref_end=20.0),
+                Segment([], offset=0.95, ref_start=20.95, ref_end=26.95)]
+        self.assertEqual(gaps.play_out(segs, x, 60.0), (segs, []))

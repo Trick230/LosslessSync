@@ -436,6 +436,9 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     opens = None if opening is None else segs[opening].ref_start
     segs = gaps.follow_slips(segs, slips, inter16)
     segs = gaps.follow_slips(segs, gaps.find_short_slips(segs, ref16, inter16), inter16)
+    segs, played = gaps.play_out(segs, inter16, ref_dur, [x["ref_start"] for x in extra])
+    for t in played:
+        log(f"  {fmt_t(t)}: no gap, the sound plays on to its end")
     # pieces, dropouts and the opening after respeed: an edge next to such a part may move
     pieces = [{"start": s.ref_start, "end": s.ref_end, "offset": s.offset} for s in segs]
     drops = sorted(gaps.dropout_gaps(segs, ref16))
@@ -454,7 +457,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             log(f"    {fmt_t(d['start'])} - {fmt_t(d['end'])}  "
                 f"({(d['end'] - d['start']) * 1000:.0f} ms, {what})")
     if opening is not None:
-        opening = next(i for i, s in enumerate(segs) if s.ref_start == opens)
+        opening = next(i for i, s in enumerate(segs) if s.ref_start <= opens < s.ref_end)
         pieces[opening]["fade_in"] = False
         log(f"  opening titles at {fmt_t(segs[opening].ref_start)}: no fade-in")
 
