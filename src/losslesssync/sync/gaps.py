@@ -502,9 +502,9 @@ def _quietest(x, s0: float, dur: float, step: float) -> float:
 
 def play_through(segs: list[Segment], ref16, src16, taken=None
                  ) -> tuple[list[Segment], list[tuple[float, float, float]]]:
-    """(segments, holes closed: start, end, change of offset). Where voices cover what the two recordings share, nothing matches
-    and a hole is left; but the source beside it is exactly as long as the hole, so the recording
-    was never cut there and its own sound is what belongs in it, not the reference's. The two sides
+    """(segments, holes closed: start, end, change of offset). Where voices cover what the two
+    recordings share, nothing matches and a hole is left; but the source beside it is exactly as long as the hole,
+    so the recording was never cut there and its own sound is what belongs in it, not the reference's. The two sides
     meet where the source is quietest. A change of offset that another speed would explain is left
     to respeed.find, until `taken` says which spans of the reference it filled."""
     out, closed = list(segs), []
