@@ -22,7 +22,7 @@ from ..audio import media, wavio
 from ..audio.render import render
 from ..audio.wavio import read_info
 from ..stretch import signalsmith, stems, wsola
-from . import bridge, cuts, enhance, gaps, heard, respeed, review, segments, speed, tune
+from . import bridge, cuts, enhance, gaps, heard, picture, respeed, review, segments, speed, tune
 from .features import ANA_SR, feature_energies, features, pmap, postprocess
 
 SPEED_ALIASES = {"pal": 1001 / 960, "pal24": 25 / 24, "ntsc": 960 / 1001, "1": 1.0, "none": 1.0}
@@ -433,6 +433,11 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     through = sorted(through + late)
     for t0, t1 in sorted([(a, b) for a, b, _ in through] + ends):
         log(f"  {fmt_t(t0)} - {fmt_t(t1)}: nothing shared, but the source runs on: its own sound is kept")
+    segs, seen = picture.close_cuts(segs, ref_path, src_path, inter16, k,
+                                    [(x["ref_start"], x["ref_end"]) for x in extra])
+    for t0, t1, _ in seen:
+        log(f"  {fmt_t(t0)} - {fmt_t(t1)}: nothing shared, but the picture shows the cut: the source's sound is kept")
+    through = sorted(through + seen)
     if extra and enh_dub:                 # they carry the full mix: enhance separates the track
         enh_dub.close()
         enh_dub = None

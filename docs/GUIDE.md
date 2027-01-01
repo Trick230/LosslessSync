@@ -350,6 +350,7 @@ for nothing, so it does not redo finished episodes either.
    as muted.
 6. **Cut points.** Cuts between segments are placed where the similarity to the reference
    changes. Where the source runs on across a cut, the edit is located in the source itself.
+   Around a cut inside speech alone nothing is shared: when both files have a picture, it shows where the cut is.
    Where voices hide what the two tracks share but the source beside a hole is as long as the
    hole, the source plays on. Its unused opening or ending is taken too when it lines up.
 7. **Songs with other voices.** A title or credits song sung again over the same backing has
