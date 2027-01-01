@@ -10,11 +10,34 @@ from losslesssync.sync.segments import (
     FLUX_HOP,
     Segment,
     _flux_bands,
+    drop_ref_nested,
     fine_measure,
     flux_slice,
     residual_drift,
 )
 from losslesssync.sync.speed import Anchor
+
+
+class DropRefNested(unittest.TestCase):
+    @staticmethod
+    def seg(t0, t1, n, offset, method):
+        return Segment([Anchor(float(t) - offset, float(t), 1.0, 2.0) for t in np.linspace(t0, t1, n)], offset,
+                       method=method)
+
+    def kept(self, *segs):
+        return [s.offset for s in drop_ref_nested(list(segs), 1.0, 4.0)]
+
+    def test_rhythm_some_beats_away_gives_way_to_exact_timing(self):
+        a, b = self.seg(552, 719, 27, 3.505, "phat"), self.seg(721, 858, 27, 3.517, "phat")
+        self.assertEqual(self.kept(a, self.seg(640, 889, 7, 3.220, "flux"), b), [3.505, 3.517])
+
+    def test_rhythm_stays_beside_exact_timing(self):
+        a = self.seg(552, 719, 27, 3.505, "phat")
+        self.assertEqual(self.kept(a, self.seg(700, 889, 7, 3.220, "flux")), [3.505, 3.220])
+
+    def test_rhythm_with_more_anchors_stays(self):
+        a = self.seg(640, 700, 5, 3.505, "phat")
+        self.assertEqual(self.kept(a, self.seg(630, 720, 20, 3.220, "flux")), [3.220])
 
 
 class BestCut(unittest.TestCase):

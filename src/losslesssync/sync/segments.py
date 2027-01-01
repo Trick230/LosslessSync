@@ -268,9 +268,23 @@ def split_on_jumps(segs: list[Segment], k: float, chunk_s: float,
 
 def drop_ref_nested(segs: list[Segment], k: float, chunk_s: float) -> list[Segment]:
     """Drop segments lying inside a larger segment on the ref timeline: the ref is filled
-    once, so a second match there is repeated content in the source (a recap, a preview)."""
+    once, so a second match there is repeated content in the source (a recap, a preview).
+    Likewise one timed by its rhythm alone ("flux") whose few anchors straddle larger segments
+    with exact timing: a passage that repeats, matched some beats away."""
     def core(s):
         return s.core(k, chunk_s)
+
+    def off_beat(s):
+        a, b = core(s)
+        if s.method != "flux":
+            return False
+        covered, at = 0.0, a
+        for c, d in sorted(core(o) for o in segs if o.method == "phat" and len(o.anchors) > len(s.anchors)
+                           and abs(o.offset - s.offset) >= 0.002):
+            covered += max(0.0, min(b, d) - max(at, c))
+            at = max(at, d)
+        return covered > 0.5 * (b - a)
+    segs = [s for s in segs if not off_beat(s)]
     return [s for s in segs
             if not any(o is not s and len(o.anchors) > len(s.anchors) and o.method != "coarse"
                        and core(o)[0] <= core(s)[0] and core(s)[1] <= core(o)[1] for o in segs)]
