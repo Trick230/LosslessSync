@@ -425,8 +425,14 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     log("looking for songs with other voices...")
     segs = tune.find(segs, Rb, Sb, ref16, inter16, ref_dur, log)
     del Rb, Sb
+    segs, through = gaps.play_through(segs, ref16, inter16)
+    segs, ends = gaps.play_ends(segs, ref16, inter16)
     log("looking for parts at another speed...")
     extra = respeed.find(segs, ref16, inter16, ref_dur, log, stretched=mode != "resample")
+    segs, late = gaps.play_through(segs, ref16, inter16, [(x["ref_start"], x["ref_end"]) for x in extra])
+    through = sorted(through + late)
+    for t0, t1 in sorted([(a, b) for a, b, _ in through] + ends):
+        log(f"  {fmt_t(t0)} - {fmt_t(t1)}: nothing shared, but the source runs on: its own sound is kept")
     if extra and enh_dub:                 # they carry the full mix: enhance separates the track
         enh_dub.close()
         enh_dub = None
@@ -467,6 +473,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         "speed_scores": speed_scores, "stretch_mode": mode, "pitch": pitch_info,
         "reference_duration": ref_dur, "reference_audio_delay_s": ref_st.start_time,
         "segments": [], "gaps": [], "opening_segment": opening, "dropouts": dropouts,
+        "played_through": [[round(x, 3) for x in t] for t in through],
     }
     covered = 0.0
     prev = 0.0
@@ -726,6 +733,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             if um:
                 log(f"  not measurable (too little shared sound): {len(um)} stretch(es), "
                     f"{sum(b - a for a, b in um):.0f} s in all")
+            for x in review.shifts(report):
+                log(f"  {x}: too little to hear")
             todo = review.to_listen(report)
             for x in todo:
                 log(f"  listen: {x}")

@@ -83,7 +83,7 @@ class BatchTracks(unittest.TestCase):
             for f in (0.0, 0.5):
                 progress("decode", f)
             open(out, "wb").close()
-            late = 40.0 if "E02" in src else 0.1
+            late = 60.0 if "E02" in src else 0.1
             rep = {"reference": ref, "source": src, "output": out, "coverage_pct": 100.0, "gaps": [], "dropouts": [],
                    "verify": {"median_abs_ms": 0.1, "p95_abs_ms": 0.1, "max_abs_ms": late,
                               "points": [[3.0 + 5 * i, -late if i in (4, 5) else 0.1] for i in range(12)]}}
@@ -122,7 +122,7 @@ class BatchTracks(unittest.TestCase):
         _, out = self.run_whole()
         eps = show.results(out)
         text = "\n".join(show.review_text(out, eps))
-        self.assertIn("S01E02  Show S01E02 PT.mkv\n   1  0:20-0:31  plays 40 ms late\n", text)
+        self.assertIn("S01E02  Show S01E02 PT.mkv\n   1  0:20-0:31  plays 60 ms late\n", text)
         self.assertIn("2 OK, 1 to review, 0 failed", text)
         with mock.patch("builtins.print"):
             cli.main(["review", out, "S01E02", "--ok"])

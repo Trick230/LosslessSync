@@ -10,7 +10,10 @@ from .speed import _hann32, _out_of_band, gcc_phat
 
 OFF_MS = 15.0          # a window beyond this is out of place. Dubs themselves wander: stretches of real
 #                        ones play up to 12 ms away from the rest, and the ones cut badly 17 ms or more.
-#                        Nobody hears it before ~45 ms (ITU-R BT.1359)
+#                        Nobody hears it before ~45 ms (ITU-R BT.1359):
+HEARD_MS = 45.0        # up to this it is only told, not listed to listen to
+THROUGH_S = 15.0       # a hole closed by the dub's own sound (gaps.play_through) is worth a listen
+THROUGH_STEP_S = 3.0   # from this long, or from this when its two sides are out of step
 DROPOUT_S = 0.1        # a dropout this long is worth a listen ...
 DROPOUTS_S = 0.5       # ... and so are shorter ones that add up to this
 NEAR_MS = 3.0          # how close to its place the searches count a peak as in place
@@ -186,6 +189,11 @@ def _runs(items: list[tuple[float, float]], bad) -> list[list[tuple[float, float
     return out
 
 
+def shifts(report: dict) -> list[str]:
+    """Stretches out of place by too little to hear, as text: to know, not to check."""
+    return [describe(x) for x in review(report) if x["kind"] == "shift"]
+
+
 def _plays(ms: float) -> str:
     size = f"{abs(ms) / 1000:.2f} s" if abs(ms) >= 1000 else f"{abs(ms):.0f} ms"
     return f"plays {size} {'late' if ms > 0 else 'early'}"
@@ -193,7 +201,8 @@ def _plays(ms: float) -> str:
 
 def review(report: dict) -> list[dict]:
     """The stretches of an episode worth a listen, in order: {start, end, kind, text}; kind is
-    off (out of place), unmeasured, cut, missing, foreign or gap. From the report alone (one from before the wide
+    off (out of place), shift (the same, but too little to hear), unmeasured,
+    cut, missing, foreign or gap. From the report alone (one from before the wide
     search has no "searched": its unmeasured stretches count as such)."""
     v = report.get("verify") or {}
     points = v.get("points") or []
@@ -203,23 +212,28 @@ def review(report: dict) -> list[dict]:
         out.append({"start": max(0.0, run[0][0] - HALF_WIN_S), "end": run[-1][0] + HALF_WIN_S,
                     "kind": kind, "text": text})
 
+    def add_off(run):
+        ms = max((e for _, e in run), key=abs)
+        add(run, "off" if abs(ms) > HEARD_MS else "shift", _plays(ms))
+
     # points: + is early (ref time - out time); searched: + is late
     late = {c: -e for c, e in points if e is not None}
     late.update({c: e for c, e in v.get("searched") or []})
     # (neighbours among the measured windows: one hidden by dialogue does not break a run)
     for run in _runs(sorted(late.items()), lambda e: abs(e) > OFF_MS):
-        add(run, "off", _plays(max((e for _, e in run), key=abs)))
+        add_off(run)
     # short faults that those did not show
     short: list = []
     for c, e in v.get("short") or []:
-        if abs(e) <= OFF_MS or any(x["start"] < c + SHORT_WIN_S / 2 and x["end"] > c - SHORT_WIN_S / 2 for x in out):
+        if abs(e) <= OFF_MS or any(x["start"] < c + SHORT_WIN_S / 2 and x["end"] > c - SHORT_WIN_S / 2
+                                    for x in out if x["kind"] != "shift"):
             continue
         if short and c - short[-1][-1][0] <= 2 * SHORT_STEP_S + 1e-6:
             short[-1].append((c, e))
         else:
             short.append([(c, e)])
     for run in short:
-        add(run, "off", _plays(max((e for _, e in run), key=abs)))
+        add_off(run)
     known = set(late) | set(v.get("silent") or [])
     # (the voices of a song sung again hide its phase, not its rhythm)
     known |= {c for c, _ in points if any(a <= c <= b for a, b in v.get("songs") or [])}
@@ -237,9 +251,14 @@ def review(report: dict) -> list[dict]:
     for a, b in v.get("run_on") or []:
         inside = [c in good for c, _ in points if a <= c <= b]
         if b - a >= RUN_ON_S and not (inside and all(inside)) and not any(
-                x["start"] <= a + 1 and b - 1 <= x["end"] for x in out):
+                x["start"] <= a + 1 and b - 1 <= x["end"] for x in out if x["kind"] != "shift"):
             out.append({"start": a, "end": b, "kind": "unmeasured",
                         "text": "part of a song placed only by the quiet next to it"})
+    for a, b, jump in report.get("played_through") or []:
+        if b - a >= (THROUGH_STEP_S if abs(jump) * 1000 > HEARD_MS else THROUGH_S) and not any(
+                x["start"] <= a + 1 and b - 1 <= x["end"] for x in out if x["kind"] == "unmeasured"):
+            out.append({"start": a, "end": b, "kind": "unmeasured",
+                        "text": "the dub plays on with no shared sound to place it by"})
     # the track against the dub itself (heard.py)
     lost = dropouts(report)
     cuts = [(a, b) for a, b in v.get("cuts") or []
@@ -272,5 +291,5 @@ def describe(x: dict) -> str:
 
 def to_listen(report: dict) -> list[str]:
     """Everything of an episode worth a listen, as text."""
-    return ([describe(x) for x in review(report)]
+    return ([describe(x) for x in review(report) if x["kind"] != "shift"]
             + [f"{clock(d['start'])} dropout" for d in dropouts(report)])

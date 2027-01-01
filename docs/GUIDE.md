@@ -350,6 +350,8 @@ for nothing, so it does not redo finished episodes either.
    as muted.
 6. **Cut points.** Cuts between segments are placed where the similarity to the reference
    changes. Where the source runs on across a cut, the edit is located in the source itself.
+   Where voices hide what the two tracks share but the source beside a hole is as long as the
+   hole, the source plays on. Its unused opening or ending is taken too when it lines up.
 7. **Songs with other voices.** A title or credits song sung again over the same backing has
    no short chunk in common, so holes of 40 s or more are matched as one piece, by the onsets
    of the backing. A match runs on to the quiet both tracks share, so the song keeps its end.
@@ -379,8 +381,8 @@ The log lists:
 
 What it asks you to listen to, which also makes a batch episode `REVIEW`:
 
-- **out of place**: a 6 s window more than 15 ms off (real dubs wander by a few ms against
-  their reference, which is not audible). A window the timing check cannot measure is searched
+- **out of place**: a 6 s window more than 45 ms off, the least anybody hears. Between 15 and
+  45 ms it is only told, with nothing to do about it. A window the timing check cannot measure is searched
   again up to 10 s away, and 4 s windows every second look for shorter faults (not on a dub
   stretched in time). A song with another voice is checked by its rhythm, which does not show
   less than about 100 ms
@@ -388,12 +390,14 @@ What it asks you to listen to, which also makes a batch episode `REVIEW`:
   is in place before and after it)
 - **no dub**: gaps of 5 s or more, when less than 95% of the reference is covered
 - the end of a song that runs on for 3 s or more with nothing to measure it by
+- a hole of 15 s or more closed with the dub's own sound with nothing shared to place it by (3 s
+  or more when the dub is not in step on both sides of it)
 - **cut**: a hole or a jump of 0.1 s or more in the middle of a sound of the dub (a voice, a
   sung note): the recording has the same sound on both sides of the cut
 - **missing** and **foreign sound**: the finished track compared with the dub itself, every 10 ms.
   Most muted stretches of 0.2 s or more show; another sound of the same loudness may not. The
   fades at the edges of a segment and the parts played at another speed are not compared
-- dropouts of 100 ms or more (all of them when they add up to 0.5 s), a p95 error above 15 ms, or
+- dropouts of 100 ms or more (all of them when they add up to 0.5 s), a p95 error above 45 ms, or
   no window measured at all
 
 `OK` means nothing suspicious was found, not proof. With stretches of eight real

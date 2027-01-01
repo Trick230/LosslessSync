@@ -51,7 +51,7 @@ class Storage(unittest.TestCase):
             raise RuntimeError("bad file")
         open(out, "wb").close()
         rep = {"reference": ref, "source": src, "output": out, "coverage_pct": 100.0, "gaps": [], "dropouts": [],
-               "segments": [], "verify": {"median_abs_ms": 0.1, "p95_abs_ms": 20.0, "max_abs_ms": 20.0, "points": []}}
+               "segments": [], "verify": {"median_abs_ms": 0.1, "p95_abs_ms": 60.0, "max_abs_ms": 60.0, "points": []}}
         with open(opt.report, "w", encoding="utf-8") as f:
             json.dump(rep, f)
         return rep

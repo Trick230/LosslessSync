@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 import numpy as np
-from scipy.signal import fftconvolve
+from scipy.signal import butter, fftconvolve, sosfiltfilt
 
 from . import review
 from .features import ANA_SR, pmap
@@ -385,6 +385,159 @@ def play_out(segs: list[Segment], src16, ref_dur: float,
         closed.append(a.ref_end)
         i -= 1
         out[i:i + 2] = [replace(a, ref_end=s1 + a.offset)]
+    return out, closed
+
+
+THROUGH_MIN_S = 0.3       # shortest hole looked at: below, an edge is only a little off
+THROUGH_JUMP_S = 0.25     # the source beside a hole is as long as the hole, to this
+THROUGH_STRAY_S = 2.0     # a piece this short at an offset of its own, beside the hole, is a mismatch
+DRIFT, DRIFT_MIN_S = 0.01, 4.0    # a speed that far off, over that long, is respeed.find's to place
+STRAY_GAP_S = 0.1         # ... this close to the piece it belongs with
+DEAD_S = 1.0              # the signal is gone when for this long the source is ...
+DEAD_DB = 30.0            # ... this far under the reference, or ...
+STEADY_DB = 1.5           # ... level to this (static, hum); programme moves by far more
+
+
+def _signal_lost(src16, ref16, s0: float, r0: float, dur: float) -> bool:
+    """Whether the source has a stretch of silence or of steady noise where the reference plays."""
+    hop = ANA_SR // 20
+    dur = min(dur, *((len(z) - hop - 1) / ANA_SR - t for z, t in ((src16, s0), (ref16, r0))))
+    x, y = (_energy_db(z, t, t + dur, hop, hop) for z, t in ((src16, s0), (ref16, r0)))
+    n = round(DEAD_S * ANA_SR / hop)
+    if x is None or y is None:
+        return True
+    if min(len(x), len(y)) < n:
+        return bool(np.median(x) < np.median(y) - DEAD_DB)
+    m = min(len(x), len(y))
+    X, Y = (np.lib.stride_tricks.sliding_window_view(z[:m], n) for z in (x, y))
+    quiet = X.max(1) < np.median(Y, axis=1) - DEAD_DB
+    steady = np.ptp(X, axis=1) < STEADY_DB
+    return bool((quiet | (steady & (np.ptp(Y, axis=1) >= 2 * STEADY_DB))).any())
+
+
+END_MIN_S = 3.0           # shortest unused opening or ending worth checking
+END_MAX_S = 120.0         # the part of it next to the segment that is compared
+END_WIN_S = 8.0           # its far end is checked over this much
+END_LAG_S = 3.0           # ... against the same sound this far to either side
+END_SIGMA = 4.5           # ... which its own place must beat by this many deviations
+END_BANDS = ((60.0, 300.0), (300.0, 3400.0), (3500.0, 7000.0))
+
+
+def _onsets(x) -> np.ndarray:
+    """Rises of level per band, every 10 ms: what two dubs over the same music have in common."""
+    hop, out = ANA_SR // 100, []
+    for band in END_BANDS:
+        y = sosfiltfilt(butter(4, band, "bandpass", fs=ANA_SR, output="sos"), x)
+        n = len(y) // hop
+        db = 10 * np.log10((y[:n * hop].reshape(n, hop) ** 2).mean(1) + 1e-8)
+        out.append(np.maximum(np.diff(db, prepend=db[0]), 0.0))
+    return np.array(out)
+
+
+def _belongs(src16, ref16, offset: float, t0: float, t1: float) -> bool:
+    """Whether the source over [t0, t1] of the reference is the same scene, at that offset."""
+    lag, pad = round(END_LAG_S * 100), END_LAG_S
+    a, b = round((t0 - offset) * ANA_SR), round((t1 - offset) * ANA_SR)
+    x = np.asarray(src16[max(a, 0):b], float)
+    i0, i1 = round((t0 - pad) * ANA_SR), round((t1 + pad) * ANA_SR)
+    y = np.asarray(ref16[max(i0, 0):i1], float)
+    y = np.pad(y, (max(-i0, 0), max(i1 - len(ref16), 0)))
+    if len(x) < 2 * ANA_SR or len(y) < len(x):
+        return False
+    X, Y = _onsets(x), _onsets(y)
+    n = X.shape[1]
+    c = np.zeros(min(2 * lag + 1, Y.shape[1] - n + 1))
+    for u, v in zip(X, Y):
+        w = np.lib.stride_tricks.sliding_window_view(v, n)[:len(c)]
+        u = u - u.mean()
+        c += (w @ u) / (w.std(1) * np.sqrt(n) * np.sqrt((u ** 2).sum()) + 1e-9)
+    if len(c) <= lag:
+        return False
+    k = int(np.argmax(c))
+    return abs(k - lag) <= 4 and c[k] > np.median(c) + END_SIGMA * c.std()
+
+
+def play_ends(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tuple[float, float]]]:
+    """(segments, stretches added). The source's opening (or ending) is left unused when voices
+    cover what it shares with the reference. It is taken, at the offset of the segment beside it,
+    when both the whole of it and its far end are the reference's scene there: an advert or
+    another programme before the episode is not."""
+    out = list(segs)
+    added: list[tuple[float, float]] = []
+    if not out:
+        return out, added
+    a, z = out[0], out[-1]
+    t0, t1 = max(a.offset, 0.0), a.ref_start
+    if (a.method != "coarse" and t1 - t0 >= END_MIN_S
+            and not _signal_lost(src16, ref16, t0 - a.offset, t0, t1 - t0)
+            and _belongs(src16, ref16, a.offset, max(t0, t1 - END_MAX_S), t1)
+            and _belongs(src16, ref16, a.offset, t0, min(t0 + END_WIN_S, a.ref_end))):
+        out[0] = replace(a, ref_start=t0)
+        added.append((t0, t1))
+    t0, t1 = z.ref_end, min(len(ref16) / ANA_SR, len(src16) / ANA_SR + z.offset)
+    if (z.method != "coarse" and t1 - t0 >= END_MIN_S
+            and not _signal_lost(src16, ref16, t0 - z.offset, t0, t1 - t0)
+            and _belongs(src16, ref16, z.offset, t0, min(t1, t0 + END_MAX_S))
+            and _belongs(src16, ref16, z.offset, max(t1 - END_WIN_S, z.ref_start), t1)):
+        out[-1] = replace(out[-1], ref_end=t1)
+        added.append((t0, t1))
+    return out, added
+
+
+def _quietest(x, s0: float, dur: float, step: float) -> float:
+    """Seconds into [s0, s0 + dur] of the source where leaving it, and entering it again `step`
+    later, is quietest. In blocks: a hole may last minutes."""
+    best, at = np.inf, 0.0
+    for t in np.arange(0.0, dur, 30.0):
+        d = min(30.0, dur - t)
+        e = [_energy_db(x, s0 + t + u, s0 + t + u + d, 80, 320) for u in {0.0, step}]
+        if any(v is None or not len(v) for v in e):
+            continue
+        lev = np.max(e, axis=0)
+        k = int(np.argmin(lev))
+        if lev[k] < best:
+            best, at = float(lev[k]), t + 0.01 + k * 80 / ANA_SR
+    return min(at, dur)
+
+
+def play_through(segs: list[Segment], ref16, src16, taken=None
+                 ) -> tuple[list[Segment], list[tuple[float, float, float]]]:
+    """(segments, holes closed: start, end, change of offset). Where voices cover what the two recordings share, nothing matches
+    and a hole is left; but the source beside it is exactly as long as the hole, so the recording
+    was never cut there and its own sound is what belongs in it, not the reference's. The two sides
+    meet where the source is quietest. A change of offset that another speed would explain is left
+    to respeed.find, until `taken` says which spans of the reference it filled."""
+    out, closed = list(segs), []
+    i = 0
+    while i + 1 < len(out):
+        a, b = out[i], out[i + 1]
+        hole, jump = b.ref_start - a.ref_end, b.offset - a.offset
+        i += 1
+        if (hole < THROUGH_MIN_S or abs(jump) > THROUGH_JUMP_S or hole - jump < THROUGH_MIN_S
+                or "coarse" in (a.method, b.method)
+                or (taken is None and hole >= DRIFT_MIN_S and abs(jump) >= DRIFT * hole)
+                or any(t0 < b.ref_start and t1 > a.ref_end for t0, t1 in taken or [])
+                or _signal_lost(src16, ref16, a.ref_end - a.offset, a.ref_end, hole - max(jump, 0.0))):
+            continue
+        t0, t1 = a.ref_end, b.ref_start
+        # a stray piece on either side of the hole, between two that agree
+        if (i >= 2 and a.ref_end - a.ref_start < THROUGH_STRAY_S
+                and abs(out[i - 2].offset - b.offset) < 0.005
+                and a.ref_start - out[i - 2].ref_end <= STRAY_GAP_S):
+            i -= 1
+            del out[i]
+            a = out[i - 1]
+        elif (i + 1 < len(out) and b.ref_end - b.ref_start < THROUGH_STRAY_S
+                and abs(out[i + 1].offset - a.offset) < 0.005
+                and out[i + 1].ref_start - b.ref_end <= STRAY_GAP_S):
+            del out[i]
+            b = out[i]
+        jump = b.offset - a.offset
+        # audio lost in there (jump > 0) leaves a gap that long, as at any other dropout
+        at = t0 + _quietest(src16, t0 - a.offset, t1 - t0 - max(jump, 0.0), max(-jump, 0.0))
+        out[i - 1] = replace(a, ref_end=at)
+        out[i] = replace(b, ref_start=at + max(jump, 0.0))
+        closed.append((t0, t1, jump))
     return out, closed
 
 

@@ -12,7 +12,7 @@ import time
 from .. import LLS
 from ..audio import media
 from ..sync.pipeline import Options
-from ..sync.review import OFF_MS
+from ..sync.review import HEARD_MS
 from . import report_html
 from .batch import (
     _key,
@@ -54,7 +54,7 @@ def workdir():
 def run(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
         ref_glob: str | None = None, src_glob: str | None = None, overwrite: bool = False, mux: bool = False,
         track_map: dict | None = None, dry_run: bool = False, only=None, log_fn=print, progress=None,
-        stop_asked=None, skip=None, check_p95_ms: float = OFF_MS, given=None, event=None,
+        stop_asked=None, skip=None, check_p95_ms: float = HEARD_MS, given=None, event=None,
         stop_file: str | None = None) -> dict:
     """batch() for these folders. The episodes another machine has are left to it."""
     refs, srcs, outs = Folder(ref_dir), Folder(src_dir), Folder(out_dir)
@@ -293,7 +293,7 @@ def _send(outs: Folder, folder: str, stem: str, fmt: str, ref: str, src: str, ok
         with open(path, "w", encoding="utf-8") as f:
             json.dump(rep, f, indent=2)
         if os.path.isfile(os.path.join(folder, f"{stem}.html")):
-            episode_html(path, OFF_MS)
+            episode_html(path, HEARD_MS)
         outs.drop(f"{stem}.json")     # done again: the old report must not stand for the new track
     for name in names:
         if os.path.isfile(os.path.join(folder, name)):

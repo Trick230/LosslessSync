@@ -1,5 +1,6 @@
 """Gaps: offset runs, dropouts and short slips."""
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 import numpy as np
@@ -175,7 +176,7 @@ class ShortSlips(unittest.TestCase):
             spans = [{"start": a, "end": b, "offset": o} for a, b, o in ((1, 20, 1.0), (20, 24, 1.04), (24, 49, 1.0))]
             v = pipeline.verify(self.ref, self.out, spans)
             v["short"] = review.search_short(self.ref, self.out, spans)
-            self.assertEqual([x["kind"] for x in review.review({"verify": v})], ["off"] * bad)
+            self.assertEqual([x["kind"] for x in review.review({"verify": v})], ["shift"] * bad)
 
     def test_left_alone(self):
         self.assertEqual(len(self.pieces(0.008)), 1)                        # not heard
@@ -247,3 +248,77 @@ class PlayOut(unittest.TestCase):
         segs = [Segment([], offset=0.0, ref_start=0.0, ref_end=20.0),
                 Segment([], offset=0.95, ref_start=20.95, ref_end=26.95)]
         self.assertEqual(gaps.play_out(segs, x, 60.0), (segs, []))
+
+
+class PlayThrough(unittest.TestCase):
+    """A hole of 10 s where nothing matches, and the source beside it."""
+    def setUp(self):
+        rng = np.random.default_rng(0)
+        beat = np.repeat(rng.uniform(0.02, 1, 60 * 10), ANA_SR // 10)
+        self.ref, self.src = (rng.standard_normal((2, 60 * ANA_SR)) * 0.1 * beat).astype(np.float32)
+
+    def run_through(self, *segs):
+        segs = [Segment([], offset=o, ref_start=a, ref_end=b, method=m) for a, b, o, m in segs]
+        out, closed = gaps.play_through(segs, self.ref, self.src)
+        return out, closed, segs
+
+    def test_source_runs_on(self):
+        self.src[25 * ANA_SR:int(25.2 * ANA_SR)] = 0
+        for jump in (0.0, -0.09, 0.03):
+            (a, b), closed, _ = self.run_through((1, 20, 0.0, "phat"), (30, 50, jump, "flux"))
+            self.assertEqual(closed, [(20, 30, jump)])
+            self.assertAlmostEqual(a.ref_end, 25.1, delta=0.11)       # met in the quiet
+            self.assertAlmostEqual(b.ref_start - a.ref_end, max(jump, 0))
+            self.assertEqual((a.ref_start, b.ref_end, b.offset), (1, 50, jump))
+
+    def test_splice_stays_in_the_hole(self):
+        self.src[int(30.05 * ANA_SR):int(30.2 * ANA_SR)] = 0          # the next part's own pause
+        (a, b), _, _ = self.run_through((1, 20, 0.0, "phat"), (30, 50, -0.09, "phat"))
+        self.assertTrue(20 <= a.ref_end == b.ref_start <= 30)
+
+    def test_another_speed_is_looked_for_first(self):
+        segs = [Segment([], offset=o, ref_start=a, ref_end=b, method="phat")
+                for a, b, o in ((1, 20, 0.0), (30, 50, 0.2))]
+        for taken, n in ((None, 0), ([(20.5, 29.0)], 0), ([(40.0, 45.0)], 1)):
+            self.assertEqual(len(gaps.play_through(segs, self.ref, self.src, taken)[1]), n)
+
+    def test_stray_piece_goes(self):
+        for segs in (((1, 19, 0.0, "phat"), (19.09, 20, 0.09, "flux"), (30, 50, 0.0, "phat")),
+                     ((1, 20, 0.0, "phat"), (30, 31, 0.09, "flux"), (31, 50, 0.0, "phat"))):
+            out, closed, _ = self.run_through(*segs)
+            self.assertEqual([s.offset for s in out], [0.0, 0.0])
+            self.assertEqual(out[0].ref_end, out[1].ref_start)
+            self.assertEqual(len(closed), 1)
+
+    def test_opening_and_ending(self):
+        rng = np.random.default_rng(2)
+        beat = np.repeat(rng.uniform(0.02, 1, 60 * 10), ANA_SR // 10)
+        music = rng.standard_normal(60 * ANA_SR) * 0.1 * beat
+        ref = (music + self.ref).astype(np.float32)
+        x = (music + self.src).astype(np.float32)
+        seg = Segment([], offset=0.0, ref_start=20.0, ref_end=40.0, method="phat")
+        out, added = gaps.play_ends([seg], ref, x)
+        self.assertEqual(added, [(0, 20), (40, 60)])
+        self.assertEqual((out[0].ref_start, out[0].ref_end), (0, 60))
+        out, _ = gaps.play_ends([replace(seg, offset=3.0)], ref, x[3 * ANA_SR:])    # starts later
+        self.assertEqual(out[0].ref_start, 3.0)
+        other = x.copy()                                                          # an advert
+        other[:10 * ANA_SR] = self.src[20 * ANA_SR:30 * ANA_SR]
+        out, added = gaps.play_ends([seg], ref, other)
+        self.assertEqual(added, [(40, 60)])
+        self.assertEqual(gaps.play_ends([seg], ref, np.roll(x, 7 * ANA_SR)), ([seg], []))    # another scene
+
+    def test_real_holes_stay(self):
+        def stays(*segs):
+            out, closed, same = self.run_through(*segs)
+            self.assertEqual((out, closed), (same, []))
+        two = (1, 20, 0.0, "phat"), (30, 50, 0.0, "phat")
+        stays(two[0], (30, 50, 10.0, "phat"))                 # cut out of the source
+        stays(two[0], (30, 50, 5.0, "phat"))                  # something shorter in its place
+        stays(two[0], (30, 50, 0.0, "coarse"))
+        x = self.src.copy()
+        self.src[22 * ANA_SR:24 * ANA_SR] = 0                 # the signal went away
+        stays(*two)
+        self.src = x
+        self.src[22 * ANA_SR:24 * ANA_SR] = np.random.default_rng(1).standard_normal(2 * ANA_SR) * 0.1
+        stays(*two)                                           # static

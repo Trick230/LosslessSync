@@ -4,7 +4,7 @@ from __future__ import annotations
 import html
 import os
 
-from ..sync.review import OFF_MS, dropouts, review
+from ..sync.review import HEARD_MS, dropouts, review, shifts
 
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1d1b;--mut:#6b6b66;--line:#deded8;--card:#fff;
@@ -119,18 +119,18 @@ def _verify_plot(r: dict) -> str:
             g.append(f"<line x1={X(t):.1f} x2={X(t):.1f} y1={top + h - 6} y2={top + h} "
                      f"stroke='var(--gap)'><title>{_t(t)}: not measured</title></line>")
             continue
-        col = "var(--ok)" if abs(e) <= OFF_MS else "var(--drop)"
+        col = "var(--ok)" if abs(e) <= HEARD_MS else "var(--drop)"
         g.append(f"<circle cx={X(t):.1f} cy={Y(e):.1f} r=3 fill='{col}'>"
                  f"<title>{_t(t)}: {e:+.3f} ms</title></circle>")
     g.append(_ticks(dur, x0, w, top + h + 14))
     return (f"<svg viewBox='0 0 {W} {H}' role=img aria-label='verify error per window'>"
             f"{''.join(g)}</svg><p class=mut>Timing error of the result against the reference, "
-            f"per 6 s window (ms, clipped at ±{lim:.0f}). Up to {OFF_MS:g} ms cannot be heard: nothing "
+            f"per 6 s window (ms, clipped at ±{lim:.0f}). Up to {HEARD_MS:g} ms cannot be heard: nothing "
             f"to do about it. Grey ticks: windows that could not be "
             f"measured (no shared music/effects).</p>")
 
 
-def review_items(r: dict, p95_ms: float = OFF_MS) -> list[str]:
+def review_items(r: dict, p95_ms: float = HEARD_MS) -> list[str]:
     """Things worth a look, most important first."""
     out = []
     for d in dropouts(r):
@@ -145,14 +145,16 @@ def review_items(r: dict, p95_ms: float = OFF_MS) -> list[str]:
     names = {"off": "<b class=bad>out of place</b>", "unmeasured": "<b class=warn>not measured</b>",
              "gap": "<b class=warn>gap</b>", "cut": "<b class=bad>cut</b>",
              "missing": "<b class=bad>missing</b>", "foreign": "<b class=bad>foreign sound</b>"}
-    out += [f"{names[x['kind']]} {_t(x['start'])} - {_t(x['end'])}: {_e(x['text'])}; listen" for x in review(r)]
+    out += [f"{names[x['kind']]} {_t(x['start'])} - {_t(x['end'])}: {_e(x['text'])}; listen"
+            for x in review(r) if x["kind"] != "shift"]
     cov = r.get("coverage_pct")
     if cov is not None and cov < 95:
         out.append(f"<b class=warn>coverage</b> only {cov:.1f}% of the reference has source audio")
+    out += [f"<span class=mut>{_e(x)}: too little to hear, nothing to do</span>" for x in shifts(r)]
     return out
 
 
-def episode_page(r: dict, p95_ms: float = OFF_MS) -> str:
+def episode_page(r: dict, p95_ms: float = HEARD_MS) -> str:
     name = os.path.basename(r.get("output") or r.get("source") or "episode")
     v = r.get("verify") or {}
     errs = [e for _, e in v.get("points") or [] if e is not None]
@@ -163,7 +165,7 @@ def episode_page(r: dict, p95_ms: float = OFF_MS) -> str:
     kpis = [("coverage", _num(r.get("coverage_pct"), ".1f", "%")),
             ("median error", _num(v.get("median_abs_ms"), ".3f", " ms")),
             ("p95 error", _num(v.get("p95_abs_ms"), ".3f", " ms")),
-            ("in place", _num(100 * sum(abs(e) <= OFF_MS for e in errs) / len(errs) if errs else None, ".1f", "%")),
+            ("in place", _num(100 * sum(abs(e) <= HEARD_MS for e in errs) / len(errs) if errs else None, ".1f", "%")),
             ("windows measured", f"{v.get('measured', '-')}/{v.get('windows', '-')}"),
             ("segments", str(len(r.get("segments", [])))),
             ("gaps", str(len(r.get("gaps", [])))),

@@ -24,6 +24,19 @@ class Review(unittest.TestCase):
         self.assertEqual(self.said([0.1, -12.0, -12.0, 12.0]), [])   # as the dub's own mix does
         self.assertEqual(self.said([0.1, 40.0, 0.1]), ["0:06-0:12 plays 40 ms early"])
 
+    def test_too_little_to_hear(self):
+        rep = {"verify": {"points": [[4, 0.1], [9, -40.0], [14, 0.1], [19, 0.0], [24, -60.0], [29, 0.0]]}}
+        self.assertEqual(review.shifts(rep), ["0:06-0:12 plays 40 ms late"])
+        self.assertEqual(review.to_listen(rep), ["0:21-0:27 plays 60 ms late"])
+
+        # and it hides no fault inside it
+        rep = {"verify": {"points": [[4, 0.1], [9, -20.0], [14, 0.1]], "short": [[9.0, 300.0], [10.0, 300.0]]}}
+        self.assertEqual(len(review.to_listen(rep)), 1)
+
+    def test_holes_played_through(self):
+        for hole, n in (([100, 110, 0.01], 0), ([100, 120, 0.01], 1), ([100, 105, -0.13], 1), ([100, 102, -0.13], 0)):
+            self.assertEqual(len(review.to_listen({"played_through": [hole]})), n)
+
     def test_the_wide_search(self):
         none = [0.0] + [None] * 7 + [0.0]
         self.assertEqual(self.said(none), ["0:06-0:42 no shared sound to check it by"])

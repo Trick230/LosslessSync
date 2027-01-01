@@ -17,7 +17,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from ..audio import media
 from ..stretch import stems
 from ..sync.pipeline import Options, auto_pick, sync, uses_stems
-from ..sync.review import OFF_MS, to_listen
+from ..sync.review import HEARD_MS, to_listen
 from . import report_html, tracks
 from .progress import overall
 
@@ -525,7 +525,7 @@ def table(episodes: list[dict]) -> list[str]:
 
 def batch(ref_dir: str, src_dir: str, out_dir: str, opt: Options, fmt: str = "flac",
           ref_glob: str | None = None, src_glob: str | None = None, jobs: int = 1,
-          overwrite: bool = False, mux: bool = False, check_p95_ms: float = OFF_MS,
+          overwrite: bool = False, mux: bool = False, check_p95_ms: float = HEARD_MS,
           dry_run: bool = False, log_fn=print, progress=None, track_map: dict | None = None,
           given: list[tuple[str, str, str, bool]] | None = None, event=None,
           stop_file: str | None = None, stop_asked=None, skip=None, only=None) -> dict:
