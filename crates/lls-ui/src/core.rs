@@ -488,17 +488,48 @@ pub fn speed_arg(r: i32, d: i32) -> String {
     format!("{}/{}", n / g, m / g)
 }
 
+/// The state that says which required paths are blank, if any.
+pub fn missing(o: &Options) -> Option<&'static str> {
+    let blank = |s: &str| s.trim().is_empty();
+    if o.mode == 0 {
+        match (blank(&o.ref_file), blank(&o.src_file)) {
+            (true, true) => Some("need-files"),
+            (true, false) => Some("need-ref"),
+            (false, true) => Some("need-dub"),
+            _ => None,
+        }
+    } else {
+        match (blank(&o.ref_dir), blank(&o.out_dir)) {
+            (true, true) => Some("need-folders"),
+            (true, false) => Some("need-ref-dir"),
+            (false, true) => Some("need-out-dir"),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a state of `missing` is about this path.
+pub fn lacks(state: &str, f: Field) -> bool {
+    match f {
+        Field::RefFile => matches!(state, "need-files" | "need-ref"),
+        Field::SrcFile => matches!(state, "need-files" | "need-dub"),
+        Field::RefDir => matches!(state, "need-folders" | "need-ref-dir"),
+        Field::OutDir => matches!(state, "need-folders" | "need-out-dir"),
+        Field::OutFile | Field::SrcDir => false, // blank has a meaning there
+    }
+}
+
 /// The lls arguments for the options, the report it will write and the output folder;
 /// Err: the state that says what is missing.
 pub fn build_args(o: &Options) -> Result<(Vec<String>, PathBuf, PathBuf), &'static str> {
+    if let Some(state) = missing(o) {
+        return Err(state);
+    }
     let mut a: Vec<String> = vec![];
     let (report, out_dir);
     let flac;
     if o.mode == 0 {
         let (r, s) = (&o.ref_file, &o.src_file);
-        if r.trim().is_empty() || s.trim().is_empty() {
-            return Err("need-files");
-        }
         let (r, s) = (abs(r), abs(s));
         let out = if o.out_file.trim().is_empty() { default_output(&s, o.ext()) } else { abs(&o.out_file) };
         let (out, rep) = plan_outputs(&r, &s, &out)?;
@@ -515,9 +546,6 @@ pub fn build_args(o: &Options) -> Result<(Vec<String>, PathBuf, PathBuf), &'stat
         }
     } else {
         let (r, s, out) = (&o.ref_dir, &o.src_dir, &o.out_dir);
-        if r.trim().is_empty() || out.trim().is_empty() {
-            return Err("need-folders");
-        }
         let (r, out) = (abs(r), abs(out));
         let s = if s.trim().is_empty() { s.clone() } else { abs(s) };
         out_dir = PathBuf::from(&out);
@@ -1456,6 +1484,17 @@ mod tests {
         assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
         assert!(std::fs::read_to_string(&real).unwrap().contains("mode=0"));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_paths_are_named() {
+        let (a, b) = (|| "a".to_string(), || " ".to_string());
+        let one = |r, s| missing(&Options { ref_file: r, src_file: s, ..Options::default() });
+        assert_eq!([one(b(), b()), one(b(), a()), one(a(), b()), one(a(), a())], [Some("need-files"), Some("need-ref"), Some("need-dub"), None]);
+        let all = |r, o| missing(&Options { mode: 1, ref_dir: r, out_dir: o, ..Options::default() });
+        assert_eq!([all(b(), b()), all(b(), a()), all(a(), b()), all(a(), a())], [Some("need-folders"), Some("need-ref-dir"), Some("need-out-dir"), None]);
+        assert!(lacks("need-out-dir", Field::OutDir) && !lacks("need-out-dir", Field::RefDir) && !lacks("need-folders", Field::SrcDir));
+        assert!(Field::ALL.iter().all(|f| !lacks("ready", *f)));
     }
 
     #[test]

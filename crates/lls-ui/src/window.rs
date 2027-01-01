@@ -800,9 +800,14 @@ impl Render for MainWindow {
         let indent = || div().flex_none().w(px(LEAD));
 
         // a caption, a text box and its Browse button; the output's has the format before the box
+        // what is still missing, as the paths are now: it goes as they are filled
+        if self.state.starts_with("need-") {
+            self.state = core::missing(&self.options).unwrap_or("ready");
+        }
+        let state = self.state;
         let mut path_row = |field: Field, label: &'static str, hint: &'static str, id: &'static str, format: Option<Dropdown>| {
             let b = self.boxes[slot(field)].clone();
-            b.update(cx, |t, _| t.configure(label.into(), hint.into(), !running));
+            b.update(cx, |t, _| t.configure(label.into(), hint.into(), !running, core::lacks(state, field)));
             let t = this.downgrade();
             row().child(lead(label)).children(format).child(b).child(Btn::new(id, "Browse...").enabled(!running).on_click(move |window, cx| {
                 t.update(cx, |t, cx| t.browse(field, window, cx)).ok();
@@ -1199,7 +1204,7 @@ impl Render for MainWindow {
             }
             _ => ("Sync".to_string(), true),
         };
-        let status = run::status_text(self.state, self.progress, &self.episode, &self.stage, self.seconds);
+        let status = run::status_text(state, self.progress, &self.episode, &self.stage, self.seconds);
         let (tw, tc) = (this.downgrade(), this.downgrade());
         let footer = div()
             .flex_none()
@@ -1211,7 +1216,7 @@ impl Render for MainWindow {
             .when(!self.show_jobs, |d| d.child(
                 row()
                     .flex_none()
-                    .child(div().flex_1().min_w_0().truncate().text_color(c.dim).child(status))
+                    .child(div().flex_1().min_w_0().truncate().text_color(if state.starts_with("need-") { c.warn } else { c.dim }).child(status))
                     .when(running, |d| {
                         d.child(
                             div().relative().flex_none().w(px(160.)).h(px(4.)).rounded(px(2.)).bg(c.track).child(

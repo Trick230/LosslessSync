@@ -688,7 +688,11 @@ pub fn status_text(state: &str, progress: f32, episode: &str, stage: &str, secon
         "done" => format!("Done in {}", crate::batch::duration(seconds)),
         "errors" => "Finished with errors: see the report".into(),
         "need-files" => "Choose the reference and the dub".into(),
+        "need-ref" => "Choose the reference".into(),
+        "need-dub" => "Choose the dub".into(),
         "need-folders" => "Choose the reference and output folders".into(),
+        "need-ref-dir" => "Choose the reference folder".into(),
+        "need-out-dir" => "Choose the output folder".into(),
         "reading" => "Reading the folder...".into(),
         "nothing" => "No episode is ticked".into(),
         "same-file" => "The output cannot be one of the input files".into(),
@@ -797,6 +801,9 @@ mod tests {
         assert_eq!(status_text("running", 0.5, "s1e1", "zzz", 0), "50%\u{2003}s1e1\u{2003}zzz\u{2003}0 s");
         assert_eq!(status_text("done", 1.0, "", "", 12), "Done in 12 s");
         assert_eq!(status_text("need-files", 0.0, "", "", 0), "Choose the reference and the dub");
+        for s in ["need-ref", "need-dub", "need-folders", "need-ref-dir", "need-out-dir"] {
+            assert!(status_text(s, 0.0, "", "", 0).starts_with("Choose the "), "{s}");
+        }
         assert_eq!(status_text("anything else", 0.0, "", "", 0), "Failed");
         assert_eq!(stage_text("ok"), "Done");
         assert_eq!(stage_text("unknown"), "unknown");

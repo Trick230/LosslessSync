@@ -118,6 +118,7 @@ pub struct TextBox {
     label: SharedString,
     placeholder: SharedString,
     enabled: bool,
+    missing: bool, // blank, and a sync was asked for
     scroll: Pixels, // how far the text is moved left
     line: Option<ShapedLine>,
     bounds: Option<Bounds<Pixels>>,
@@ -156,6 +157,7 @@ impl TextBox {
             label: SharedString::default(),
             placeholder: SharedString::default(),
             enabled: true,
+            missing: false,
             scroll: px(0.),
             line: None,
             bounds: None,
@@ -166,11 +168,12 @@ impl TextBox {
         }
     }
 
-    /// What the owner sets each frame: the accessible name, the hint and whether it can be used.
-    pub fn configure(&mut self, label: SharedString, placeholder: SharedString, enabled: bool) {
+    /// What the owner sets each frame: the accessible name, the hint, whether it can be used and whether it lacks a path.
+    pub fn configure(&mut self, label: SharedString, placeholder: SharedString, enabled: bool, missing: bool) {
         self.label = label;
         self.placeholder = placeholder;
         self.enabled = enabled;
+        self.missing = missing;
     }
 
     pub fn text(&self) -> &str {
@@ -688,14 +691,14 @@ impl Render for TextBox {
                         )
                     }),
             )
-            // the border: the accent while the box has the focus
+            // the border: a warning while the path is missing, else the accent while the box has the focus
             .child(
                 div()
                     .absolute()
                     .inset_0()
                     .rounded(px(theme::RADIUS))
-                    .border(px(if focused { 2. } else { 1. }))
-                    .border_color(if focused { c.accent } else { c.edit_line }),
+                    .border(px(if focused || self.missing { 2. } else { 1. }))
+                    .border_color(if self.missing { c.warn } else if focused { c.accent } else { c.edit_line }),
             )
     }
 }
