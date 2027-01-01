@@ -22,7 +22,7 @@ from ..audio import media, wavio
 from ..audio.render import render
 from ..audio.wavio import read_info
 from ..stretch import signalsmith, stems, wsola
-from . import bridge, cuts, enhance, gaps, respeed, review, segments, speed, tune
+from . import bridge, cuts, enhance, gaps, heard, respeed, review, segments, speed, tune
 from .features import ANA_SR, feature_energies, features, pmap, postprocess
 
 SPEED_ALIASES = {"pal": 1001 / 960, "pal24": 25 / 24, "ntsc": 960 / 1001, "1": 1.0, "none": 1.0}
@@ -620,7 +620,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 f"({c['unused_s'] + c['tail_s']:.1f} s, {c['tail_s']:.1f} s of it moved out of "
                 f"the next part's start)")
         if bridges:
-            report["bridges"] = [{"ref_s": c["ref_s"], "unused_s": c["unused_s"],
+            report["bridges"] = [{"ref_s": c["ref_s"], "until_s": c["q_start_out"] / info.sr,
+                                  "unused_s": c["unused_s"],
                                   "tail_s": c["tail_s"]} for c in bridges]
         rest_job = None                    # shared_rest, made while the track is enhanced
         if opt.enhance:
@@ -701,6 +702,20 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                      for a, b in [s.agreed or (s.ref_start, s.ref_end)]]
             v["songs"] = [[float(a), float(b)] for a, b in songs if tune.check(ref16, out16, a, b)]
             v["silent"] = review.silent(ref16, out16, v["points"])
+            try:
+                # a line kept over the fill (bridge) is not cut, and its tail left the next piece
+                kept = [(b["ref_s"], b["until_s"]) for b in report.get("bridges", [])]
+                moved = [(b["until_s"], b["until_s"] + b["tail_s"] + bridge.END_FADE_S)
+                         for b in report.get("bridges", [])]
+                dub = heard.bands(inter16)
+                differs = heard.differs(dub, heard.bands(out16), segs, moved,
+                                        max(heard.EDGE_S, opt.fade_ms / 1000))
+                v["cuts"] = heard.cut_sounds(
+                    dub, segs, ref_dur, kept + [(x["ref_start"], x["ref_end"]) for x in extra])
+                v["differs"] = differs
+                del dub
+            except Exception as e:      # only a check: the track stands without it
+                log(f"  warning: the track was not compared with the dub ({type(e).__name__}: {e})")
             if v.get("measured"):
                 on_rest = (f" ({v['measured_on_rest']} on the source without its vocals)"
                            if v.get("measured_on_rest") else "")
@@ -711,9 +726,9 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             if um:
                 log(f"  not measurable (too little shared sound): {len(um)} stretch(es), "
                     f"{sum(b - a for a, b in um):.0f} s in all")
-            todo = review.review(report)
+            todo = review.to_listen(report)
             for x in todo:
-                log(f"  listen: {review.describe(x)}")
+                log(f"  listen: {x}")
             if not todo:
                 log("  nothing to listen to")
         except BaseException:

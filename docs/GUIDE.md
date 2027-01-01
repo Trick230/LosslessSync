@@ -388,6 +388,11 @@ What it asks you to listen to, which also makes a batch episode `REVIEW`:
   is in place before and after it)
 - **no dub**: gaps of 5 s or more, when less than 95% of the reference is covered
 - the end of a song that runs on for 3 s or more with nothing to measure it by
+- **cut**: a hole or a jump of 0.1 s or more in the middle of a sound of the dub (a voice, a
+  sung note): the recording has the same sound on both sides of the cut
+- **missing** and **foreign sound**: the finished track compared with the dub itself, every 10 ms.
+  Most muted stretches of 0.2 s or more show; another sound of the same loudness may not. The
+  fades at the edges of a segment and the parts played at another speed are not compared
 - dropouts of 100 ms or more (all of them when they add up to 0.5 s), a p95 error above 15 ms, or
   no window measured at all
 
@@ -397,8 +402,8 @@ episodes displaced on purpose by 40 ms to 2 s, it found 97% of those that lasted
 
 `--report` writes the same information as JSON (segments, gaps, `dropouts`,
 `opening_segment` and the per-window timing check). A name ending in `.html` writes a
-self-contained page instead: what to review (the list above and the windows off by more than 1 ms), a timeline of segments, cuts, gaps and dropouts, a plot of the timing error per
-window, and the tables.
+self-contained page instead: what to review (the list above), a timeline of segments, cuts, gaps and dropouts, a plot of the timing error per
+window (deviations too small to hear show only there), and the tables.
 
 ## Testing
 

@@ -4,6 +4,8 @@ from __future__ import annotations
 import html
 import os
 
+from ..sync.review import OFF_MS, dropouts, review
+
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1d1b;--mut:#6b6b66;--line:#deded8;--card:#fff;
 --seg:#3b7dd8;--seg2:#6aa1ea;--gap:#c9c9c2;--drop:#d8453b;--warn:#c98a12;--ok:#2f9e5a}
@@ -105,13 +107,10 @@ def _verify_plot(r: dict) -> str:
     W, H, x0, w, top, h = 1000, 200, 40, 950, 10, 160
     vals = [abs(e) for _, e in pts if e is not None]
     vals.sort()
-    lim = max(2.0, min(10.0, (vals[int(0.95 * (len(vals) - 1))] if vals else 1.0) * 2))
+    lim = max(2.0, min(20.0, (vals[int(0.95 * (len(vals) - 1))] if vals else 1.0) * 2))
     Y = lambda e: top + h / 2 - max(-lim, min(lim, e)) / lim * h / 2
     X = lambda t: x0 + t / dur * w
     g = [f"<rect x={x0} y={top} width={w} height={h} fill='none' stroke='var(--line)'/>"]
-    for v in (-1.0, 1.0):
-        g.append(f"<line x1={x0} x2={x0 + w} y1={Y(v):.1f} y2={Y(v):.1f} stroke='var(--warn)' "
-                 f"stroke-dasharray='4 3'/><text x={x0 - 4} y={Y(v) + 4:.1f} text-anchor=end>{v:+.0f}</text>")
     g.append(f"<line x1={x0} x2={x0 + w} y1={Y(0):.1f} y2={Y(0):.1f} stroke='var(--line)'/>"
              f"<text x={x0 - 4} y={Y(0) + 4:.1f} text-anchor=end>0</text>"
              f"<text x={x0 - 4} y={top + 10} text-anchor=end>{lim:.0f}</text>")
@@ -120,19 +119,19 @@ def _verify_plot(r: dict) -> str:
             g.append(f"<line x1={X(t):.1f} x2={X(t):.1f} y1={top + h - 6} y2={top + h} "
                      f"stroke='var(--gap)'><title>{_t(t)}: not measured</title></line>")
             continue
-        col = "var(--ok)" if abs(e) <= 1 else "var(--warn)" if abs(e) <= 5 else "var(--drop)"
+        col = "var(--ok)" if abs(e) <= OFF_MS else "var(--drop)"
         g.append(f"<circle cx={X(t):.1f} cy={Y(e):.1f} r=3 fill='{col}'>"
                  f"<title>{_t(t)}: {e:+.3f} ms</title></circle>")
     g.append(_ticks(dur, x0, w, top + h + 14))
     return (f"<svg viewBox='0 0 {W} {H}' role=img aria-label='verify error per window'>"
             f"{''.join(g)}</svg><p class=mut>Timing error of the result against the reference, "
-            f"per 6 s window (ms, clipped at ±{lim:.0f}). Grey ticks: windows that could not be "
+            f"per 6 s window (ms, clipped at ±{lim:.0f}). Up to {OFF_MS:g} ms cannot be heard: nothing "
+            f"to do about it. Grey ticks: windows that could not be "
             f"measured (no shared music/effects).</p>")
 
 
-def review_items(r: dict, p95_ms: float = 1.0) -> list[str]:
+def review_items(r: dict, p95_ms: float = OFF_MS) -> list[str]:
     """Things worth a look, most important first."""
-    from ..sync.review import dropouts, review
     out = []
     for d in dropouts(r):
         what = "audio lost" if d["kind"] == "lost" else "muted"
@@ -141,30 +140,22 @@ def review_items(r: dict, p95_ms: float = 1.0) -> list[str]:
     v = r.get("verify") or {}
     if v.get("p95_abs_ms") is not None and v["p95_abs_ms"] > p95_ms:
         out.append(f"<b class=warn>timing</b> p95 {v['p95_abs_ms']:.2f} ms is above {p95_ms:g} ms")
-    bad = [(t, e) for t, e in v.get("points") or [] if e is not None and abs(e) > 1.0]
-    for t, e in sorted(bad, key=lambda x: -abs(x[1]))[:15]:
-        out.append(f"<b class={'bad' if abs(e) > 5 else 'warn'}>window</b> around {_t(t)}: "
-                   f"{e:+.3f} ms")
-    if len(bad) > 15:
-        out.append(f"... and {len(bad) - 15} more window(s) above 1 ms")
     if "verify" in r and not v.get("measured"):
         out.append("<b class=warn>not verified</b>: no window could be measured")
     names = {"off": "<b class=bad>out of place</b>", "unmeasured": "<b class=warn>not measured</b>",
-             "gap": "<b class=warn>gap</b>"}
+             "gap": "<b class=warn>gap</b>", "cut": "<b class=bad>cut</b>",
+             "missing": "<b class=bad>missing</b>", "foreign": "<b class=bad>foreign sound</b>"}
     out += [f"{names[x['kind']]} {_t(x['start'])} - {_t(x['end'])}: {_e(x['text'])}; listen" for x in review(r)]
     cov = r.get("coverage_pct")
     if cov is not None and cov < 95:
         out.append(f"<b class=warn>coverage</b> only {cov:.1f}% of the reference has source audio")
-    for s in r.get("segments", []):
-        if s.get("spread_ms") is not None and s["spread_ms"] > 1.0:
-            out.append(f"<b class=warn>segment</b> {_t(s['ref_start'])} - {_t(s['ref_end'])}: "
-                       f"offset spread {s['spread_ms']:.2f} ms")
     return out
 
 
-def episode_page(r: dict, p95_ms: float = 1.0) -> str:
+def episode_page(r: dict, p95_ms: float = OFF_MS) -> str:
     name = os.path.basename(r.get("output") or r.get("source") or "episode")
     v = r.get("verify") or {}
+    errs = [e for _, e in v.get("points") or [] if e is not None]
     kp = r.get("keep_pitch")
     mode = r.get("stretch_mode", "-")
     if kp:
@@ -172,7 +163,7 @@ def episode_page(r: dict, p95_ms: float = 1.0) -> str:
     kpis = [("coverage", _num(r.get("coverage_pct"), ".1f", "%")),
             ("median error", _num(v.get("median_abs_ms"), ".3f", " ms")),
             ("p95 error", _num(v.get("p95_abs_ms"), ".3f", " ms")),
-            ("within 1 ms", _num(v.get("within_1ms_pct"), ".1f", "%")),
+            ("in place", _num(100 * sum(abs(e) <= OFF_MS for e in errs) / len(errs) if errs else None, ".1f", "%")),
             ("windows measured", f"{v.get('measured', '-')}/{v.get('windows', '-')}"),
             ("segments", str(len(r.get("segments", [])))),
             ("gaps", str(len(r.get("gaps", [])))),

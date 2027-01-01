@@ -30,6 +30,9 @@ HALF_WIN_S = 3.0       # verify's windows are 6 s: half of one
 SPLICE_S = 0.05        # touching pieces this close in offset are one, with a slip of the dub spliced in
 
 
+DIFFERS = {"missing": "sound of the dub is missing", "foreign": "sound that is not the dub's"}
+
+
 def joined(pieces: list[dict]) -> list[dict]:
     """The pieces with the splices of slips undone: checked across them, as a slip is shorter than
     a window and would hide its own error."""
@@ -190,7 +193,7 @@ def _plays(ms: float) -> str:
 
 def review(report: dict) -> list[dict]:
     """The stretches of an episode worth a listen, in order: {start, end, kind, text}; kind is
-    off (out of place), unmeasured or gap. From the report alone (one from before the wide
+    off (out of place), unmeasured, cut, missing, foreign or gap. From the report alone (one from before the wide
     search has no "searched": its unmeasured stretches count as such)."""
     v = report.get("verify") or {}
     points = v.get("points") or []
@@ -237,10 +240,17 @@ def review(report: dict) -> list[dict]:
                 x["start"] <= a + 1 and b - 1 <= x["end"] for x in out):
             out.append({"start": a, "end": b, "kind": "unmeasured",
                         "text": "part of a song placed only by the quiet next to it"})
+    # the track against the dub itself (heard.py)
+    lost = dropouts(report)
+    cuts = [(a, b) for a, b in v.get("cuts") or []
+            if not any(d["start"] < b + 0.05 and d["end"] > a - 0.05 for d in lost)]
+    out += [{"start": a, "end": b, "kind": "cut", "text": "the dub is cut in the middle of a sound"} for a, b in cuts]
+    out += [{"start": a, "end": b, "kind": what, "text": DIFFERS[what]} for a, b, what in v.get("differs") or []]
     cov = report.get("coverage_pct")
     if cov is not None and cov < COVERAGE_PCT:
         out += [{"start": g["start"], "end": g["end"], "kind": "gap", "text": "no dub"}
-                for g in report.get("gaps") or [] if g["end"] - g["start"] >= GAP_S]
+                for g in report.get("gaps") or [] if g["end"] - g["start"] >= GAP_S
+                and not any(a < g["end"] and b > g["start"] for a, b in cuts)]
     return sorted(out, key=lambda x: x["start"])
 
 
@@ -258,3 +268,9 @@ def clock(t: float) -> str:
 
 def describe(x: dict) -> str:
     return f"{clock(x['start'])}-{clock(x['end'])} {x['text']}"
+
+
+def to_listen(report: dict) -> list[str]:
+    """Everything of an episode worth a listen, as text."""
+    return ([describe(x) for x in review(report)]
+            + [f"{clock(d['start'])} dropout" for d in dropouts(report)])
