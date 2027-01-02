@@ -413,6 +413,18 @@ class PlayThrough(unittest.TestCase):
         y[35 * n:] = rng.standard_normal(25 * n) * 0.1                            # something else
         self.assertEqual(gaps.play_ends([seg], ref, y), ([seg], []))
 
+    def test_recording_cut_off_while_they_speak(self):
+        n, rng = ANA_SR, np.random.default_rng(5)
+        level = np.repeat(rng.choice([0.01, 0.1], 1800), n // 10)                 # 180 s of speech
+        ref, dub = (rng.standard_normal(180 * n) * np.roll(level, k) for k in (0, n // 10))  # two languages
+        seg = Segment([], offset=0.0, ref_start=0.0, ref_end=40.0, method="phat")
+        out, added = gaps.play_ends([seg], ref, dub[:45 * n])
+        self.assertEqual((out[0].ref_end, added), (45.0, [(40.0, 45.0)]))
+        other = dub[:45 * n].copy()                                               # another scene
+        other[40 * n:] = dub[60 * n:65 * n]
+        self.assertEqual(gaps.play_ends([seg], ref, other), ([seg], []))
+        self.assertEqual(gaps.play_ends([seg], ref[:150 * n], dub[:45 * n]), ([seg], []))    # credits left
+
     def test_real_holes_stay(self):
         def stays(*segs):
             out, closed, same = self.run_through(*segs)

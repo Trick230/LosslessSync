@@ -438,6 +438,9 @@ MOVED_CLEAR = 10.0        # deviations the peak stands out by when two parts are
 MOVED_FAIR = 5.0          # ... and when all three agree
 MOVED_BAND = (100.0, 7000.0)
 END_BANDS = ((60.0, 300.0), (300.0, 3400.0), (3500.0, 7000.0))
+CUT_LEFT_S = 120.0        # the reference goes on this long, more than credits, after a recording cut off
+CUT_TOL = 2               # its voices pause where the reference's do, to this many 100 ms steps ...
+CUT_LIKE = 0.3            # ... and their levels correlate this much
 
 
 def _onsets(x) -> np.ndarray:
@@ -472,6 +475,23 @@ def _belongs(src16, ref16, offset: float, t0: float, t1: float) -> bool:
         return False
     k = int(np.argmax(c))
     return abs(k - lag) <= 4 and c[k] > np.median(c) + END_SIGMA * c.std()
+
+
+def _speaks_along(src16, ref16, offset: float, t0: float, t1: float) -> bool:
+    """Whether the voices over [t0, t1] of the reference pause in both at the same moments. Two
+    languages share no more than that. Another scene passes one time in ten, so it is only for a
+    short rest of a recording that was in place until then."""
+    hop, pad = ANA_SR // 10, round(END_LAG_S * 10)
+    a, b = round((t0 - offset) * ANA_SR), round(t0 * ANA_SR) - pad * hop
+    n = round((t1 - t0) * ANA_SR) // hop
+    if a < 0 or b < 0 or a + n * hop > len(src16) or b + (n + 2 * pad) * hop > len(ref16):
+        return False
+    x, y = (10 * np.log10((np.asarray(z, float).reshape(-1, hop) ** 2).mean(1) + 1e-8)
+            for z in (src16[a:a + n * hop], ref16[b:b + (n + 2 * pad) * hop]))
+    w = np.lib.stride_tricks.sliding_window_view(y, n)
+    c = (w @ (x - x.mean())) / (w.std(1) * x.std() * n + 1e-9)
+    k = int(np.argmax(c))
+    return abs(k - pad) <= CUT_TOL and c[k] > CUT_LIKE
 
 
 def _shift(x, y) -> tuple[float, float]:
@@ -511,7 +531,8 @@ def play_ends(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tu
     cover what it shares with the reference. It is taken, at the offset of the segment beside it,
     when both the whole of it and its far end are the reference's scene there: an advert or
     another programme before the episode is not. An ending whose music sits at another offset
-    (the credits, cut differently) becomes a segment of its own."""
+    (the credits, cut differently) becomes a segment of its own. The last seconds of a recording
+    cut off in mid-episode may be voices alone: their pauses tell."""
     out = list(segs)
     added: list[tuple[float, float]] = []
     if not out:
@@ -527,9 +548,11 @@ def play_ends(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tu
     t0, t1 = z.ref_end, min(len(ref16) / ANA_SR, len(src16) / ANA_SR + z.offset)
     if z.method == "coarse" or t1 - t0 < END_MIN_S:
         return out, added
+    cut_off = t1 - t0 <= END_WIN_S and len(ref16) / ANA_SR - t1 >= CUT_LEFT_S
     if (not _signal_lost(src16, ref16, t0 - z.offset, t0, t1 - t0)
-            and _belongs(src16, ref16, z.offset, t0, min(t1, t0 + END_MAX_S))
-            and _belongs(src16, ref16, z.offset, max(t1 - END_WIN_S, z.ref_start), t1)):
+            and (_belongs(src16, ref16, z.offset, t0, min(t1, t0 + END_MAX_S))
+                 and _belongs(src16, ref16, z.offset, max(t1 - END_WIN_S, z.ref_start), t1)
+                 or cut_off and _speaks_along(src16, ref16, z.offset, t0, t1))):
         out[-1] = replace(out[-1], ref_end=t1)
         added.append((t0, t1))
         return out, added
