@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import shutil
@@ -22,7 +23,7 @@ from ..audio import media, mend, wavio
 from ..audio.render import render
 from ..audio.wavio import read_info
 from ..stretch import signalsmith, stems, wsola
-from . import bridge, cuts, enhance, gaps, heard, picture, respeed, review, segments, speed, tune
+from . import bridge, catchup, cuts, enhance, gaps, heard, picture, respeed, review, segments, speed, tune
 from .features import ANA_SR, feature_energies, features, pmap, postprocess
 
 SPEED_ALIASES = {"pal": 1001 / 960, "pal24": 25 / 24, "ntsc": 960 / 1001, "1": 1.0, "none": 1.0}
@@ -199,6 +200,25 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
          log_fn=print, progress=None, split=None) -> dict:
     """split: a separation already started with stems.start_split (batch mode starts the
     next episode's while this one finishes); it is killed when the sync ends."""
+    try:
+        return _prepare(ref_path, src_path, out_path, opt, log_fn, progress, split)
+    except catchup.Found as e:
+        # (without the traceback, which would keep the first pass's sound in memory)
+        found = e.with_traceback(None)
+    out_dir = os.path.dirname(os.path.abspath(out_path or opt.report or src_path))
+    with tempfile.TemporaryDirectory(prefix="losslesssync_", dir=opt.tmp_dir or out_dir,
+                                     ignore_cleanup_errors=True) as tmp:
+        st, wav = found.stream, os.path.join(tmp, "recording.wav")
+        media.decode_to_wav(src_path, st, wav, st.channels, st.sample_rate)
+        catchup.repair(wav, found.lates, found.k)
+        fixed = dataclasses.replace(st, aidx=0, codec="pcm_f32le")
+        return _prepare(ref_path, src_path, out_path, opt, log_fn, progress, None,
+                        (wav, fixed, found))
+
+
+def _prepare(ref_path, src_path, out_path, opt, log_fn, progress, split, repaired=None) -> dict:
+    """Start what runs beside the analysis, and clean up after it. repaired: the recording
+    with its catch-ups undone (WAV path, stream, what was found), once they are."""
     log = Log(log_fn)
     prog = progress or (lambda stage, frac: None)
     if out_path and not opt.analyze_only:   # refuse a bad format before the long work
@@ -207,9 +227,12 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
     ref_streams = media.audio_streams(ref_path)
     src_streams = media.audio_streams(src_path)
     ref_st = auto_pick("ref", ref_streams, opt.ref_langs, opt.ref_track)
-    src_st = auto_pick("src", src_streams, opt.ref_langs, opt.src_track)
+    src_st = given = auto_pick("src", src_streams, opt.ref_langs, opt.src_track)
+    sound = src_path
+    if repaired:
+        sound, src_st, _ = repaired
     log(f"reference: {ref_st.describe()}")
-    log(f"source   : {src_st.describe()}")
+    log(f"source   : {given.describe()}")
 
     out_dir = os.path.dirname(os.path.abspath(out_path or opt.report or src_path))
     tmp = tempfile.mkdtemp(prefix="losslesssync_", dir=opt.tmp_dir or out_dir)
@@ -230,13 +253,14 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
                 if split:
                     log("vocals separation already started in the background")
                 elif uses_stems(out_path, opt):
-                    split = stems.start_split(src_path, src_st, tmp, opt, log)
+                    split = stems.start_split(sound, src_st, tmp, opt, log)
                 elif serve and opt.enhance and src_st.channels <= 2:
                     stems.warm(opt, tmp)      # the model loads during the analysis
                 if split and opt.verify_deep and not (opt.enhance and src_st.channels <= 2):
                     ref_sep = stems.RefSeparation(ref_path, ref_st, tmp, opt, split[0])
-                return _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st,
-                             src_st, tmp, split, ref_sep, bg, enh)
+                return _sync(ref_path, sound, out_path, opt, log, prog, ref_streams, ref_st,
+                             src_st, tmp, split, ref_sep, bg, enh,
+                             (src_path, given.aidx, repaired and repaired[2]))
             finally:
                 for e in enh:             # first: kills its ffmpeg instead of waiting on bg
                     e.close()
@@ -259,7 +283,9 @@ def sync(ref_path: str, src_path: str, out_path: str | None, opt: Options,
 
 
 def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src_st, tmp,
-          split=None, ref_sep=None, bg=None, enh=None):
+          split=None, ref_sep=None, bg=None, enh=None, given=None):
+    """given: the source as it was given (path, track, catch-ups undone in src_path)."""
+    video, track, undone = given or (src_path, src_st.aidx, None)
     log("decoding analysis audio (mono 16 kHz)...")
     prog("decode", 0.0)
     with ThreadPoolExecutor(1) as dec:     # two ffmpeg processes at once (exit waits)
@@ -338,7 +364,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     if opt.enhance and out_path and not opt.analyze_only and src_st.channels <= 2 and enh is not None:
         # as soon as its pitch is known: the reference is decoded and shifted on the CPU
         # while the analysis runs, then separated once the source's separation frees the GPU
-        # (keep_pitch fires the split job's GPU-free hook); closed by sync() on any error
+        # (keep_pitch fires the split job's GPU-free hook); closed by _prepare() on any error
         enh_ref = stems.EnhanceRef(ref_path, ref_st, src_st.channels, src_st.sample_rate,
                                    fill_pitch, tmp, opt, split[0] if split else None)
         enh.append(enh_ref)
@@ -362,6 +388,14 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             k *= 1 + slope
             continue
         break
+    if not undone:
+        lates = catchup.find(ref16, inter16, [(*s.src_core(k, opt.chunk_s), s.offset) for s in segs])
+        if lates:
+            log("the receiver fell behind at some stops of the signal, and caught up by leaving "
+                "sound out. Starting again with that undone:")
+            for t in lates:
+                log(f"  recording {fmt_t(t.start / k)} - {fmt_t(t.end / k)}: {t.late * 1000:.0f} ms late at first")
+            raise catchup.Found(lates, k, src_st)
     bad = mend.mend_wav(inter_wav)
     if bad:
         inter16 = mend.mend_at(inter16, ANA_SR, bad)
@@ -442,7 +476,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
     through = sorted(through + late)
     for t0, t1 in sorted([(a, b) for a, b, _ in through] + ends):
         log(f"  {fmt_t(t0)} - {fmt_t(t1)}: nothing shared, but the source runs on: its own sound is kept")
-    segs, seen = picture.close_cuts(segs, ref_path, src_path, inter16, k, taken)
+    segs, seen = picture.close_cuts(segs, ref_path, video, inter16, k, taken)
     for t0, t1, _ in seen:
         log(f"  {fmt_t(t0)} - {fmt_t(t1)}: nothing shared, but the picture shows the cut: the source's sound is kept")
     through = sorted(through + seen + stalled)
@@ -489,13 +523,16 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
         log(f"  opening titles at {fmt_t(segs[opening].ref_start)}: no fade-in")
 
     report = {
-        "reference": ref_path, "reference_track": ref_st.aidx, "source": src_path,
-        "source_track": src_st.aidx, "speed": k, "speed_fraction": str(Fraction(k).limit_denominator(100000)),
+        "reference": ref_path, "reference_track": ref_st.aidx, "source": video,
+        "source_track": track, "speed": k, "speed_fraction": str(Fraction(k).limit_denominator(100000)),
         "speed_scores": speed_scores, "stretch_mode": mode, "pitch": pitch_info,
         "reference_duration": ref_dur, "reference_audio_delay_s": ref_st.start_time,
         "segments": [], "gaps": [], "opening_segment": opening, "dropouts": dropouts,
         "played_through": [[round(x, 3) for x in t] for t in through],
     }
+    if undone:
+        report["caught_up"] = [{"src_start": t.start / undone.k, "src_end": t.end / undone.k,
+                                "late_ms": round(t.late * 1000)} for t in undone.lates]
     covered = 0.0
     prev = 0.0
     rows = [{"ref_start": s.ref_start, "ref_end": s.ref_end,
