@@ -25,17 +25,68 @@ class Review(unittest.TestCase):
         self.assertEqual(self.said([0.1, 40.0, 0.1]), ["0:06-0:12 plays 40 ms early"])
 
     def test_too_little_to_hear(self):
-        rep = {"verify": {"points": [[4, 0.1], [9, -40.0], [14, 0.1], [19, 0.0], [24, -60.0], [29, 0.0]]}}
-        self.assertEqual(review.shifts(rep), ["0:06-0:12 plays 40 ms late"])
-        self.assertEqual(review.to_listen(rep), ["0:21-0:27 plays 60 ms late"])
+        rep = {"verify": {"points": [[4, 0.1], [9, -40.0], [14, 0.1], [19, 0.0], [24, -60.0], [29, -61.0],
+                                     [34, 0.0]]}}
+        self.assertEqual(review.notes(rep), "too little to hear: 0:06")
+        self.assertEqual(review.to_listen(rep), ["0:21-0:32 plays 61 ms late"])
 
         # and it hides no fault inside it
         rep = {"verify": {"points": [[4, 0.1], [9, -20.0], [14, 0.1]], "short": [[9.0, 300.0], [10.0, 300.0]]}}
         self.assertEqual(len(review.to_listen(rep)), 1)
 
+    def test_one_measurement_alone_proves_nothing(self):
+        for late, alone in (([-96.0], True), ([-60.0, -90.0], True), ([-60.0, -65.0], False),
+                            ([-60.0, -75.0, -90.0], False)):
+            rep = {"verify": {"points": [[4.0 + 5 * i, e] for i, e in enumerate([0.1, *late, 0.1])]}}
+            self.assertEqual(review.to_listen(rep) == [], alone, late)
+            self.assertEqual(review.notes(rep), "one measurement alone: 0:06" if alone else "")
+        # the short search says the same, or finds its own fault there
+        for e, said in ((96.0, ["0:06-0:12 plays 96 ms late"]), (300.0, ["0:06-0:13 plays 300 ms late"]), (5.0, [])):
+            rep = {"verify": {"points": [[4, 0.1], [9, -96.0], [14, 0.1]], "short": [[9.0, e], [10.0, e]]}}
+            self.assertEqual(review.to_listen(rep), said)
+        # the wide search already wanted several that agree
+        rep = {"verify": {"points": [[4, 0.1], [9, None], [14, 0.1]], "searched": [[9, 2000.0]]}}
+        self.assertEqual(review.to_listen(rep), ["0:06-0:12 plays 2.00 s late"])
+
+    def test_not_checked_is_no_fault(self):
+        rep = {"verify": {"points": [[4.0 + 5 * i, None] for i in range(9)], "run_on": [[100.0, 110.0]]},
+               "played_through": [[200, 220, 0.01]]}
+        self.assertEqual(review.to_listen(rep), [])
+        self.assertEqual(report_html.review_items({**rep, "verify": {**rep["verify"], "measured": 1}}), [])
+        self.assertEqual(review.notes(rep), "not checked: 0:01, 1:40, 3:20")
+
+    def test_only_what_can_be_heard_is_listed(self):
+        v = {"cuts": [[0.0, 3.8], [50.0, 50.0], [60.0, 61.0], [96.0, 100.0]],
+             "differs": [[20.0, 20.1, "foreign"], [30.0, 30.4, "missing"]]}
+        seg = [{"ref_start": 3.8, "ref_end": 50.0, "src_start": 0.2, "src_end": 46.4},
+               {"ref_start": 50.0, "ref_end": 96.0, "src_start": 46.5, "src_end": 92.5}]
+        rep = {"verify": v, "reference_duration": 100.0, "segments": seg}
+        self.assertEqual(review.to_listen(rep), ["0:30-0:30 sound of the dub is missing",
+                                                 "1:00-1:01 the dub is cut in the middle of a sound"])
+        self.assertEqual(review.notes(rep), "start or end unlike the reference: 0:00, 1:36; "
+                                             "too short to hear: 0:20, 0:50")
+        row = {"episode": "s1e1", "status": "ok", "check": [], "notes": review.notes(rep)}
+        self.assertIn("OK<br><small class=mut>start or end unlike", report_html.batch_index({"episodes": [row]}, "."))
+
+        seg[1]["src_start"] = 49.4      # 3 s of the dub skipped there, none of the reference
+        self.assertIn("0:50-0:50 the dub is cut in the middle of a sound", review.to_listen(rep))
+        seg[0]["src_start"] = 30.0      # the recording has more before its first piece
+        self.assertIn("0:00-0:04 the dub is cut in the middle of a sound", review.to_listen(rep))
+        # a dropout too short to list hides no hole
+        rep = {"verify": {"cuts": [[50.0, 53.0]]}, "dropouts": [{"start": 50.0, "end": 50.04}]}
+        self.assertEqual(len(review.to_listen(rep)), 1)
+        # many short ones add up
+        rep = {"verify": {"differs": [[float(i), i + 0.2, "missing"] for i in range(9)]}}
+        self.assertEqual(len(review.to_listen(rep)), 1)
+
+    def test_many_of_a_kind_share_a_line(self):
+        v = {"cuts": [[100.0 * i, 100.0 * i + 10] for i in range(1, 6)]}
+        self.assertEqual(review.to_listen({"verify": v}),
+                         ["no dub, 5 times, 50.0 s in all: 1:40, 3:20, 5:00, 6:40 and 1 more"])
+
     def test_holes_played_through(self):
         for hole, n in (([100, 110, 0.01], 0), ([100, 120, 0.01], 1), ([100, 105, -0.13], 1), ([100, 102, -0.13], 0)):
-            self.assertEqual(len(review.to_listen({"played_through": [hole]})), n)
+            self.assertEqual(len(review.review({"played_through": [hole]})), n)
 
     def test_the_wide_search(self):
         none = [0.0] + [None] * 7 + [0.0]
@@ -68,6 +119,8 @@ class Review(unittest.TestCase):
         self.assertEqual(review.dropouts({"dropouts": None}), [])
         many = [{"start": float(t), "end": t + 0.06} for t in range(10)]
         self.assertEqual(review.dropouts({"dropouts": many}), many)
+        long = {"start": 30.0, "end": 31.0}
+        self.assertEqual(review.dropouts({"dropouts": [d[0], long]}), [long])
 
     def test_the_dub_compared(self):
         v = {"cuts": [[60.0, 61.0], [100.0, 120.0]], "differs": [[30.0, 30.5, "missing"], [40.0, 41.0, "foreign"]]}
@@ -75,7 +128,7 @@ class Review(unittest.TestCase):
         gaps = [{"start": 100.0, "end": 120.0}]
         self.assertEqual(self.said([0.0], verify=dict(v), dropouts=drops, gaps=gaps, coverage_pct=90.0),
                          ["0:30-0:30 sound of the dub is missing", "0:40-0:41 sound that is not the dub's",
-                          "1:40-2:00 the dub is cut in the middle of a sound"])
+                          "1:40-2:00 no dub"])
         self.assertEqual(review.to_listen({"verify": {}, "dropouts": drops}), ["1:00 dropout"])
 
     def test_the_page_lists_only_what_can_be_heard(self):
@@ -86,9 +139,10 @@ class Review(unittest.TestCase):
         self.assertEqual(report_html.review_items(rep), [])
         self.assertIn("Nothing flagged", report_html.episode_page(rep))
         v["points"][7][1] = 40.0
-        self.assertEqual(len(report_html.review_items(rep)), 1)
+        self.assertEqual(report_html.review_items(rep), [])
+        self.assertIn("Nothing to do: too little to hear: 0:36", report_html.episode_page(rep))
         v["cuts"] = [[50.0, 51.0]]
-        self.assertEqual(len(report_html.review_items(rep)), 2)
+        self.assertEqual(len(report_html.review_items(rep)), 1)
 
     def test_a_tune_that_repeats_is_not_late(self):
         rng = np.random.default_rng(0)

@@ -382,28 +382,36 @@ The log lists:
 
 What it asks you to listen to, which also makes a batch episode `REVIEW`:
 
-- **out of place**: a 6 s window more than 45 ms off, the least anybody hears. Between 15 and
-  45 ms it is only told, with nothing to do about it. A window the timing check cannot measure is searched
-  again up to 10 s away, and 4 s windows every second look for shorter faults (not on a dub
-  stretched in time). A song with another voice is checked by its rhythm, which does not show
-  less than about 100 ms
-- **not measured**: 30 s or more with no shared sound to check by (60 s when the same segment
-  is in place before and after it)
-- **no dub**: gaps of 5 s or more, when less than 95% of the reference is covered
-- the end of a song that runs on for 3 s or more with nothing to measure it by
-- a hole of 15 s or more closed with the dub's own sound with nothing shared to place it by (3 s
-  or more when the dub is not in step on both sides of it)
-- **cut**: a hole or a jump of 0.1 s or more in the middle of a sound of the dub (a voice, a
+- **out of place**: more than 45 ms off, the least anybody hears, where at least two measurements
+  agree. A window the timing check cannot measure is searched again up to 10 s away, and 4 s
+  windows every second look for shorter faults (not on a dub stretched in time)
+- **no dub**: a hole of 5 s or more in the middle of a sound of the dub, or any gap of 5 s or more
+  when less than 95% of the reference is covered
+- **cut**: a shorter hole, or a jump, of 0.25 s or more in the middle of a sound of the dub (a voice, a
   sung note): the recording has the same sound on both sides of the cut
-- **missing** and **foreign sound**: the finished track compared with the dub itself, every 10 ms.
-  Most muted stretches of 0.2 s or more show; another sound of the same loudness may not. The
-  fades at the edges of a segment and the parts played at another speed are not compared
-- dropouts of 100 ms or more (all of them when they add up to 0.5 s), a p95 error above 45 ms, or
+- **missing** and **foreign sound** of 0.25 s or more, or shorter ones that add up to 0.5 s: the
+  finished track compared with the dub itself, every 10 ms. Another sound of the same loudness may
+  not show. The fades at the edges of a segment and the parts played at another speed are not compared
+- dropouts of 100 ms or more (and shorter ones when those add up to 0.5 s), a p95 error above 45 ms, or
   no window measured at all
 
-`OK` means nothing suspicious was found, not proof. With stretches of eight real
-episodes displaced on purpose by 40 ms to 2 s, it found 97% of those that lasted 30 s, 83% of
-12 s and 63% of 6 s (some 300 of each); the others were where the dialogue hides the shared sound.
+Four or more of a kind share one line; `lls review` lists and plays each of them.
+
+The rest of what the checks say is one grey line per episode, with nothing to do about it:
+
+- **not checked**: 30 s or more with no shared sound to check by (60 s when the same segment is in
+  place before and after it), the end of a song that runs on for 3 s or more with nothing to
+  measure it by, or a hole of 15 s or more closed with the dub's own sound (3 s or more when the dub
+  is not in step on both sides of it). A song with another voice is checked by its rhythm, which
+  does not show less than about 100 ms
+- **one measurement alone** says it is out of place: mostly chance
+- **start or end unlike the reference**: a cut under 10 s at the end, or at the start where the
+  recording has nothing before it
+- **too short** or **too little to hear**: what is under the limits above, and 15 to 45 ms out of place
+
+`OK` means nothing suspicious was found, not proof. With stretches of eight TV recordings
+displaced on purpose by 60 ms to 2 s, it listed 74% of those that lasted 30 s, 41% of 12 s and
+15% of 6 s (288 of each); the others were mostly where the dialogue hides the shared sound.
 
 `--report` writes the same information as JSON (segments, gaps, `dropouts`,
 `opening_segment` and the per-window timing check). A name ending in `.html` writes a

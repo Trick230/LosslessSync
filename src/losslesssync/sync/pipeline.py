@@ -760,7 +760,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             v = report["verify"]
             v["searched"] = review.search_unmeasured(ref16, out16, v["points"])
             v["short"] = review.search_short(ref16, out16, pieces)
-            # what a song runs on past its proven part is listed to listen to
+            # what a song runs on past its proven part is told
             v["run_on"] = [[float(a), float(b)] for s in segs if s.agreed for a, b in
                            ((s.ref_start, s.agreed[0]), (s.agreed[1], s.ref_end)) if b > a]
             songs = [(max(s.ref_start, a), min(s.ref_end, b)) for s in segs if s.method == "tune"
@@ -791,8 +791,8 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             if um:
                 log(f"  not measurable (too little shared sound): {len(um)} stretch(es), "
                     f"{sum(b - a for a, b in um):.0f} s in all")
-            for x in review.shifts(report):
-                log(f"  {x}: too little to hear")
+            if rest := review.notes(report):
+                log(f"  nothing to do: {rest}")
             todo = review.to_listen(report)
             for x in todo:
                 log(f"  listen: {x}")

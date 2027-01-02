@@ -4,7 +4,7 @@ from __future__ import annotations
 import html
 import os
 
-from ..sync.review import HEARD_MS, dropouts, review, shifts
+from ..sync.review import HEARD_MS, dropouts, faults, notes
 
 CSS = """
 :root{--bg:#fbfbfa;--fg:#1d1d1b;--mut:#6b6b66;--line:#deded8;--card:#fff;
@@ -142,15 +142,13 @@ def review_items(r: dict, p95_ms: float = HEARD_MS) -> list[str]:
         out.append(f"<b class=warn>timing</b> p95 {v['p95_abs_ms']:.2f} ms is above {p95_ms:g} ms")
     if "verify" in r and not v.get("measured"):
         out.append("<b class=warn>not verified</b>: no window could be measured")
-    names = {"off": "<b class=bad>out of place</b>", "unmeasured": "<b class=warn>not measured</b>",
-             "gap": "<b class=warn>gap</b>", "cut": "<b class=bad>cut</b>",
+    names = {"off": "<b class=bad>out of place</b>", "gap": "<b class=warn>gap</b>", "cut": "<b class=bad>cut</b>",
              "missing": "<b class=bad>missing</b>", "foreign": "<b class=bad>foreign sound</b>"}
     out += [f"{names[x['kind']]} {_t(x['start'])} - {_t(x['end'])}: {_e(x['text'])}; listen"
-            for x in review(r) if x["kind"] != "shift"]
+            for x in faults(r)]
     cov = r.get("coverage_pct")
     if cov is not None and cov < 95:
         out.append(f"<b class=warn>coverage</b> only {cov:.1f}% of the reference has source audio")
-    out += [f"<span class=mut>{_e(x)}: too little to hear, nothing to do</span>" for x in shifts(r)]
     return out
 
 
@@ -180,7 +178,8 @@ def episode_page(r: dict, p95_ms: float = HEARD_MS) -> str:
     items = [] if r.get("accepted") else review_items(r, p95_ms)
     b.append("<h2>To review</h2><div class=box>"
              + ("<ul>" + "".join(f"<li>{x}</li>" for x in items) + "</ul>" if items
-                else "<span class=ok>Nothing flagged.</span>") + "</div>")
+                else "<span class=ok>Nothing flagged.</span>")
+             + (f"<p class=mut>Nothing to do: {_e(rest)}</p>" if (rest := notes(r)) else "") + "</div>")
     b.append(f"<h2>Timeline</h2><div class=box>{_timeline(r)}</div>")
     b.append(f"<h2>Timing accuracy</h2><div class=box>{_verify_plot(r)}</div>")
     rows = "".join(
@@ -225,6 +224,8 @@ def batch_index(summary: dict, out_dir: str) -> str:
         cls = "bad" if st == "error" else "mut" if st.startswith("skip") else "ok"
         why = e.get("check") or []
         chk = "<b>REVIEW</b><br>" + "<br>".join(_e(w) for w in why) if why else "OK"
+        if e.get("notes"):
+            chk += f"<br><small class=mut>{_e(e['notes'])}</small>"
         rows.append(f"<tr><td>{link}</td><td class={cls}>{_e(st)}</td>"
                     f"<td class=n>{_num(e.get('coverage_pct'), '.1f', '%')}</td>"
                     f"<td class=n>{_num(e.get('median_ms'))}</td><td class=n>{_num(e.get('p95_ms'))}</td>"

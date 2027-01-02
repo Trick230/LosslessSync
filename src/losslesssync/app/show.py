@@ -11,7 +11,7 @@ import sys
 from .. import CMD, LLS, LOCAL
 from ..audio import media
 from ..stretch import stem_cache
-from ..sync.review import HEARD_MS, clock, dropouts, review
+from ..sync.review import HEARD_MS, clock, dropouts, faults
 from . import listen
 from .batch import _natural, episode_key, list_tracks, needs_check, summarize
 from .storage import is_remote
@@ -79,7 +79,7 @@ def results(folder: str) -> list[dict]:
             with open(path, encoding="utf-8") as f:
                 rep = json.load(f)
             name = os.path.basename(rep["source"].replace("\\", "/"))
-            spans = [(x["start"], x["end"], x["text"]) for x in review(rep) if x["kind"] != "shift"]
+            spans = [(x["start"], x["end"], x["text"]) for x in faults(rep)]
             spans += [(d["start"], d["end"], "dropout") for d in dropouts(rep)]
             check = needs_check({"status": "ok", **summarize(rep)}, HEARD_MS)
             out[os.path.basename(path)] = {

@@ -12,7 +12,12 @@ OFF_MS = 15.0          # a window beyond this is out of place. Dubs themselves w
 #                        ones play up to 12 ms away from the rest, and the ones cut badly 17 ms or more.
 #                        Nobody hears it before ~45 ms (ITU-R BT.1359):
 HEARD_MS = 45.0        # up to this it is only told, not listed to listen to
-THROUGH_S = 15.0       # a hole closed by the dub's own sound (gaps.play_through) is worth a listen
+AGREE_MS = 10.0        # two windows this close say the same; one alone this far out is mostly chance
+BRIEF_S = 0.25         # a cut, or sound missing or foreign, shorter than this is not noticed (unless many)
+EDGE_S = 10.0          # a cut this short at the end, or at the start with no recording before it: a TV
+EDGE_SRC_S = 1.0       # recording opens and closes its own way
+MANY = 4               # from this many of one fault on, they share a line
+THROUGH_S = 15.0       # a hole closed by the dub's own sound (gaps.play_through) is worth telling
 THROUGH_STEP_S = 3.0   # from this long, or from this when its two sides are out of step
 DROPOUT_S = 0.1        # a dropout this long is worth a listen ...
 DROPOUTS_S = 0.5       # ... and so are shorter ones that add up to this
@@ -20,10 +25,10 @@ NEAR_MS = 3.0          # how close to its place the searches count a peak as in 
 WIDE_LAG_S = 10.0      # how far the second search looks
 WIDE_AGREE_S = 0.005   # its measurements must agree this closely
 WIDE_PHAT = 9.0        # its peak-to-noise: many more lags than verify, higher chance peaks
-UNMEASURED_S = 30.0    # an unmeasured stretch from here on is worth a listen ...
+UNMEASURED_S = 30.0    # an unmeasured stretch from here on is worth telling ...
 BRACKETED_S = 60.0     # ... or from here on, when its segment is in place on both sides of it
 COVERAGE_PCT = 95.0
-RUN_ON_S = 3.0            # a song running on this long past what its backing proves is worth a listen
+RUN_ON_S = 3.0            # a song running on this long past what its backing proves is worth telling
 GAP_S = 5.0            # gaps listed when the coverage is low
 SHORT_WIN_S, SHORT_STEP_S = 4.0, 1.0   # the search for short faults: two of its windows must agree
 SHORT_PHAT = 14.0      # its peak-to-noise ...
@@ -34,6 +39,9 @@ STOP_S = 1.5           # a hole this short between pieces of one offset: a stop 
 SPLICE_S = 0.05        # touching pieces this close in offset are one, with a slip of the dub spliced in
 
 
+UNCHECKED, LITTLE, ALONE, EDGE, BRIEF = (
+    "not checked", "too little to hear", "one measurement alone", "start or end unlike the reference",
+    "too short to hear")
 DIFFERS = {"missing": "sound of the dub is missing", "foreign": "sound that is not the dub's"}
 
 
@@ -191,36 +199,42 @@ def _runs(items: list[tuple[float, float]], bad) -> list[list[tuple[float, float
     return out
 
 
-def shifts(report: dict) -> list[str]:
-    """Stretches out of place by too little to hear, as text: to know, not to check."""
-    return [describe(x) for x in review(report) if x["kind"] == "shift"]
-
-
 def _plays(ms: float) -> str:
     size = f"{abs(ms) / 1000:.2f} s" if abs(ms) >= 1000 else f"{abs(ms):.0f} ms"
     return f"plays {size} {'late' if ms > 0 else 'early'}"
 
 
 def review(report: dict) -> list[dict]:
-    """The stretches of an episode worth a listen, in order: {start, end, kind, text}; kind is
-    off (out of place), shift (the same, but too little to hear), unmeasured,
-    cut, missing, foreign or gap. From the report alone (one from before the wide
-    search has no "searched": its unmeasured stretches count as such)."""
+    """What the checks say of an episode, in order: {start, end, kind, text, quiet}; kind is
+    off (out of place), shift (the same, but too little to hear), unmeasured, cut, missing, foreign
+    or gap; quiet is why it is no fault one would hear ("": it is, and is worth a listen).
+    From the report alone (one from before the wide search has no "searched": its unmeasured
+    stretches count as such)."""
     v = report.get("verify") or {}
     points = v.get("points") or []
     out = []
 
-    def add(run, kind, text):
-        out.append({"start": max(0.0, run[0][0] - HALF_WIN_S), "end": run[-1][0] + HALF_WIN_S,
-                    "kind": kind, "text": text})
+    def put(a, b, kind, text, quiet=""):
+        out.append({"start": a, "end": b, "kind": kind, "text": text, "quiet": quiet})
+
+    def add(run, kind, text, quiet=""):
+        put(max(0.0, run[0][0] - HALF_WIN_S), run[-1][0] + HALF_WIN_S, kind, text, quiet)
 
     def add_off(run):
         ms = max((e for _, e in run), key=abs)
-        add(run, "off" if abs(ms) > HEARD_MS else "shift", _plays(ms))
+        if abs(ms) <= HEARD_MS:
+            return add(run, "shift", _plays(ms), LITTLE)
+        said = [e for _, e in run]
+        more = [e for c, e in v.get("short") or [] if run[0][0] - HALF_WIN_S < c < run[-1][0] + HALF_WIN_S]
+        # (the wide search already wants several that agree)
+        agree = (len(run) > 2 or any(c in wide and abs(e) > HEARD_MS for c, e in run)
+                 or any(abs(e - o) <= AGREE_MS for i, e in enumerate(said) for o in said[i + 1:] + more))
+        add(run, "off", _plays(ms), "" if agree else ALONE)
 
     # points: + is early (ref time - out time); searched: + is late
     late = {c: -e for c, e in points if e is not None}
-    late.update({c: e for c, e in v.get("searched") or []})
+    wide = dict(v.get("searched") or [])
+    late.update(wide)
     # (neighbours among the measured windows: one hidden by dialogue does not break a run)
     for run in _runs(sorted(late.items()), lambda e: abs(e) > OFF_MS):
         add_off(run)
@@ -228,7 +242,7 @@ def review(report: dict) -> list[dict]:
     short: list = []
     for c, e in v.get("short") or []:
         if abs(e) <= OFF_MS or any(x["start"] < c + SHORT_WIN_S / 2 and x["end"] > c - SHORT_WIN_S / 2
-                                    for x in out if x["kind"] != "shift"):
+                                    for x in out if not x["quiet"]):
             continue
         if short and c - short[-1][-1][0] <= 2 * SHORT_STEP_S + 1e-6:
             short[-1].append((c, e))
@@ -249,36 +263,57 @@ def review(report: dict) -> list[dict]:
         held = any(s <= a and b <= e and any(s <= c < a for c in good) and any(b < c <= e for c in good)
                    for s, e in segs)
         if b - a + 2 * HALF_WIN_S >= (BRACKETED_S if held else UNMEASURED_S):
-            add(run, "unmeasured", "no shared sound to check it by")
+            add(run, "unmeasured", "no shared sound to check it by", UNCHECKED)
     for a, b in v.get("run_on") or []:
         inside = [c in good for c, _ in points if a <= c <= b]
         if b - a >= RUN_ON_S and not (inside and all(inside)) and not any(
                 x["start"] <= a + 1 and b - 1 <= x["end"] for x in out if x["kind"] != "shift"):
-            out.append({"start": a, "end": b, "kind": "unmeasured",
-                        "text": "part of a song placed only by the quiet next to it"})
+            put(a, b, "unmeasured", "part of a song placed only by the quiet next to it", UNCHECKED)
     for a, b, jump in report.get("played_through") or []:
         if b - a >= (THROUGH_STEP_S if abs(jump) * 1000 > HEARD_MS else THROUGH_S) and not any(
                 x["start"] <= a + 1 and b - 1 <= x["end"] for x in out if x["kind"] == "unmeasured"):
-            out.append({"start": a, "end": b, "kind": "unmeasured",
-                        "text": "the dub plays on with no shared sound to place it by"})
+            put(a, b, "unmeasured", "the dub plays on with no shared sound to place it by", UNCHECKED)
     # the track against the dub itself (heard.py)
     lost = dropouts(report)
+    end = report.get("reference_duration") or np.inf
     cuts = [(a, b) for a, b in v.get("cuts") or []
             if not any(d["start"] < b + 0.05 and d["end"] > a - 0.05 for d in lost)]
-    out += [{"start": a, "end": b, "kind": "cut", "text": "the dub is cut in the middle of a sound"} for a, b in cuts]
-    out += [{"start": a, "end": b, "kind": what, "text": DIFFERS[what]} for a, b, what in v.get("differs") or []]
+    pieces = report.get("segments") or []
+    before = pieces[0].get("src_start", 0.0) if pieces else 0.0
+
+    def skipped(a, b):
+        """Seconds of the reference, or of the dub, that the cut leaves out."""
+        jump = [q["src_start"] - p["src_end"] for p, q in zip(pieces, pieces[1:])
+                if "src_end" in p and "src_start" in q and abs(p["ref_end"] - a) < 0.05]
+        return max(b - a, jump[0] if jump else np.inf if b - a < DROPOUT_S else 0.0)
+
+    for a, b in cuts:
+        edge = b - a < EDGE_S and (a < 1 and before < EDGE_SRC_S or b > end - 1)
+        put(a, b, "cut", "no dub" if b - a >= GAP_S else "the dub is cut in the middle of a sound",
+            EDGE if edge else BRIEF if skipped(a, b) < BRIEF_S else "")
+    differs = v.get("differs") or []
+    for what in DIFFERS:
+        few = sum(b - a for a, b, w in differs if w == what and b - a < BRIEF_S) < DROPOUTS_S
+        for a, b, w in differs:
+            if w == what:
+                put(a, b, what, DIFFERS[what], BRIEF if few and b - a < BRIEF_S else "")
     cov = report.get("coverage_pct")
     if cov is not None and cov < COVERAGE_PCT:
-        out += [{"start": g["start"], "end": g["end"], "kind": "gap", "text": "no dub"}
-                for g in report.get("gaps") or [] if g["end"] - g["start"] >= GAP_S
-                and not any(a < g["end"] and b > g["start"] for a, b in cuts)]
+        for g in report.get("gaps") or []:
+            if g["end"] - g["start"] >= GAP_S and not any(a < g["end"] and b > g["start"] for a, b in cuts):
+                put(g["start"], g["end"], "gap", "no dub")
     return sorted(out, key=lambda x: x["start"])
+
+
+def faults(report: dict) -> list[dict]:
+    """The stretches of review that one would hear."""
+    return [x for x in review(report) if not x["quiet"]]
 
 
 def dropouts(report: dict) -> list[dict]:
     """The report's dropouts that are worth a listen (not those filled from the reference)."""
     ds = [d for d in report.get("dropouts") or [] if d.get("kind") != "filled"]
-    many = sum(d["end"] - d["start"] for d in ds) >= DROPOUTS_S
+    many = sum(s for d in ds if (s := d["end"] - d["start"]) < DROPOUT_S) >= DROPOUTS_S
     return [d for d in ds if many or d["end"] - d["start"] >= DROPOUT_S]
 
 
@@ -292,6 +327,30 @@ def describe(x: dict) -> str:
 
 
 def to_listen(report: dict) -> list[str]:
-    """Everything of an episode worth a listen, as text."""
-    return ([describe(x) for x in review(report) if x["kind"] != "shift"]
-            + [f"{clock(d['start'])} dropout" for d in dropouts(report)])
+    """Everything of an episode worth a listen, as text: a line each, or one for many of a kind."""
+    found = [(x["text"] if x["kind"] != "off" else "out of place", x["start"], x["end"], describe(x))
+             for x in faults(report)]
+    found += [("dropout", d["start"], d["end"], f"{clock(d['start'])} dropout") for d in dropouts(report)]
+    out = []
+    for kind in dict.fromkeys(f[0] for f in found):
+        same = [f for f in found if f[0] == kind]
+        if len(same) < MANY:
+            out += [f[3] for f in same]
+        else:
+            out.append(f"{kind}, {len(same)} times, {sum(b - a for _, a, b, _ in same):.1f} s in all: "
+                       f"{_places([a for _, a, _, _ in same])}")
+    return out
+
+
+def _places(starts: list[float]) -> str:
+    at = list(dict.fromkeys(clock(t) for t in starts))
+    return ", ".join(at[:MANY]) + (f" and {len(at) - MANY} more" if len(at) > MANY else "")
+
+
+def notes(report: dict) -> str:
+    """The rest of what the checks say, in one line: to know, nothing to do about it."""
+    said: dict = {}
+    for x in review(report):
+        said.setdefault(x["quiet"], []).append(x["start"])
+    return "; ".join(f"{k}: {_places(said[k])}" for k in (UNCHECKED, ALONE, EDGE, BRIEF, LITTLE)
+                     if said.get(k))

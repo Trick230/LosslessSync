@@ -17,7 +17,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_compl
 from ..audio import media
 from ..stretch import stems
 from ..sync.pipeline import Options, auto_pick, sync, uses_stems
-from ..sync.review import HEARD_MS, to_listen
+from ..sync.review import HEARD_MS, notes, to_listen
 from . import report_html, tracks
 from .progress import overall
 
@@ -346,7 +346,7 @@ def summarize(report: dict) -> dict:
             "median_ms": v.get("median_abs_ms"), "p95_ms": v.get("p95_abs_ms"),
             "max_ms": v.get("max_abs_ms"),
             "within_1ms_pct": v.get("within_1ms_pct"), "accepted": bool(report.get("accepted")),
-            "review": to_listen(report)}
+            "review": to_listen(report), "notes": notes(report)}
 
 
 class Skipped(Exception):
