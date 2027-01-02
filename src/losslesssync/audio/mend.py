@@ -17,9 +17,10 @@ TREBLE_HZ = (5000, 14000)
 HOLD = 8            # hops (16 ms) over which the level is taken
 DECAY_DB = 4.0      # a hit loses more than this from its first half to its second
 DECAY_HOPS = 4      # or is shorter than this
+FRAME = 14          # hops that a frame spreads over, with one more on both sides
 SIDE = 14           # hops (28 ms) from the middle of the frame to the sound beside it
-OVER_DB = 6.0       # over the recording's own top (its 99.9th percentile)
-SIDE_DB = 12.0
+OVER_DB = 5.0       # over the recording's own top (its 99.9th percentile)
+SIDE_DB = 11.0
 ALSO_DB = 8.0       # over its sides, where another channel is corrupted at the same time
 FLOOR_DB = -35.0    # a quieter burst is not worth touching
 MIN_S = 60.0        # shorter than this, the recording has no top to speak of
@@ -75,6 +76,8 @@ def _bursts(hop, lev, at, side_db: float, hits: bool) -> list[tuple[int, int]]:
             continue
         # one hop more on both sides: the decoder's window spreads the frame
         a, b = i - SIDE + a - 1, i - SIDE + b + 2
+        while b - a < FRAME + 2 and hop[b] > lev[i] - 15:       # its end, when it fades
+            b += 1
         if not out or a >= out[-1][1]:
             out.append((a, b))
     return out
@@ -92,15 +95,20 @@ def find(x, sr: int) -> list[list[tuple[int, int]]]:
         need = max(np.percentile(hop, 99.9) + OVER_DB, FLOOR_DB)
         hits.append(_bursts(hop, lev, np.flatnonzero(lev > need), SIDE_DB, True))
     n = round(HOP_S * sr)
-    out = []
-    for c, (hop, lev) in enumerate(levels):
-        mine = list(hits[c])
-        for a, b in sorted({s for h in hits for s in h}):
-            if not any(p < b and a < q for p, q in mine):
-                also = [(max(p, a - 1), min(q, b + 1))
-                        for p, q in _bursts(hop, lev, range(a, b), ALSO_DB, False)[:1]]
-                mine += [(p, q) for p, q in also if q - p >= HOLD]
-        out.append([(a * n, b * n) for a, b in sorted(mine)])
+    out: list[list[tuple[int, int]]] = [[] for _ in chans]
+    for a, b in sorted({s for h in hits for s in h}):
+        # the same frame in each channel, which may have less of it
+        mine = {c: [s for s in hits[c] if s[0] < b and a < s[1]]
+                or [s for s in _bursts(hop, lev, range(a, b), ALSO_DB, False)[:1]
+                    if min(s[1], b + 1) - max(s[0], a - 1) >= HOLD]
+                for c, (hop, lev) in enumerate(levels)}
+        p = min(s[0] for v in mine.values() for s in v)
+        q = max(s[1] for v in mine.values() for s in v)
+        for c in chans:
+            if mine[c]:                   # too long for one: another frame in each
+                u, v = (p, q) if q - p <= FRAME + 4 else mine[c][0]
+                if not out[c] or u * n >= out[c][-1][1]:
+                    out[c].append((u * n, v * n))
     return out
 
 

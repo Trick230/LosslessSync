@@ -50,6 +50,25 @@ class Mend(unittest.TestCase):
         np.testing.assert_array_equal(x[:a - L], clean[:a - L])
         np.testing.assert_array_equal(x[a + 2 * L:], clean[a + 2 * L:])
 
+    def test_the_whole_frame_where_one_channel_has_less_of_it(self):
+        x, rng = programme()
+        a = round(30.3 * SR)
+        x[a:a + L // 2, 0] = 0.8 * rng.uniform(-1, 1, L // 2)
+        x[a + L // 2:a + L, 0] = 0.3 * rng.uniform(-1, 1, L // 2)      # fading: not one by itself
+        x[a:a + round(0.016 * SR), 1] = 0.8 * rng.uniform(-1, 1, round(0.016 * SR))
+        (p, q), = mend.find(x, SR)[0]
+        self.assertLessEqual(p, a)
+        self.assertGreaterEqual(q, a + L)
+
+    def test_one_frame_in_each_channel(self):
+        for gap in (L // 4, L // 2, L):
+            x, rng = programme()
+            a = round(30.3 * SR)
+            x[a:a + L, 0] = 0.8 * rng.uniform(-1, 1, L)
+            x[a + gap:a + gap + L, 1] = 0.8 * rng.uniform(-1, 1, L)
+            mend.mend(x, SR)
+            self.assertLess(np.abs(x[a - L:a + 3 * L]).max(), 0.3, gap)
+
     def test_a_lone_hit_is_left_alone(self):
         for peak, tau in ((0.8, 0.002), (0.8, 0.004), (0.8, 0.008), (0.8, 0.015), (0.3, 0.015)):
             for hole in (False, True):
