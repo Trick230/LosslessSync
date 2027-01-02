@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 from .. import LLS
-from ..audio import media
+from ..audio import media, mend
 from ..audio.wavio import WavWriter, read_info
 from . import psola, signalsmith, wsola
 
@@ -347,6 +347,7 @@ def start_split(src_path, src_st, tmp, opt, log) -> tuple[Helper | ServerJob, st
     raw = os.path.join(tmp, "raw.wav")
     voc, rest_k = os.path.join(tmp, "vocals.wav"), os.path.join(tmp, "rest_k.wav")
     media.decode_to_wav(src_path, src_st, raw, src_st.channels, src_st.sample_rate)
+    mend.mend_wav(raw)
     log(f"separating vocals in the background ({opt.sep_model})...")
     # lls-dsp stretch options for the rest
     opts = []

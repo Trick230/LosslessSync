@@ -18,7 +18,7 @@ from scipy import fft as sp_fft
 
 from .. import MODELS
 from ..app import report_html
-from ..audio import media, wavio
+from ..audio import media, mend, wavio
 from ..audio.render import render
 from ..audio.wavio import read_info
 from ..stretch import signalsmith, stems, wsola
@@ -362,6 +362,11 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
             k *= 1 + slope
             continue
         break
+    bad = mend.mend_wav(inter_wav)
+    if bad:
+        inter16 = mend.mend_at(inter16, ANA_SR, bad)
+        log(f"  {len(bad)} corrupted frame(s) in the recording mended, at "
+            + ", ".join(fmt_t(a / k) for a, _ in bad))
     # a stretched source is analysed on Rubber Band's stretch, which keeps cuts and mutes sharp,
     # and rendered from Signalsmith's, which sounds cleaner
     restretch = mode == "tempo" and abs(k - 1) > 1e-4 and signalsmith.available()
@@ -562,7 +567,7 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                 resampled=bool(opt.sample_rate) and opt.bit_depth != "32f")
                 if ref_loud else 1.0)
         n_out = int(round(ref_dur * info.sr))
-        out_pieces = pieces + extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log)
+        out_pieces = pieces + extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log, bad)
         out_pieces.sort(key=lambda p: p["start"])
         fill = None
         enh_got = None
@@ -849,13 +854,14 @@ def stretch_apart(in_wav, out_wav, k, tmp, opt, name, log):
                     os.remove(p)
 
 
-def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[dict]:
+def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log, bad=()) -> list[dict]:
     """Render pieces for the parts at their own speed (respeed.find), each from its own WAV
     of the source corrected by k in the main mode, then resampled by speed. A stretch is
     Signalsmith's (Rubber Band's without it; with the stems engine the voices
     are WSOLA's), its latency measured against
     the piece in the main mode, what the analysis saw. In the tempo mode that piece is a
-    finished stretch too, used when Signalsmith fails or cannot be measured."""
+    finished stretch too, used when Signalsmith fails or cannot be measured.
+    bad: the corrupted frames found in the corrected source, mended in the pieces too."""
     out = []
     keep = opt.pitch == "keep" and abs(k - 1) > 1e-4
     tempo = mode == "tempo" and abs(k - 1) > 1e-4
@@ -867,9 +873,11 @@ def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[
         ib = x["src_start"] + (x["ref_end"] - x["ref_start"]) / c + 1.0
         n0, n1 = max(0, int(np.floor(ia / k * sr))), int(np.ceil(ib / k * sr))
         wav = os.path.join(tmp, f"piece{i}.wav")
+        hurt = [((a / k - n0 / sr) * c, (b / k - n0 / sr) * c) for a, b in bad]
         if smith:
             raw = os.path.join(tmp, f"piece{i}_raw.wav")
             media.make_piece(src_path, src_st, n0, n1, 1.0, c, "resample", raw)
+            mend.mend_wav_at(raw, hurt)
             try:
                 if splits_voice(opt, src_st.channels):
                     stretcher(tmp, opt, f"piece{i}", log)(raw, wav, k)
@@ -884,6 +892,7 @@ def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[
                 os.remove(raw)
         if not smith:
             media.make_piece(src_path, src_st, n0, n1, k, c, "keep" if keep else mode, wav)
+            mend.mend_wav_at(wav, [(a * k, b * k) for a, b in hurt])
         pi = read_info(wav)
         if pi.sr != info.sr or pi.channels != info.channels:
             raise media.MediaError(f"piece {i}: layout {pi.channels}ch/{pi.sr} Hz differs")
@@ -891,6 +900,7 @@ def extra_pieces(src_path, src_st, k, extra, mode, opt, tmp, info, log) -> list[
         if keep or smith:
             res_wav = os.path.join(tmp, f"piece{i}_res.wav")
             media.make_piece(src_path, src_st, n0, n1, k, c, mode, res_wav)
+            mend.mend_wav_at(res_wav, [(a * k, b * k) for a, b in hurt])
             a16 = media.decode_mono(res_wav, media.audio_streams(res_wav)[0], ANA_SR)
             b16 = media.decode_mono(wav, media.audio_streams(wav)[0], ANA_SR)
             ts = np.arange(1.0, min(len(a16), len(b16)) / ANA_SR - 4.0, 1.0)
@@ -1252,6 +1262,7 @@ def signalsmith_keep(src_path, src_st, k, tmp, opt):
     keep_wav = os.path.join(tmp, "keep.wav")
     raw_wav = os.path.join(tmp, "raw.wav")
     media.decode_to_wav(src_path, src_st, raw_wav, src_st.channels, src_st.sample_rate)
+    mend.mend_wav(raw_wav)
     engine = signalsmith.stretch(raw_wav, keep_wav, k)
     if not opt.keep_temp:
         os.remove(raw_wav)
@@ -1323,6 +1334,7 @@ def keep_pitch(src_path, src_st, k, inter16, pieces, tmp, log, report, opt, spli
             f"up to +-{opt.wsola_max_ms:g} ms)...")
         raw_wav = os.path.join(tmp, "raw.wav")
         media.decode_to_wav(src_path, src_st, raw_wav, src_st.channels, src_st.sample_rate)
+        mend.mend_wav(raw_wav)
         engine = wsola.stretch(raw_wav, keep_wav, k, opt.wsola_tol_ms, opt.wsola_max_ms)
         if not opt.keep_temp:
             os.remove(raw_wav)
