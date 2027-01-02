@@ -385,6 +385,34 @@ class PlayThrough(unittest.TestCase):
         self.assertEqual(added, [(40, 60)])
         self.assertEqual(gaps.play_ends([seg], ref, np.roll(x, 7 * ANA_SR)), ([seg], []))    # another scene
 
+    def test_ending_at_its_own_offset(self):
+        n, rng = ANA_SR, np.random.default_rng(3)
+        music = rng.standard_normal(25 * n) * 0.1
+        ref, x = self.ref.astype(np.float32), self.src.astype(np.float32)
+        ref[35 * n:] = music
+        seg = Segment([], offset=0.0, ref_start=0.0, ref_end=35.0, method="phat")
+        for late in (-0.8, 0.8):                      # with the polarity turned, and a voice over it
+            i = round((35 - late) * n)
+            y = x.copy()
+            y[35 * n:] = 0.01 * rng.standard_normal(25 * n)
+            m = min(60 * n - i, 25 * n)
+            y[i:i + m] = -music[:m]
+            y[45 * n:50 * n] += 0.3 * rng.standard_normal(5 * n).astype(np.float32)
+            out, added = gaps.play_ends([seg], ref, y)
+            self.assertEqual(len(out), 2, late)
+            self.assertAlmostEqual(out[1].offset, late, delta=0.001)
+            self.assertAlmostEqual(out[1].ref_start, 35 + max(late, 0), delta=0.001)
+            self.assertGreaterEqual(out[1].ref_start, out[0].ref_end)
+            self.assertLessEqual(out[1].ref_end, 60)
+            self.assertEqual(added, [(out[1].ref_start, out[1].ref_end)])
+        for late in (0, 0.8):                         # an advert after the credits
+            i = round((35 - late) * n)
+            y[i:i + 25 * n] = music[:60 * n - i]
+            y[50 * n:] = rng.standard_normal(10 * n) * 0.1
+            self.assertEqual(gaps.play_ends([seg], ref, y), ([seg], []), late)
+        y[35 * n:] = rng.standard_normal(25 * n) * 0.1                            # something else
+        self.assertEqual(gaps.play_ends([seg], ref, y), ([seg], []))
+
     def test_real_holes_stay(self):
         def stays(*segs):
             out, closed, same = self.run_through(*segs)

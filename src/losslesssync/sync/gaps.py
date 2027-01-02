@@ -432,6 +432,11 @@ END_MAX_S = 120.0         # the part of it next to the segment that is compared
 END_WIN_S = 8.0           # its far end is checked over this much
 END_LAG_S = 3.0           # ... against the same sound this far to either side
 END_SIGMA = 4.5           # ... which its own place must beat by this many deviations
+MOVED_MIN_S = 10.0        # shortest ending looked for at an offset of its own
+MOVED_TOL_S = 0.005       # its parts must agree on that offset to this
+MOVED_CLEAR = 10.0        # deviations the peak stands out by when two parts are enough ...
+MOVED_FAIR = 5.0          # ... and when all three agree
+MOVED_BAND = (100.0, 7000.0)
 END_BANDS = ((60.0, 300.0), (300.0, 3400.0), (3500.0, 7000.0))
 
 
@@ -469,11 +474,44 @@ def _belongs(src16, ref16, offset: float, t0: float, t1: float) -> bool:
     return abs(k - lag) <= 4 and c[k] > np.median(c) + END_SIGMA * c.std()
 
 
+def _shift(x, y) -> tuple[float, float]:
+    """(seconds x comes later in y, deviations the peak stands out by), of either polarity.
+    Without a window: an announcer over the middle must not outweigh the clean edges."""
+    n = 2 * max(len(x), len(y))
+    c = np.fft.rfft(y, n) * np.conj(np.fft.rfft(x, n))
+    f = np.fft.rfftfreq(n, 1 / ANA_SR)
+    c = np.where((f > MOVED_BAND[0]) & (f < MOVED_BAND[1]), c / (np.abs(c) + 1e-12), 0)
+    r = np.fft.irfft(c, n)
+    lag = round(END_LAG_S * ANA_SR)
+    r = np.concatenate((r[-lag:], r[:lag + 1]))
+    k = int(np.abs(r).argmax())
+    return (k - lag) / ANA_SR, float(abs(r[k]) / (r.std() + 1e-12))
+
+
+def _moved(src16, ref16, offset: float, t0: float) -> float | None:
+    """How much later than at offset the source's ending from t0 on plays, when it is the
+    reference's: the whole and the last quarter must agree, and the quarter before it too
+    unless both are clear. So must its far end: an advert after the credits is not theirs."""
+    a, b = round((t0 - offset) * ANA_SR), round(t0 * ANA_SR)
+    n = min(len(src16) - a, len(ref16) - b)
+    if not MOVED_MIN_S <= n / ANA_SR <= END_MAX_S:
+        return None
+    (d, c), (d1, c1), (d2, c2), (d3, _) = (
+        _shift(np.asarray(src16[a + i:a + j], float), np.asarray(ref16[b + i:b + j], float))
+        for i, j in ((0, n), (n // 2, 3 * n // 4), (3 * n // 4, n),
+                     (n - round(END_WIN_S * ANA_SR), n)))
+    if max(abs(d - d2), abs(d - d3)) > MOVED_TOL_S:
+        return None
+    third = abs(d - d1) <= MOVED_TOL_S and min(c, c1, c2) >= MOVED_FAIR
+    return d if third or min(c, c2) >= MOVED_CLEAR else None
+
+
 def play_ends(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tuple[float, float]]]:
     """(segments, stretches added). The source's opening (or ending) is left unused when voices
     cover what it shares with the reference. It is taken, at the offset of the segment beside it,
     when both the whole of it and its far end are the reference's scene there: an advert or
-    another programme before the episode is not."""
+    another programme before the episode is not. An ending whose music sits at another offset
+    (the credits, cut differently) becomes a segment of its own."""
     out = list(segs)
     added: list[tuple[float, float]] = []
     if not out:
@@ -487,12 +525,21 @@ def play_ends(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tu
         out[0] = replace(a, ref_start=t0)
         added.append((t0, t1))
     t0, t1 = z.ref_end, min(len(ref16) / ANA_SR, len(src16) / ANA_SR + z.offset)
-    if (z.method != "coarse" and t1 - t0 >= END_MIN_S
-            and not _signal_lost(src16, ref16, t0 - z.offset, t0, t1 - t0)
+    if z.method == "coarse" or t1 - t0 < END_MIN_S:
+        return out, added
+    if (not _signal_lost(src16, ref16, t0 - z.offset, t0, t1 - t0)
             and _belongs(src16, ref16, z.offset, t0, min(t1, t0 + END_MAX_S))
             and _belongs(src16, ref16, z.offset, max(t1 - END_WIN_S, z.ref_start), t1)):
         out[-1] = replace(out[-1], ref_end=t1)
         added.append((t0, t1))
+        return out, added
+    d = _moved(src16, ref16, z.offset, t0)
+    if d is not None:
+        offset, t0 = z.offset + d, t0 + max(d, 0.0)
+        t1 = min(len(ref16) / ANA_SR, len(src16) / ANA_SR + offset)
+        if not _signal_lost(src16, ref16, t0 - offset, t0, t1 - t0):
+            out.append(Segment([], offset=offset, ref_start=t0, ref_end=t1, method="phat"))
+            added.append((t0, t1))
     return out, added
 
 
