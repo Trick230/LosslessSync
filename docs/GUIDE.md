@@ -352,7 +352,10 @@ for nothing, so it does not redo finished episodes either.
    changes. Where the source runs on across a cut, the edit is located in the source itself.
    Around a cut inside speech alone nothing is shared: when both files have a picture, it shows where the cut is.
    Where voices hide what the two tracks share but the source beside a hole is as long as the
-   hole, the source plays on. Its unused opening or ending is taken too when it lines up.
+   hole, the source plays on. Its unused opening or ending is taken too when it lines up;
+   so are the last seconds (up to 8) of a recording that stops when the reference does (within 5 s),
+   but for the start of a phrase it cuts off.
+   The track is silent after such a recording, without the scrap of the reference that is left.
 7. **Songs with other voices.** A title or credits song sung again over the same backing has
    no short chunk in common, so holes of 40 s or more are matched as one piece, by the onsets
    of the backing. A match runs on to the quiet both tracks share, so the song keeps its end.

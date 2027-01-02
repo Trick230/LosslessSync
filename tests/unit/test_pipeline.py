@@ -29,6 +29,18 @@ class Loudness(unittest.TestCase):
         json.dumps(report)
 
 
+class SilentFill(unittest.TestCase):
+    def test_silent_from_a_time_on(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "x.wav")
+            w = WavWriter(p, 48000, 2, 48000, 3)
+            w.write(np.ones((48000, 2), np.float32))
+            w.close()
+            pipeline.silence_from(p, 0.5)
+            x = np.array(read_info(p).memmap())
+        self.assertTrue((x[:24000] == 1).all() and (x[24000:] == 0).all())
+
+
 class PiecesOfATempoSource(unittest.TestCase):
     """A part at its own speed, in a source whose pitch was already corrected."""
     SR = 48000

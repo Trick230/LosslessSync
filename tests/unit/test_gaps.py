@@ -425,6 +425,34 @@ class PlayThrough(unittest.TestCase):
         self.assertEqual(gaps.play_ends([seg], ref, other), ([seg], []))
         self.assertEqual(gaps.play_ends([seg], ref[:150 * n], dub[:45 * n]), ([seg], []))    # credits left
 
+    def test_source_that_stops_with_the_reference(self):
+        n = ANA_SR
+        x = self.src.copy()
+        x[54 * n:] = self.src[20 * n:26 * n]              # the dub's own credits
+        seg = Segment([], offset=0.0, ref_start=0.0, ref_end=54.0, method="phat")
+        for stop in (55, 58, 60):
+            out, added = gaps.play_ends([seg], self.ref, x[:stop * n])
+            self.assertEqual((out[0].ref_end, added), (stop, [(54.0, stop)]))
+        for y in (np.concatenate((x, x[:20 * n])),                                # the recording goes on
+                  np.concatenate((x[:54 * n], np.zeros(6 * n)))):                 # the signal is gone
+            self.assertEqual(gaps.play_ends([seg], self.ref, y), ([seg], []))
+        x[54 * n:] = np.random.default_rng(7).standard_normal(6 * n) * np.repeat([0.05, 0.1] * 30, n // 10)
+        x[57 * n:57 * n + 2 * n // 5] *= 0.001
+        self.assertAlmostEqual(gaps.play_ends([seg], self.ref, x[:58 * n + n // 2])[0][0].ref_end, 57.25, delta=0.06)
+        self.assertEqual(gaps.play_ends([seg], self.ref, x)[0][0].ref_end, 60)
+        late = replace(seg, offset=0.12345)                                       # goes on a little longer
+        self.assertEqual(gaps.play_ends([late], self.ref, x)[0][0].ref_end, 60)
+        self.assertEqual(gaps.play_ends([replace(seg, ref_end=45.0)], self.ref, x), ([replace(seg, ref_end=45.0)], []))
+
+    def test_mute_in_a_segment_that_ends_with_the_recording(self):
+        x = self.src.copy()
+        x[30 * ANA_SR:30 * ANA_SR + ANA_SR // 5] = 0
+        seg = Segment([], offset=0.0, ref_start=0.0, ref_end=57.0, method="phat")
+        loud = np.full(60 * ANA_SR, 0.1, np.float32)
+        (a, b), = gaps.muted_spans([seg], loud, x[:57 * ANA_SR])
+        self.assertAlmostEqual(a, 30, delta=0.01)
+        self.assertAlmostEqual(b, 30.2, delta=0.01)
+
     def test_real_holes_stay(self):
         def stays(*segs):
             out, closed, same = self.run_through(*segs)

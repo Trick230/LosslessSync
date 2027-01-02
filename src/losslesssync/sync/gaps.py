@@ -432,6 +432,10 @@ END_MAX_S = 120.0         # the part of it next to the segment that is compared
 END_WIN_S = 8.0           # its far end is checked over this much
 END_LAG_S = 3.0           # ... against the same sound this far to either side
 END_SIGMA = 4.5           # ... which its own place must beat by this many deviations
+END_TOGETHER_S = 5.0      # a source that stops this close to the reference's end was cut there as its ending
+SCRAP_S = 1.5             # less than this after its last pause is the start of a phrase it cuts off
+PAUSE_S = 0.25            # ... a pause being this long ...
+PAUSE_DB = 15.0           # ... and this far under the level of the ending
 MOVED_MIN_S = 10.0        # shortest ending looked for at an offset of its own
 MOVED_TOL_S = 0.005       # its parts must agree on that offset to this
 MOVED_CLEAR = 10.0        # deviations the peak stands out by when two parts are enough ...
@@ -526,13 +530,35 @@ def _moved(src16, ref16, offset: float, t0: float) -> float | None:
     return d if third or min(c, c2) >= MOVED_CLEAR else None
 
 
+def _scrap(x) -> float:
+    """Seconds to leave out at the end of x, the last of a recording: what follows its last
+    pause when that is only a scrap of sound, cut off. The pause keeps PAUSE_S to fade out in."""
+    hop = ANA_SR // 20
+    n = len(x) // hop
+    if not n:
+        return 0.0
+    level = 10 * np.log10((np.asarray(x[:n * hop], float).reshape(n, hop) ** 2).mean(1) + 1e-10)
+    quiet = level < np.median(level) - PAUSE_DB
+    end, pause = n, round(PAUSE_S * ANA_SR / hop)
+    while end and (n - end) * hop < SCRAP_S * ANA_SR:
+        first = end
+        while first and quiet[first - 1]:
+            first -= 1
+        if end - first >= pause:
+            return 0.0 if end == n else len(x) / ANA_SR - (first + pause) * hop / ANA_SR
+        end = min(first, end - 1)
+    return 0.0
+
+
 def play_ends(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tuple[float, float]]]:
     """(segments, stretches added). The source's opening (or ending) is left unused when voices
     cover what it shares with the reference. It is taken, at the offset of the segment beside it,
     when both the whole of it and its far end are the reference's scene there: an advert or
     another programme before the episode is not. An ending whose music sits at another offset
     (the credits, cut differently) becomes a segment of its own. The last seconds of a recording
-    cut off in mid-episode may be voices alone: their pauses tell."""
+    cut off in mid-episode may be voices alone: their pauses tell. A short rest of a source that
+    stops when the reference does is its own ending (the credits of the dub), whatever it shares,
+    but for the start of a phrase it cuts off."""
     out = list(segs)
     added: list[tuple[float, float]] = []
     if not out:
@@ -545,8 +571,19 @@ def play_ends(segs: list[Segment], ref16, src16) -> tuple[list[Segment], list[tu
             and _belongs(src16, ref16, a.offset, t0, min(t0 + END_WIN_S, a.ref_end))):
         out[0] = replace(a, ref_start=t0)
         added.append((t0, t1))
-    t0, t1 = z.ref_end, min(len(ref16) / ANA_SR, len(src16) / ANA_SR + z.offset)
-    if z.method == "coarse" or t1 - t0 < END_MIN_S:
+    ref_end, src_end = len(ref16) / ANA_SR, len(src16) / ANA_SR + z.offset
+    t0, t1 = z.ref_end, min(ref_end, src_end)
+    if z.method == "coarse":
+        return out, added
+    if (0 < t1 - t0 <= END_WIN_S and abs(ref_end - src_end) <= END_TOGETHER_S
+            and not _signal_lost(src16, ref16, t0 - z.offset, t0, t1 - t0)):
+        i = max(0, round((t1 - END_WIN_S - z.offset) * ANA_SR))
+        t1 -= _scrap(src16[i:round((t1 - z.offset) * ANA_SR)])
+        if t1 > t0:
+            out[-1] = replace(out[-1], ref_end=t1)
+            added.append((t0, t1))
+        return out, added
+    if t1 - t0 < END_MIN_S:
         return out, added
     cut_off = t1 - t0 <= END_WIN_S and len(ref16) / ANA_SR - t1 >= CUT_LEFT_S
     if (not _signal_lost(src16, ref16, t0 - z.offset, t0, t1 - t0)
@@ -743,7 +780,8 @@ def muted_spans(segs: list[Segment], ref16, src16, min_len: float = 0.02,
     step = hop / ANA_SR
     out = []
     for s in segs:
-        e = _energy_db(src16, s.ref_start - s.offset, s.ref_end - s.offset, hop, hop)
+        last = len(src16) / ANA_SR - 2 * step           # the segment may end with the recording
+        e = _energy_db(src16, s.ref_start - s.offset, min(s.ref_end - s.offset, last), hop, hop)
         if e is None:
             continue
         q = np.concatenate([[False], e < silent_db, [False]])

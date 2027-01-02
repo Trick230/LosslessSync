@@ -665,6 +665,11 @@ def _sync(ref_path, src_path, out_path, opt, log, prog, ref_streams, ref_st, src
                          "lag_p_ms": m["lag_p"] * 1000 / info.sr,
                          "lag_q_ms": m["lag_q"] * 1000 / info.sr,
                          "split_s": None if m["split"] is None else m["split"] / info.sr} for m in matches]
+                stop = out_pieces[-1]["end"]
+                if ("src" not in out_pieces[-1] and 0.01 < ref_dur - stop <= gaps.END_WIN_S
+                        and abs(len(inter16) / ANA_SR + segs[-1].offset - ref_dur) <= gaps.END_TOGETHER_S):
+                    log(f"  the recording ends at {fmt_t(stop)}: silent from there")
+                    silence_from(fill_wav, stop - out_pieces[-1].get("fade_out_ms", opt.fade_ms) / 1000)
             fill = read_info(fill_wav) if fill_wav else None
         log("rendering...")
         out_wav = os.path.join(tmp, "out.wav")
@@ -1043,6 +1048,15 @@ def pitch_regions(wav: str, regions: list[tuple[int, int]], ratio: float, tmp: s
     if not keep_temp:
         os.remove(raw)
         os.remove(shifted)
+
+
+def silence_from(wav: str, t: float):
+    """Silences the fill from t on: after a recording that ends with the reference, its last
+    seconds alone would be a scrap of the closing jingle."""
+    info = read_info(wav)
+    x = np.memmap(wav, dtype="<f4", mode="r+", offset=info.offset, shape=(info.frames, info.channels))
+    x[max(0, int(t * info.sr)):] = 0
+    x.flush()
 
 
 def fill_regions(pieces: list[dict], n_out: int, sr: int, fade_ms: float,
