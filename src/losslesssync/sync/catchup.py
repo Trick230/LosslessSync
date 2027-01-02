@@ -182,14 +182,15 @@ def _follow(ref16, inter16, stops, i: int, base: float) -> tuple[float, list[Lat
     there = 0.0
     for j in range(i, len(stops)):
         a, p = stops[j]
-        q = min(stops[j + 1][0] if j + 1 < len(stops) else len(inter16) / ANA_SR, p + LOOK_S)
+        far = p + LOOK_S
+        q = min(stops[j + 1][0] if j + 1 < len(stops) else len(inter16) / ANA_SR, far)
         got, fast, same = _lines(ref16, inter16[round(p * ANA_SR):round(q * ANA_SR)], p, lo, hi)
         got = [g for g in got if g[4] >= SCORE]
         parts.append(_Part(a, p, q, got, fast, same, lo))
         steady = [g for g in got if not g[0] and abs(g[1] - base) < SAME_S]
         if steady:
             base, there = steady[0][1], sum(g[4] for g in steady)
-        if (steady or q - p >= LOOK_S
+        if (steady or q == far
                 or not any(g[0] for g in got) and any(g[2] < WIN_S for g in got)):
             break
     return there, _chain(parts, base, SURE if there else SCORE), j

@@ -71,6 +71,14 @@ class CatchUp(unittest.TestCase):
         bases = [*self.bases[:1], (85.0, 110.0, 60.0), (110.0, 150.0, 0.0)]
         self.assertEqual(len(catchup.find(self.ref, self.rec, bases)), 1)
 
+    def test_a_stop_much_later_is_another(self):
+        # nothing to follow after the first: the search ends there, however the times round
+        rec = sound(200.0)[-len(self.ref):]
+        for p in (20.0, 24.034, 24.04, 24.046):
+            with self.subTest(p=p):
+                stops = [(p - 0.4, p), (99.6, 100.0)]
+                self.assertEqual(catchup._follow(self.ref, rec, stops, 0, 0.0)[2], 0)
+
     def test_repaired(self):
         late = catchup.Late(STOP, STOP + 0.4, STOP + 0.4 + LATE * catchup.FAST, LATE)
         with tempfile.TemporaryDirectory() as tmp:
